@@ -43,7 +43,8 @@ type Finding struct {
 	// did. Warden's own Severity scale tops out at "high".
 	Severity string
 	// Status is the scanner's disposition: empty or "open" for a live finding,
-	// "baselined"/"suppressed"/"fixed" for one that has already been accepted.
+	// "baselined"/"suppressed"/"fixed"/"vex_not_affected"/… for one that has
+	// already been accepted (see suppressedStatuses).
 	Status  string
 	File    string
 	Line    int
@@ -267,6 +268,11 @@ var suppressedStatuses = map[string]bool{
 	"fixed":        true,
 	"notaffected":  true,
 	"not_affected": true,
+	// nox's spelling of the settled dispositions it reads from the repository's
+	// OpenVEX document. vex_under_investigation is deliberately absent: an open
+	// question is not an accepted disposition, and nox still counts it active.
+	"vex_not_affected": true,
+	"vex_fixed":        true,
 }
 
 func suppressed(status string) bool { return suppressedStatuses[status] }
