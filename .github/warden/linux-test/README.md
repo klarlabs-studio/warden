@@ -115,6 +115,9 @@ reachable from warden's code. The pinned images below still contain Go 1.26.10
 until they are republished from this recipe (`linux-test-image.yml`) and their
 profiles and the CI contract are re-pinned; the running image's `run.sh`
 asserts its own baked toolchain, so the old pins keep working meanwhile.
+The recipe also applies pending Debian security updates (`apt-get upgrade`)
+before installing packages, because the golang base image trails
+bookworm-security (pam, zlib and libzstd advisories at the time of writing).
 Before that, the recipe and pinned images used Go 1.26.10.
 Run `40009451684` published the replacements after native amd64 and arm64 offline
 validation as UID 10001. Their manifests, config identities, platforms and exact
