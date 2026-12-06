@@ -109,7 +109,13 @@ lint and security steps. Do not enable it globally for those steps.
 
 ## Toolchain security refresh
 
-The source recipe, repository toolchain and pinned images use Go 1.26.10.
+The source recipe and repository toolchain use Go 1.26.11, for GO-2026-6859
+(`net/http`, fixed in 1.26.11), which the shared govulncheck job reported as
+reachable from warden's code. The pinned images below still contain Go 1.26.10
+until they are republished from this recipe (`linux-test-image.yml`) and their
+profiles and the CI contract are re-pinned; the running image's `run.sh`
+asserts its own baked toolchain, so the old pins keep working meanwhile.
+Before that, the recipe and pinned images used Go 1.26.10.
 Run `40009451684` published the replacements after native amd64 and arm64 offline
 validation as UID 10001. Their manifests, config identities, platforms and exact
 publisher signatures were independently verified before pinning. Earlier images
