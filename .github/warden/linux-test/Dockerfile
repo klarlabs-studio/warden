@@ -4,7 +4,11 @@ FROM docker.io/library/golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c
 
 # The Go suite exercises Python reporting, shell/JQ actions and the npm wrapper.
 # Record resolved distro versions; consumers pin the finished image identity.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 nodejs jq libnss-wrapper \
+# The base image trails Debian security updates (pam, zlib, libzstd, ...), so
+# apply them before installing: the published image must not carry advisories
+# whose fixes were already available when it was built.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends python3 nodejs jq libnss-wrapper \
     && dpkg -L libnss-wrapper | awk '/\/libnss_wrapper.so$/ { print; exit }' > /opt/warden-nss-wrapper-path \
     && test -s /opt/warden-nss-wrapper-path \
     && dpkg-query -W > /opt/warden-distro-packages.txt \
