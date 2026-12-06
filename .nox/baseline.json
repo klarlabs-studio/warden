@@ -355,6 +355,105 @@
       "reason": "Kernel advisories (DEBIAN-CVE-2026-99362 nfsd, DLA-4942-1) attributed to linux-libc-dev in the linux-test image. That package ships only kernel UAPI headers for cgo: the image has no kernel and its containers run on the host's. Both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs (verified in a local build).",
       "owner": "warden-maintainers",
       "created_at": "2026-12-06T21:50:57.532283Z"
+    },
+    {
+      "fingerprint": "7dda679990b4aa124c5365a91ceace9045002ec50d39969da07539c9ccf02efa",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.643016Z"
+    },
+    {
+      "fingerprint": "357ed24bc3692929cb8acf56253f4ade1a59731756a635e4019a9c530ef62ef9",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.643017Z"
+    },
+    {
+      "fingerprint": "d97f58aefc27d0cf431dfc000137f4edd7c08db49e3eda3d50f1af841525c4d4",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.643018Z"
+    },
+    {
+      "fingerprint": "fcf3a2fa0112cb4a2a4b9ba4b111cebb2bd81229b85e409a4128fe0e07bbf493",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.643019Z"
+    },
+    {
+      "fingerprint": "fb2b4f12605ca2d11fbd57fe56a3b70b0aa1b2e15b7611354e8d1ad44f7f2bc0",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Required capability: linux-test-image publishes the test image to GHCR (packages: write) and signs it keyless with cosign (id-token: write). The job runs only when github.ref is refs/heads/main and the repository is klarlabs-studio/warden; consumers pin that exact signing identity.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.744094Z"
+    },
+    {
+      "fingerprint": "16eaa73b7c95802645b91277f1cdba1b6fbea1b07ac5155081e20d2ee4eda77c",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Required capability: linux-test-image publishes the test image to GHCR (packages: write) and signs it keyless with cosign (id-token: write). The job runs only when github.ref is refs/heads/main and the repository is klarlabs-studio/warden; consumers pin that exact signing identity.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.744095Z"
+    },
+    {
+      "fingerprint": "a8074a706b3203f1e0269cbe5e9e921b00ff90932c1cb72a9d36b3ccaab13538",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: the linux-test image is a one-shot offline test runner (docker run --rm ... warden-linux-test), not a long-running service; there is nothing for a HEALTHCHECK to probe.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.804062Z"
+    },
+    {
+      "fingerprint": "a8bb4d6d08aa80fc5842b6067b9f9423eb2e2b7da352a4a6a77c247c5671144d",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: NSS_WRAPPER_PASSWD / NSS_WRAPPER_GROUP are file paths for libnss-wrapper (an identity file generated for the arbitrary runtime UID), not a password.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.863834Z"
+    },
+    {
+      "fingerprint": "475735a6ba63337ebc9f4baadedfbdb6aa6d679e9e5835716893727a6b865fc6",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: the flagged value is a go test -test.run regular expression of test names, not a secret.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:09.923626Z"
+    },
+    {
+      "fingerprint": "2040acd685f3c978fd640f5960a192c66e2e8c7ff8235ba2af9c97fe8cc5ce9f",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: a base64 ed25519 PUBLIC signer key used as an example of a legitimate WARDEN_TRUSTED_KEY value in a regex acceptance test; public keys are not secrets.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:10.026347Z"
+    },
+    {
+      "fingerprint": "949f59a34f6821ad9b49c82b96a2bf3be8ef7c0e7e343a9447b108ccd6c3fb83",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive: a base64 ed25519 PUBLIC signer key used as an example of a legitimate WARDEN_TRUSTED_KEY value in a regex acceptance test; public keys are not secrets.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T22:00:10.026349Z"
     }
   ]
 }
