@@ -105,6 +105,31 @@ func TestReport_GatingSkipsSuppressedButNotUnknownStatuses(t *testing.T) {
 	}
 }
 
+// nox writes the dispositions it derives from a repository's OpenVEX document
+// as vex_* statuses (core/findings: StatusVEXNotAffected, StatusVEXFixed,
+// StatusVEXUnderInvestigation). A VEX statement is the repository's own
+// accepted disposition, exactly like a baseline entry, so the two settled
+// ones must not gate. under_investigation is not a disposition, it is an open
+// question, and nox itself still counts it as active: it must gate.
+func TestReport_GatingHonoursNoxVEXDispositions(t *testing.T) {
+	tests := []struct {
+		status string
+		gates  bool
+	}{
+		{"vex_not_affected", false},
+		{"vex_fixed", false},
+		{"vex_under_investigation", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			r := Report{Findings: []Finding{{RuleID: "VULN-001", Severity: "critical", Status: tt.status, Fingerprint: "f"}}}
+			if got := len(r.Gating("high")) == 1; got != tt.gates {
+				t.Errorf("status %q gates = %v, want %v", tt.status, got, tt.gates)
+			}
+		})
+	}
+}
+
 func TestSplitIntroduced(t *testing.T) {
 	gating := []Finding{
 		{RuleID: "OLD", Fingerprint: "aaa"},
