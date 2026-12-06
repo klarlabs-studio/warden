@@ -337,24 +337,6 @@
       "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-06T21:30:31.222946Z"
-    },
-    {
-      "fingerprint": "57bd47e63787dd3bf13920831d014d96edf28c145b439195d5b74ff098ecab2d",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "Kernel advisories (DEBIAN-CVE-2026-99362, DLA-4942-1) on linux-libc-dev UAPI headers in the linux-test image: no kernel in the image, containers run on the host kernel; both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs. Already OpenVEX not_affected in .nox/vex.json; duplicated here only because warden \u003c= v0.47.1 does not honour nox's vex_not_affected status. Remove once a warden with that fix gates this repo.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-06T21:47:36.8698Z"
-    },
-    {
-      "fingerprint": "835c019d9756fc36fe90746245a8895272691f95d5b3c22de2a30e298d4cc7d3",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "Kernel advisories (DEBIAN-CVE-2026-99362, DLA-4942-1) on linux-libc-dev UAPI headers in the linux-test image: no kernel in the image, containers run on the host kernel; both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs. Already OpenVEX not_affected in .nox/vex.json; duplicated here only because warden \u003c= v0.47.1 does not honour nox's vex_not_affected status. Remove once a warden with that fix gates this repo.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-06T21:47:36.869801Z"
     }
   ]
 }
