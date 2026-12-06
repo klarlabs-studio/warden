@@ -1,0 +1,9 @@
+# nox scan configuration, read by the warden security-scan gate and the
+# shared go-ci nox job.
+policy:
+  # OpenVEX statements for advisories that cannot apply to this repository.
+  # Today: Linux kernel advisories that nox attributes to linux-libc-dev in
+  # the golang bookworm base of .github/warden/linux-test. That package ships
+  # only kernel UAPI headers for cgo; the image contains no kernel and runs on
+  # the host's. Regenerate the list from a scan when the base image changes.
+  vex_path: .nox/vex.json
