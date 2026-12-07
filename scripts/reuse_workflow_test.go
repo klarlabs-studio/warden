@@ -42,7 +42,10 @@ func TestProtectedReuseWorkflowBoundary(t *testing.T) {
 	env := job["env"].(map[string]any)
 	contract := strings.TrimSpace(env["EXPECTED_CONTRACT"].(string))
 	caller := jobs["ci"].(map[string]any)
-	if strings.TrimSpace(caller["with"].(map[string]any)["test-container-contract"].(string)) != contract {
+	// The caller passes the contract only when the image can build the commit:
+	// ${{ needs.test-modules.outputs.container == 'true' && '<contract>' || '' }}.
+	if strings.TrimSpace(caller["with"].(map[string]any)["test-container-contract"].(string)) !=
+		"${{ needs.test-modules.outputs.container == 'true' && '"+contract+"' || '' }}" {
 		t.Fatal("protected and caller contracts differ")
 	}
 	if caller["if"] != "${{ !cancelled() }}" {
