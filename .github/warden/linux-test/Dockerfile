@@ -16,14 +16,32 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
 
 ENV GOTOOLCHAIN=local CGO_ENABLED=1 GOPATH=/opt/go GOMODCACHE=/opt/go/pkg/mod
 ENV PATH=/opt/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-RUN go install go.klarlabs.de/coverctl@v1.20.0
+
+LABEL maintainer="klarlabs-studio" \
+      org.opencontainers.image.source="https://github.com/klarlabs-studio/warden"
+
+# The test contract runs as uid/gid 10001 (CI passes --user 10001:10001), so
+# the image defaults to that identity too, and the baked GOPATH (tools and the
+# offline module cache) is created by it rather than chowned afterwards, which
+# would copy the whole cache into a second layer. Module files stay
+# world-readable, so local Warden, which runs as the host UID, reads them as
+# before. Build caches are discarded so no uid-owned cache ships in the image.
+RUN install -d -o 10001 -g 10001 /opt/go /opt/warden-dependencies /workspace
+COPY --chmod=0755 .github/warden/linux-test/run.sh /usr/local/bin/warden-linux-test
+USER 10001:10001
+
+RUN HOME=/tmp/warden-build go install go.klarlabs.de/coverctl@v1.20.0 \
+    && rm -rf /tmp/warden-build
 
 WORKDIR /opt/warden-dependencies
-COPY go.mod go.sum ./
-RUN go mod download && go mod verify
-
-COPY .github/warden/linux-test/run.sh /usr/local/bin/warden-linux-test
-RUN chmod 0755 /usr/local/bin/warden-linux-test
+COPY --chown=10001:10001 go.mod go.sum ./
+RUN HOME=/tmp/warden-build go mod download && HOME=/tmp/warden-build go mod verify \
+    && rm -rf /tmp/warden-build
 
 ENV GOPROXY=off GOSUMDB=off GOFLAGS=-mod=readonly
 WORKDIR /workspace
+
+# A one-shot test runner has no long-lived service to probe; the meaningful
+# liveness signal is that the pinned toolchain still starts offline.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=1 \
+    CMD ["go", "env", "GOVERSION"]

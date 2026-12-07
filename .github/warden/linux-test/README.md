@@ -33,6 +33,12 @@ generation before testing. This leaves the image's account files unchanged.
 The image publishing and build-based pilot workflows validate as UID/GID 10001
 with HOME=/tmp, rather than relying on a root-only pass. Coverage floors remain
 unchanged, including the per-file SSH interoperability floors.
+The recipe also declares that identity: the image's default `USER` is
+10001:10001 (still without a passwd entry, so the nss_wrapper path stays
+exercised), and `/opt/go`, including the offline module cache, is created by
+that UID. Any other UID, such as Warden's host UID locally, reads the cache as
+before. Its `HEALTHCHECK` runs `go env GOVERSION`: a one-shot runner has no
+service to probe, and nox reports `HEALTHCHECK NONE` as IAC-341.
 
 Images from publication run `39990134467` predate this fix. They passed the
 root CI run but fail the SSH coverage floors under Warden's unmapped host UID.
