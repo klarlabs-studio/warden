@@ -33,6 +33,12 @@ generation before testing. This leaves the image's account files unchanged.
 The image publishing and build-based pilot workflows validate as UID/GID 10001
 with HOME=/tmp, rather than relying on a root-only pass. Coverage floors remain
 unchanged, including the per-file SSH interoperability floors.
+The recipe also declares that identity: the image's default `USER` is
+10001:10001 (still without a passwd entry, so the nss_wrapper path stays
+exercised), and `/opt/go`, including the offline module cache, is created by
+that UID. Any other UID, such as Warden's host UID locally, reads the cache as
+before. Its `HEALTHCHECK` runs `go env GOVERSION`: a one-shot runner has no
+service to probe, and nox reports `HEALTHCHECK NONE` as IAC-341.
 
 Images from publication run `39990134467` predate this fix. They passed the
 root CI run but fail the SSH coverage floors under Warden's unmapped host UID.
@@ -109,7 +115,16 @@ lint and security steps. Do not enable it globally for those steps.
 
 ## Toolchain security refresh
 
-The source recipe, repository toolchain and pinned images use Go 1.26.10.
+The source recipe and repository toolchain use Go 1.26.11, for GO-2026-6859
+(`net/http`, fixed in 1.26.11), which the shared govulncheck job reported as
+reachable from warden's code. The pinned images below still contain Go 1.26.10
+until they are republished from this recipe (`linux-test-image.yml`) and their
+profiles and the CI contract are re-pinned; the running image's `run.sh`
+asserts its own baked toolchain, so the old pins keep working meanwhile.
+The recipe also applies pending Debian security updates (`apt-get upgrade`)
+before installing packages, because the golang base image trails
+bookworm-security (pam, zlib and libzstd advisories at the time of writing).
+Before that, the recipe and pinned images used Go 1.26.10.
 Run `40009451684` published the replacements after native amd64 and arm64 offline
 validation as UID 10001. Their manifests, config identities, platforms and exact
 publisher signatures were independently verified before pinning. Earlier images

@@ -265,6 +265,96 @@
       "reason": "Required capability, not an oversight: the provenance-main job pushes refs/notes/warden, which needs contents:write. No variant avoids it — a deploy key or PAT only relocates the credential and adds a second standing secret. Scoped as tightly as GHA allows: workflow-level permissions are {} and the write is granted on the single attest job, which never touches a branch (--attest-only).",
       "owner": "klarlabs-studio",
       "created_at": "2026-08-02T07:19:19.548248Z"
+    },
+    {
+      "fingerprint": "0435e6a972f97280a8ae9c19d221d2f6e847ed9e97c3ad336e1ae0eec96b474c",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.22294Z"
+    },
+    {
+      "fingerprint": "761d5216a43b9493e16e46695e274585ff412b4c9980230ed337115e8b02e369",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.222941Z"
+    },
+    {
+      "fingerprint": "80494d7cb94b5abb035f376c94c7df80c4295e8359bcd4ec2cfe8d816c64ab3c",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.222942Z"
+    },
+    {
+      "fingerprint": "8381075721b7c9c14694300407ab7aab13c5d6b1fca63093018cb1c99c960405",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.222942Z"
+    },
+    {
+      "fingerprint": "9db6fc0802d739c956239d65d5a1d17c84d641982dda437c9de1723ae4da9da9",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.222943Z"
+    },
+    {
+      "fingerprint": "afabb9a00526b6933169528067ad406ba085555c19cdd59a127067390927ff5c",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.222944Z"
+    },
+    {
+      "fingerprint": "e98af09a6b3bfa43eb6a7389598c51776c540467d35b3a53781524552b2fcd03",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.222945Z"
+    },
+    {
+      "fingerprint": "ec78190b05a83dc2ff92e7a21d2039438a1e30106092dd0184ffd8eac5a982dc",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the built image, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security; a local build had pam 1.5.2-6+deb12u3, zlib1g 1:1.2.13.dfsg-1+deb12u1, libzstd1 1.5.4+dfsg2-5+deb12u1, each the advisory's Debian 12 fixed version per OSV. nox reads the base image's package list and does not model the upgrade. Images pinned before this recipe is republished still contain the old versions.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:30:31.222946Z"
+    },
+    {
+      "fingerprint": "57bd47e63787dd3bf13920831d014d96edf28c145b439195d5b74ff098ecab2d",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Kernel advisories (DEBIAN-CVE-2026-99362 nfsd, DLA-4942-1) attributed to linux-libc-dev in the linux-test image. That package ships only kernel UAPI headers for cgo: the image has no kernel and its containers run on the host's. Both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs (verified in a local build).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:50:57.532281Z"
+    },
+    {
+      "fingerprint": "835c019d9756fc36fe90746245a8895272691f95d5b3c22de2a30e298d4cc7d3",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Kernel advisories (DEBIAN-CVE-2026-99362 nfsd, DLA-4942-1) attributed to linux-libc-dev in the linux-test image. That package ships only kernel UAPI headers for cgo: the image has no kernel and its containers run on the host's. Both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs (verified in a local build).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-06T21:50:57.532283Z"
     }
   ]
 }
