@@ -355,6 +355,22 @@
       "reason": "Kernel advisories (DEBIAN-CVE-2026-99362 nfsd, DLA-4942-1) attributed to linux-libc-dev in the linux-test image. That package ships only kernel UAPI headers for cgo: the image has no kernel and its containers run on the host's. Both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs (verified in a local build).",
       "owner": "warden-maintainers",
       "created_at": "2026-12-06T21:50:57.532283Z"
+    },
+    {
+      "fingerprint": "a6340de8cc9448dcf96f7bb9b435382d4f6e7722efbbf4274eca1730473f29ed",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "false positive: CLI paths pass confined() (resolve + is_relative_to RUNNER_TEMP) before verify_and_extract; nox does not follow the check through the helper",
+      "created_at": "2026-12-07T20:38:00.964747Z"
+    },
+    {
+      "fingerprint": "4af2de7550c006efdae97d53d114af16ce3fb7f91b375d4402b97aea75e77a8e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "required: the shadow-plan job signs an attestation of the plan artifact (Sigstore via OIDC) that ci-shadow verifies; no repository write access",
+      "created_at": "2026-12-07T20:38:01.039894Z"
     }
   ]
 }
