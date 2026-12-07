@@ -27,7 +27,7 @@ LABEL maintainer="klarlabs-studio" \
 # world-readable, so local Warden, which runs as the host UID, reads them as
 # before. Build caches are discarded so no uid-owned cache ships in the image.
 RUN install -d -o 10001 -g 10001 /opt/go /opt/warden-dependencies /workspace
-COPY --chmod=0755 .github/warden/linux-test/run.sh /usr/local/bin/warden-linux-test
+COPY --chown=0:0 --chmod=0755 .github/warden/linux-test/run.sh /usr/local/bin/warden-linux-test
 USER 10001:10001
 
 RUN HOME=/tmp/warden-build go install go.klarlabs.de/coverctl@v1.20.0 \
