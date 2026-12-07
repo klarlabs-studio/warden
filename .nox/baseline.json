@@ -230,6 +230,24 @@
       "reason": "Fixed in the pinned images, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security, and the signed images pinned from run 48267150320 (amd64 06f85125, arm64 8fea9e69) contain glibc 2.36-9+deb12u15 and util-linux 2.38.1-5+deb12u4, the advisories' Debian 12 fixed versions, read from each image's dpkg status. nox reads only the FROM base's package list. Remove once golang:1.26.12-bookworm itself ships these.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-09T19:57:25.622577Z"
+    },
+    {
+      "fingerprint": "a6340de8cc9448dcf96f7bb9b435382d4f6e7722efbbf4274eca1730473f29ed",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "false positive: CLI paths pass confined() (resolve + is_relative_to RUNNER_TEMP) before verify_and_extract; nox does not follow the check through the helper",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-09T20:38:20.162175Z"
+    },
+    {
+      "fingerprint": "4af2de7550c006efdae97d53d114af16ce3fb7f91b375d4402b97aea75e77a8e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "required: the shadow-plan job signs an attestation of the plan artifact (Sigstore via OIDC) that ci-shadow verifies; no repository write access",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-09T20:38:20.18309Z"
     }
   ]
 }
