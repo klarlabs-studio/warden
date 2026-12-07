@@ -35,7 +35,22 @@ permissions:
   pull-requests: write
 
 jobs:
+  # A job that calls a reusable workflow cannot name an environment, so a
+  # manual dispatch waits for approval here instead. The weekly schedule skips
+  # this job and runs unattended, as before.
+  approve:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: remediation
+    permissions: {}
+    steps:
+      - run: echo "manual remediation approved by the remediation environment"
+
   remediate:
+    needs: [approve]
+    # Skipped means the schedule; success means an approved dispatch. A
+    # rejected approval fails the approval job and runs nothing.
+    if: ${{ !cancelled() && (needs.approve.result == 'success' || needs.approve.result == 'skipped') }}
     uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@main
     secrets: inherit
     # with:
@@ -45,6 +60,9 @@ jobs:
     # Preserve human edits and any older fix whose file contents are absent
     # from the new snapshot. A newer PR alone is not evidence of replacement.
     needs: [remediate]
+    # Explicit: the default success() also weighs the skipped approval job on
+    # scheduled runs, which would skip this cleanup every week.
+    if: ${{ !cancelled() && needs.remediate.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
