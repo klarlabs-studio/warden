@@ -28,13 +28,18 @@ func TestSharedCIUsesPublishedContractWithProtectedReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := workflow.Jobs["ci"].With
-	if inputs["test-reuse-sha"] != "${{ needs.test-reuse-plan.outputs.reuse-sha || '' }}" || inputs["cross-platform"] != false {
-		t.Fatal("reuse must come from the protected verifier and the contract must cover only Linux")
+	// Reuse is only meaningful when the tests would run in the image at all.
+	if inputs["test-reuse-sha"] != "${{ needs.test-modules.outputs.container == 'true' && needs.test-reuse-plan.outputs.reuse-sha || '' }}" || inputs["cross-platform"] != false {
+		t.Fatal("reuse must come from the protected verifier, only in image mode, and the contract must cover only Linux")
 	}
 	var contract map[string]string
-	raw, ok := inputs["test-container-contract"].(string)
+	expr, ok := inputs["test-container-contract"].(string)
 	if !ok {
 		t.Fatal("missing shared container contract")
+	}
+	raw, err := ContractFromCallerInput(expr)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := json.Unmarshal([]byte(raw), &contract); err != nil {
 		t.Fatal(err)

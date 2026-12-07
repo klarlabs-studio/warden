@@ -132,9 +132,15 @@ from run `39997734827` contain Go 1.26.7, for which the shared govulncheck job
 reported reachable standard-library advisories. Updating source cannot update an
 immutable image; use the refreshed references below. Run `42615292578`
 republished both architectures from `28366a5` so the baked module cache
-contains the refreshed golang.org/x dependencies; a dependency bump fails
-`ci / Test` with "module lookup disabled by GOPROXY=off" until its image is
-republished and pinned. Run `42892705142` republished both architectures from
+contains the refreshed golang.org/x dependencies. A dependency bump used to
+fail `ci / Test` with "module lookup disabled by GOPROXY=off" until its image
+was republished and pinned. Now the `Match test image modules` job compares the
+commit's go.sum, and its go.mod apart from the `toolchain` line, with the
+image's source commit from the amd64 publication receipt. When they differ,
+`ci / Test` runs the shared workflow's host tests (race and coverage, with
+module downloads), and the pinned-contract and native-fixture workflows run
+the verified image on its own source tree. Republishing and pinning the image
+after the merge returns those commits to the offline contract. Run `42892705142` republished both architectures from
 `6b209b8` (#385), whose refreshed `golang:1.26.10-bookworm` base carries patched
 brotli, openssl, cyrus-sasl2 and expat packages; nox reported the previous
 images' versions as critical/high.

@@ -256,8 +256,35 @@ jobs:
   # tests, the coverctl coverage gate, and a nox security scan (SARIF -> code
   # scanning). Pinned tool/action versions live in one place and every repo
   # picks up the bump.
+  # The pinned test image bakes the module cache of its source commit and runs
+  # offline, so it can only build a commit with the same modules. Decide that
+  # here; the ci job falls back to host tests when this says no or fails.
+  test-modules:
+    name: Match test image modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      container: ${{ steps.match.outputs.container }}
+    steps:
+      - name: Check out candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare modules with the image's source commit
+        id: match
+        env:
+          IMAGE: ghcr.io/klarlabs-studio/warden/linux-test@sha256:9d5dcb0674e0bc4aca3064791dcba6f3a4a77eeb71608c0d39e8e58f671c6b79
+        run: >-
+          python3 .github/scripts/image_modules.py --repo .
+          --receipt .github/warden/linux-test/profiles/amd64/publication.json
+          --image "$IMAGE" --github-output "$GITHUB_OUTPUT"
+
   ci:
-    needs: [shadow-plan, test-reuse-plan]
+    needs: [shadow-plan, test-reuse-plan, test-modules]
     # An advisory planner failure must never suppress the ordinary checks.
     if: ${{ !cancelled() }}
     # Pinned to a commit, not @main. The shared bar defines what "passing"
@@ -275,9 +302,12 @@ jobs:
       cross-platform: false
       # Only the protected verifier may supply an exact candidate reuse SHA.
       # A skipped/failed verifier emits nothing and leaves the container running.
+      # Only a commit whose modules match the image's source can build offline
+      # in it (GOPROXY=off); any other commit gets no contract and no reuse SHA,
+      # which the shared workflow runs as its ordinary host tests.
       test-container-contract: >-
-        {"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:9d5dcb0674e0bc4aca3064791dcba6f3a4a77eeb71608c0d39e8e58f671c6b79","config_id":"sha256:e525a3395019e026d90fb65fca717d2b2e2689c752eb719e32048cad02d9b2e3","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}
-      test-reuse-sha: ${{ needs.test-reuse-plan.outputs.reuse-sha || '' }}
+        ${{ needs.test-modules.outputs.container == 'true' && '{"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:9d5dcb0674e0bc4aca3064791dcba6f3a4a77eeb71608c0d39e8e58f671c6b79","config_id":"sha256:e525a3395019e026d90fb65fca717d2b2e2689c752eb719e32048cad02d9b2e3","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}' || '' }}
+      test-reuse-sha: ${{ needs.test-modules.outputs.container == 'true' && needs.test-reuse-plan.outputs.reuse-sha || '' }}
 
   windows-build:
     needs: [shadow-plan]
