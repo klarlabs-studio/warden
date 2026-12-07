@@ -15,6 +15,9 @@ make ci        # the full local pipeline (see below)
 warden requires **Go 1.26+**. It dogfoods itself: after `warden init`, your own
 commits and pushes run through the gate.
 
+After a release moves the floating `v0` tag, a plain `git fetch` in an existing
+clone fails with `would clobber existing tag`; run `git fetch --tags --force` once.
+
 ## The pipeline (`make ci`)
 
 Every change must pass the same gate CI runs, in order:
