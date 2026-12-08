@@ -291,7 +291,7 @@ jobs:
     # means here, so leaving it floating lets anyone who can push to another
     # repository change this one's gate. Dependabot bumps it, which makes each
     # change a reviewable diff rather than a silent one.
-    uses: klarlabs-studio/.github/.github/workflows/go-ci.yml@9935292b9ab463d858a8f53b60df7f71f4cdf423 # .github PR #97
+    uses: klarlabs-studio/.github/.github/workflows/go-ci.yml@820a360590e10f33fb02732b78a685507e40d5a4 # .github PR #98 (nox 1.70.0)
     permissions:
       contents: read
       security-events: write
