@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -162,7 +163,10 @@ func engineImageID(t *testing.T, engine, cli, ref string) string {
 		t.Fatalf("no linux/arm64 variant: %s", data)
 	}
 	var images []struct {
-		ID string `json:"Id"`
+		ID         string `json:"Id"`
+		Descriptor *struct {
+			MediaType string `json:"mediaType"`
+		} `json:"Descriptor"`
 	}
 	if err := json.Unmarshal(data, &images); err != nil || len(images) != 1 {
 		t.Fatalf("inspection: %v %s", err, data)
@@ -170,7 +174,36 @@ func engineImageID(t *testing.T, engine, cli, ref string) string {
 	if !strings.HasPrefix(images[0].ID, "sha256:") {
 		return "sha256:" + images[0].ID
 	}
+	if d := images[0].Descriptor; engine == "docker" && d != nil && (strings.Contains(d.MediaType, "image.index") || strings.Contains(d.MediaType, "manifest.list")) {
+		return dockerRanManifest(t, cli, ref)
+	}
 	return images[0].ID
+}
+
+// dockerRanManifest is the platform manifest Docker reports a container from
+// ref actually uses. On the containerd image store an image pulled by tag or
+// index is identified by its multi-platform index; warden records the
+// manifest that runs, and this asks the engine which one that is rather than
+// repeating warden's own resolution.
+func dockerRanManifest(t *testing.T, cli, ref string) string {
+	t.Helper()
+	out, err := exec.Command(cli, "create", "--platform", "linux/"+runtime.GOARCH, ref, "true").Output()
+	if err != nil {
+		t.Fatalf("create from %s: %v", ref, err)
+	}
+	id := strings.TrimSpace(string(out))
+	defer func() { _ = exec.Command(cli, "rm", "-f", id).Run() }()
+	data, err := exec.Command(cli, "container", "inspect", "--format", "{{json .ImageManifestDescriptor}}", id).Output()
+	if err != nil {
+		t.Fatalf("inspect container from %s: %v", ref, err)
+	}
+	var desc struct {
+		Digest string `json:"digest"`
+	}
+	if err := json.Unmarshal(data, &desc); err != nil || !strings.HasPrefix(desc.Digest, "sha256:") {
+		t.Fatalf("container from %s reports no image manifest: %s", ref, data)
+	}
+	return desc.Digest
 }
 
 // retag points tag at a new image derived from the one it names, without the
