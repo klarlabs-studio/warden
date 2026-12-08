@@ -245,7 +245,7 @@ func TestUnmergedRemoteCommits(t *testing.T) {
 	t.Run("a colleague's commit is reported, so the force can be refused", func(t *testing.T) {
 		other := t.TempDir()
 		gitRun(t, other, "clone", "-q", bare, ".")
-		gitRun(t, other, "config", "user.email", "you@t.co")
+		gitRun(t, other, "config", "user.email", "warden-test")
 		gitRun(t, other, "config", "user.name", "you")
 		gitRun(t, other, "checkout", "-q", "shared")
 		if err := os.WriteFile(filepath.Join(other, "theirs.txt"), []byte("theirs\n"), 0o600); err != nil {

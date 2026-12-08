@@ -37,7 +37,7 @@ func TestDispatch_InitStepsPolicyInRepo(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
 		{"init"},
-		{"config", "user.email", "t@t.co"},
+		{"config", "user.email", "warden-test"},
 		{"config", "user.name", "t"},
 		{"commit", "--allow-empty", "-m", "init"},
 	} {

@@ -36,7 +36,7 @@ func initRepo(t *testing.T) string {
 		}
 	}
 	run("init")
-	run("config", "user.email", "t@t.co")
+	run("config", "user.email", "warden-test")
 	run("config", "user.name", "t")
 	run("commit", "--allow-empty", "-m", "init")
 	return dir

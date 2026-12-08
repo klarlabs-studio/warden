@@ -2,75 +2,20 @@
   "schema_version": "1.0.0",
   "entries": [
     {
-      "fingerprint": "206fc68191d1bc61792651d9b9f3f0ec0c5f33bcad2fc9286095e9c2e2a138a0",
-      "rule_id": "DATA-001",
-      "file_path": "internal/cli/cli_extra_test.go",
-      "severity": "medium",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
-      "fingerprint": "48c6a90bfbf18496ca7ff1cef45f6d5dcc0e111081316d6b1409acd7717a2cf0",
-      "rule_id": "DATA-001",
-      "file_path": "internal/cli/cli_test.go",
-      "severity": "medium",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
-      "fingerprint": "78e579893b1f263260625a761b56e60059e20ce59b70cf9a2525aa4d7113dbfe",
-      "rule_id": "DATA-001",
-      "file_path": "internal/cli/cmd_audit_test.go",
-      "severity": "medium",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
-      "fingerprint": "14ceeffb468b3785f9e15cdc7921b44d6a7d4b93050726e63580002e6d959473",
-      "rule_id": "DATA-001",
-      "file_path": "internal/cli/cmd_import_test.go",
-      "severity": "medium",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
-      "fingerprint": "9171fa28ac4aecc6bab84551c4cd6d67279879bc31b2d1f382a1b4198617fb3e",
-      "rule_id": "DATA-001",
-      "file_path": "internal/infrastructure/git/git_test.go",
-      "severity": "medium",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
-      "fingerprint": "d410374806ceb287f15fe2c25a3df7a32c4d3ec6bb0f89bd88699706e73f3c2d",
-      "rule_id": "DATA-001",
-      "file_path": "internal/infrastructure/steps/rebase_test.go",
-      "severity": "medium",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
-      "fingerprint": "44a2aeb0acb25e73990de8a0f83f1756b3ef745237ce9fe41599091ccd573296",
-      "rule_id": "DATA-001",
-      "file_path": "internal/service/service_test.go",
-      "severity": "medium",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
       "fingerprint": "8c9a05e7d0c8a05b61d4c18aefce8e2dc91a85c3456246a1c92bea30dbb416d8",
       "rule_id": "IAC-309",
       "file_path": ".github/workflows/ci.yml",
       "severity": "low",
-      "created_at": "2026-07-02T07:38:12.199936Z"
+      "created_at": "2026-07-02T07:38:12.199936Z",
+      "reason": "Intended: a newer push to the same ref supersedes the older CI run (group is workflow + ref); only the newest head's results gate a merge."
     },
     {
       "fingerprint": "e37e2faa5f7d812400d1323a31d22e93b710b881ea06f3b656d724454d47a8f4",
       "rule_id": "IAC-314",
       "file_path": ".github/workflows/release.yml",
       "severity": "low",
-      "created_at": "2026-07-02T07:38:12.199936Z"
-    },
-    {
-      "fingerprint": "ed7a16a528771ccb8d29c095372b613a056ce4e41594e9345de91133f7079f3a",
-      "rule_id": "DATA-001",
-      "file_path": "internal/infrastructure/git/seed_test.go",
-      "severity": "medium",
-      "reason": "Benign: test-fixture git author email in seed_test.go (matches 8 already-baselined sibling test emails); intentional cancel-in-progress concurrency guard in release.yml (matches already-baselined ci.yml).",
-      "created_at": "2026-07-02T18:46:19.746484Z"
+      "created_at": "2026-07-02T07:38:12.199936Z",
+      "reason": "Required: the major-tag job force-moves the floating v0 tag. contents: write is scoped to that job, which runs in the protected release environment."
     },
     {
       "fingerprint": "8782b17fd3e847a2d76aab01514bc5d47fb765523c6875772eb7a271e5abeac6",
@@ -145,109 +90,12 @@
       "created_at": "2026-07-06T11:46:27.978057Z"
     },
     {
-      "fingerprint": "76b48676bb65507d98a4eddcf79a10b33a9dcf6517097ed14718fc501118b213",
-      "rule_id": "DATA-001",
-      "file_path": "internal/cli/cmd_verify_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "5136b1834d06c6c0bd80dae7e2d70676311bb9aba41f6b0eaf30e626bfb20cb3",
-      "rule_id": "DATA-001",
-      "file_path": "internal/infrastructure/git/force_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "395ad436dc39a847c91af67135c1fd7e2dea12a13c5bbfe92c3f3ac80abf15e5",
-      "rule_id": "DATA-001",
-      "file_path": "internal/infrastructure/git/publish_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "08acb59d60188b98608fdd8aef9760c8c205c22528db0d2b9d5ea4c03a675c81",
-      "rule_id": "DATA-001",
-      "file_path": "internal/infrastructure/steps/rebase_base_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
       "fingerprint": "cc3fd855f1a5badf59b08227135b4d796c3509913767ccdb34f1d3cebf0c8984",
       "rule_id": "IAC-308",
       "file_path": ".github/workflows/release.yml",
       "severity": "low",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "0494f8e49a2b3136d90545d8894e9ff5b326786424c17bc1fa89bd674686f921",
-      "rule_id": "SEC-161",
-      "file_path": "internal/infrastructure/steps/credentials_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "22e46094cac66c7ae0b43525d4430ee119df35899190f7c691bf4daf858c8fd3",
-      "rule_id": "SEC-162",
-      "file_path": "internal/infrastructure/steps/credentials_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "4971c37f7a8d64bc88450ea867bbf16a956c6f25e1ace38942ae85c5eda6d5a7",
-      "rule_id": "SEC-163",
-      "file_path": "internal/cli/cmd_verify_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "cda862a59e2a8efc39aeeb99e3989c67e0602de4dafb42ba7f31a9f8170490c3",
-      "rule_id": "SEC-163",
-      "file_path": "internal/domain/config_merge_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "c4611106a1ba030e47fecff4ffc8dbbf57df1aaf2d89fddd50c24f776f1488fd",
-      "rule_id": "SEC-163",
-      "file_path": "internal/domain/config_merge_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "d95bdaed673bdfebf7e3397460b68611644d45984d001683ab69b8f991184dde",
-      "rule_id": "SEC-163",
-      "file_path": "internal/domain/config_merge_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "7a11b13c8cd87c64891ac719b73fcd809a6594c3aac747883035a1fb65425653",
-      "rule_id": "SEC-163",
-      "file_path": "internal/domain/config_merge_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "470c9132ef1fc5bc2ae9732483affe996f2956d64c1bfea7623fc911af972546",
-      "rule_id": "SEC-163",
-      "file_path": "internal/infrastructure/steps/credentials_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "92114589328430a83f13d8e00652780a97b521e55a101bcb9ca5131f96edcd05",
-      "rule_id": "SEC-163",
-      "file_path": "internal/infrastructure/steps/credentials_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "31d76a9e757135319150ed1a7b3c82f301edc4867c910154599210b52efbd70b",
-      "rule_id": "SEC-163",
-      "file_path": "internal/infrastructure/steps/credentials_test.go",
-      "severity": "medium",
-      "created_at": "2026-08-01T07:50:43.42737Z"
+      "created_at": "2026-08-01T07:50:43.42737Z",
+      "reason": "Intended: re-run a release for an existing tag (dispatch with --ref vX.Y.Z). Every publishing job runs in the protected release environment, which needs approval."
     },
     {
       "fingerprint": "3a426f957431089b2582e79f030e4320d98b7097518bd4045248de5f78e29a57",

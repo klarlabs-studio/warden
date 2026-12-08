@@ -42,7 +42,7 @@ func newRepo(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	git(t, dir, "init", "-q", "-b", "main")
-	git(t, dir, "config", "user.email", "warden@test.local")
+	git(t, dir, "config", "user.email", "warden-test")
 	git(t, dir, "config", "user.name", "Warden Test")
 	git(t, dir, "config", "commit.gpgsign", "false")
 	return dir
