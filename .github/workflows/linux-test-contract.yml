@@ -36,7 +36,29 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      # The image bakes its source commit's module cache and runs offline, so it
+      # can only build a tree with the same modules. A commit whose modules
+      # differ (a dependency update) exercises the verified image on its own
+      # source tree instead; the signature, image identity and offline run are
+      # checked exactly as before.
+      - name: Compare modules with the image's source commit
+        id: modules
+        run: >-
+          python3 .github/scripts/image_modules.py --repo .
+          --receipt ".github/warden/linux-test/profiles/$ARCH/publication.json"
+          --image "$IMAGE"
+      - name: Choose a tree the image can build
+        env:
+          CONTAINER: ${{ steps.modules.outputs.container }}
+        run: |
+          set -euo pipefail
+          if [ "$CONTAINER" != true ]; then
+            source=$(jq -er '.source_commit' ".github/warden/linux-test/profiles/$ARCH/publication.json")
+            git checkout --detach "$source"
+            echo "::notice title=Contract run on the image source tree::This commit's modules differ from the image's; the pinned image ran its source commit $source."
+          fi
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
         with:
           cosign-release: v3.0.6

@@ -38,7 +38,31 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: source
+          fetch-depth: 0
           persist-credentials: false
+      # The fixture runs the source tree's tests offline in the signed image,
+      # which only holds its source commit's modules. A commit whose modules
+      # differ (a dependency update) uses the image's source tree as the
+      # fixture; the gate, signer and consumer checks are unchanged.
+      - name: Compare modules with the image's source commit
+        id: modules
+        run: |
+          set -euo pipefail
+          receipt=protected/.github/warden/linux-test/profiles/amd64/publication.json
+          python3 source/.github/scripts/image_modules.py --repo source \
+            --receipt protected/.github/warden/linux-test/profiles/amd64/publication.json \
+            --image "$(jq -er '.registry_reference' "$receipt")"
+      - name: Choose a fixture tree the image can build
+        env:
+          CONTAINER: ${{ steps.modules.outputs.container }}
+        run: |
+          set -euo pipefail
+          tree=$(git -C source rev-parse HEAD)
+          if [ "$CONTAINER" != true ]; then
+            tree=$(jq -er '.source_commit' protected/.github/warden/linux-test/profiles/amd64/publication.json)
+            echo "::notice title=Fixture uses the image source tree::This commit's modules differ from the image's; the fixture ran $tree."
+          fi
+          git -C source worktree add --detach "$GITHUB_WORKSPACE/fixture" "$tree"
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: protected/go.mod
@@ -67,7 +91,7 @@ jobs:
       - name: Exercise real gate and independent consumer
         run: |
           bash "$GITHUB_WORKSPACE/source/scripts/native-container-reuse.sh" \
-            "$GITHUB_WORKSPACE/protected" "$GITHUB_WORKSPACE/source" \
+            "$GITHUB_WORKSPACE/protected" "$GITHUB_WORKSPACE/fixture" \
             "$RUNNER_TEMP/native-container-reuse"
       - name: Retain public observations only
         if: always()
