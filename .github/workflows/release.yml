@@ -29,6 +29,10 @@ jobs:
   # Build the binaries + GitHub Release + brew formula.
   goreleaser:
     runs-on: ubuntu-latest
+    # Publishing credentials live in the protected `release` environment:
+    # its required reviewers approve the run, and its ref policy keeps a
+    # dispatch of a modified workflow from another branch away from them.
+    environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -231,6 +235,7 @@ jobs:
   # npm, so a brew/tap hiccup in goreleaser never blocks the npm channel.
   npm:
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
@@ -391,6 +396,7 @@ jobs:
   # immutable ref pin an exact version or commit SHA (see docs/ci-provenance-gate.md).
   major-tag:
     needs: [goreleaser, npm]
+    environment: release
     # Run even when goreleaser failed, and decide from the RELEASE rather than
     # from the job's exit code. goreleaser publishes the release and then pushes
     # the brew cask; a failure in that last, cosmetic step used to skip this job

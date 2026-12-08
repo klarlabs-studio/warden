@@ -14,6 +14,9 @@ jobs:
   publish:
     # Only reviewed main code may execute with package and signing credentials.
     if: github.ref == 'refs/heads/main' && github.repository == 'klarlabs-studio/warden'
+    # A published image becomes a trusted test identity, so a manual run waits
+    # for approval in the protected `test-image` environment.
+    environment: test-image
     name: Publish Linux test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
