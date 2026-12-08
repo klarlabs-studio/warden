@@ -37,8 +37,9 @@ info) [ ` + infoStatus + ` = 0 ] || exit ` + infoStatus + `
  *SecurityOptions*) if [ "$rootless" = true ]; then echo '["name=seccomp,profile=builtin","name=rootless"]'; elif [ "$rootless" = garbage ]; then echo 'not json'; else echo '["name=seccomp,profile=builtin"]'; fi ;;
  *) exit 91 ;;
  esac ;;
-image) last=""; for arg in "$@"; do last="$arg"; done
+image) last=""; platform=""; for arg in "$@"; do last="$arg"; case "$arg" in --platform=*) platform="$arg" ;; esac; done
  if [ "$last" = ` + shellQuote(testTargetDigest) + ` ] && [ -n "${WARDEN_TEST_TARGET_INSPECTION:-}" ]; then printf '%s\n' "$WARDEN_TEST_TARGET_INSPECTION"; exit 0; fi
+ if [ -n "$platform" ] && [ -n "${WARDEN_TEST_PLATFORM_INSPECTION+set}" ]; then [ "$platform" = "${WARDEN_TEST_PLATFORM:---platform=linux/arm64}" ] || exit 92; [ -n "$WARDEN_TEST_PLATFORM_INSPECTION" ] || exit 1; printf '%s\n' "$WARDEN_TEST_PLATFORM_INSPECTION"; exit 0; fi
  printf '%s\n' ` + shellQuote(inspection) + ` ;;
 run) printf '%s\000' "$@" > "$WARDEN_TEST_CONTAINER_ARGS"
  if [ -n "${WARDEN_TEST_OBSERVED:-}" ]; then

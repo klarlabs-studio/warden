@@ -41,6 +41,81 @@ func TestResolveContainerRunReferences(t *testing.T) {
 	}
 }
 
+const (
+	ociManifest = "application/vnd.oci.image.manifest.v1+json"
+	ociIndex    = "application/vnd.oci.image.index.v1+json"
+)
+
+// containerdInspection is Docker's `image inspect` on the containerd image
+// store: Id is the image's target descriptor, which is a platform manifest
+// or a multi-platform index, never the config.
+func containerdInspection(id, mediaType, arch string) string {
+	return `[{"Id":"` + id + `","Os":"linux","Architecture":"` + arch + `","Descriptor":{"mediaType":"` + mediaType + `","digest":"` + id + `","size":1}}]`
+}
+
+// On Docker's containerd image store the inspected ID is a manifest or index
+// digest. Recording it as a config ID mislabels the evidence; a platform
+// manifest is recorded as one, and an index is resolved to the manifest for
+// the platform that runs, with the index kept beside it.
+func TestResolveDockerContainerdStoreRecordsManifestIdentity(t *testing.T) {
+	manifest := "sha256:" + strings.Repeat("b", 64)
+	index := "sha256:" + strings.Repeat("c", 64)
+	for name, tc := range map[string]struct {
+		inspection, platformInspection       string
+		wantID, wantKind, wantIndex, wantRef string
+	}{
+		"classic store reports the config": {testImageJSON, "", testImageID, "config", "", testImageID},
+		"pulled by platform manifest":      {containerdInspection(manifest, ociManifest, "arm64"), "", manifest, "manifest", "", manifest},
+		"docker schema 2 manifest":         {containerdInspection(manifest, "application/vnd.docker.distribution.manifest.v2+json", "arm64"), "", manifest, "manifest", "", manifest},
+		"pulled by index":                  {containerdInspection(index, ociIndex, "arm64"), containerdInspection(manifest, ociManifest, "arm64"), manifest, "manifest", index, index},
+		"docker manifest list":             {containerdInspection(index, "application/vnd.docker.distribution.manifest.list.v2+json", "arm64"), containerdInspection(manifest, ociManifest, "arm64"), manifest, "manifest", index, index},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir)
+			if tc.platformInspection != "" {
+				t.Setenv("WARDEN_TEST_PLATFORM_INSPECTION", tc.platformInspection)
+			}
+			fakeContainerEngine(t, dir, "docker", "0", tc.inspection)
+			selected, err := ResolveContainer(domain.ExecutionConfig{Runtime: "docker", Image: "checks:dev"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			env := selected.Environment
+			if env.ImageID != tc.wantID || env.ImageIDKind != tc.wantKind || env.ImageIndexDigest != tc.wantIndex || selected.Reference != tc.wantRef || env.Platform != "linux/arm64" {
+				t.Fatalf("identity: %+v reference %s", env, selected.Reference)
+			}
+		})
+	}
+}
+
+// Anything warden cannot pin to one platform manifest fails selection
+// instead of being recorded under a guessed kind.
+func TestResolveDockerContainerdStoreRejectsUnprovenIdentity(t *testing.T) {
+	manifest := "sha256:" + strings.Repeat("b", 64)
+	index := "sha256:" + strings.Repeat("c", 64)
+	indexInspection := containerdInspection(index, ociIndex, "arm64")
+	for name, tc := range map[string]struct{ inspection, platformInspection string }{
+		"descriptor names another digest": {strings.Replace(containerdInspection(manifest, ociManifest, "arm64"), `"digest":"`+manifest, `"digest":"`+index, 1), ""},
+		"unknown descriptor media type":   {containerdInspection(manifest, "application/vnd.example.unknown+json", "arm64"), ""},
+		"engine cannot select a platform": {indexInspection, ""},
+		"platform inspection invalid":     {indexInspection, `[]`},
+		"platform resolves to an index":   {indexInspection, containerdInspection(index, ociIndex, "arm64")},
+		"platform resolves elsewhere":     {indexInspection, containerdInspection(manifest, ociManifest, "amd64")},
+		"platform manifest unlabelled":    {indexInspection, `[{"Id":"` + manifest + `","Os":"linux","Architecture":"arm64"}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir)
+			t.Setenv("WARDEN_TEST_PLATFORM_INSPECTION", tc.platformInspection)
+			fakeContainerEngine(t, dir, "docker", "0", tc.inspection)
+			if selected, err := ResolveContainer(domain.ExecutionConfig{Runtime: "docker", Image: "checks:dev"}); err == nil {
+				t.Fatalf("unproven identity accepted: %+v", selected.Environment)
+			}
+		})
+	}
+}
+
 func TestResolveNerdctlRejectsUnboundTarget(t *testing.T) {
 	other := `[{"Id":"sha256:` + strings.Repeat("d", 64) + `","Os":"linux","Architecture":"arm64","RepoDigests":["docker.io/library/checks@` + testTargetDigest + `"]}]`
 	for name, tc := range map[string]struct{ inspection, target string }{
