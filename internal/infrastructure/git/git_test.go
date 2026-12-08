@@ -28,7 +28,7 @@ func newTestRepo(t *testing.T) string {
 		}
 	}
 	run("init", "-q", "-b", "main")
-	run("config", "user.email", "warden@test.local")
+	run("config", "user.email", "warden-test")
 	run("config", "user.name", "Warden Test")
 	// commit.gpgsign off keeps CI machines with global signing config from
 	// blocking commits.

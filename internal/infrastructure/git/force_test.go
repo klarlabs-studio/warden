@@ -72,7 +72,7 @@ func TestPush_LeaseRefusesToClobberUnfetchedWork(t *testing.T) {
 	// which is not "main" on every machine, so a plain clone can land on an
 	// unborn branch and leave `main` unavailable locally.
 	gitRun(t, other, "clone", "-q", "--branch", "main", bare, ".")
-	gitRun(t, other, "config", "user.email", "o@o.co")
+	gitRun(t, other, "config", "user.email", "warden-test")
 	gitRun(t, other, "config", "user.name", "o")
 	gitRun(t, other, "commit", "-q", "--allow-empty", "--no-verify", "-m", "someone else's work")
 	gitRun(t, other, "push", "-q", "origin", "main")

@@ -23,7 +23,7 @@ func repoWithRemote(t *testing.T) (work string) {
 	work = t.TempDir()
 	gitCapture(t, bare, "init", "-q", "--bare", "-b", "main")
 	gitCapture(t, work, "init", "-q", "-b", "main")
-	gitCapture(t, work, "config", "user.email", "t@t.co")
+	gitCapture(t, work, "config", "user.email", "warden-test")
 	gitCapture(t, work, "config", "user.name", "t")
 	writeFileAt(t, filepath.Join(work, "base.txt"), "base\n")
 	gitCapture(t, work, "add", ".")
@@ -171,7 +171,7 @@ func TestResolveIntegrationBase_NeverThePushedBranchItself(t *testing.T) {
 func TestResolveIntegrationBase_NoRemote(t *testing.T) {
 	dir := t.TempDir()
 	gitCapture(t, dir, "init", "-q", "-b", "main")
-	gitCapture(t, dir, "config", "user.email", "t@t.co")
+	gitCapture(t, dir, "config", "user.email", "warden-test")
 	gitCapture(t, dir, "config", "user.name", "t")
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
 		t.Fatal(err)

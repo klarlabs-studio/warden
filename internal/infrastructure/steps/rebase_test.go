@@ -22,7 +22,7 @@ func newGitRepo(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q", "-b", "main")
-	runGit(t, dir, "config", "user.email", "warden@test.local")
+	runGit(t, dir, "config", "user.email", "warden-test")
 	runGit(t, dir, "config", "user.name", "Warden Test")
 	runGit(t, dir, "config", "commit.gpgsign", "false")
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o644); err != nil {
