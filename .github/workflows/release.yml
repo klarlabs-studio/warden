@@ -39,7 +39,20 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
+      # setup-go sets GOTOOLCHAIN=local, so the Go it installs is the Go that
+      # builds. Refuse anything but go.mod's toolchain line: a cached older
+      # patch release must not ship under the changelog's "built with Go X".
+      - name: Check the release toolchain
+        run: |
+          set -euo pipefail
+          want=$(awk '/^toolchain /{print $2}' go.mod)
+          got=$(go env GOVERSION)
+          if [ -z "$want" ] || [ "$got" != "$want" ]; then
+            echo "::error::release toolchain is $got, go.mod names ${want:-none}"
+            exit 1
+          fi
+          echo "building with $got"
       # cosign is invoked by goreleaser's `signs:` block to sign checksums.txt.
       # The version is named here rather than inherited from the action's
       # default, which moved from v2 to v3 between installer releases — and v3
@@ -225,7 +238,7 @@ jobs:
           # nox's own Go floor can move past warden's; setup-go pins
           # GOTOOLCHAIN=local, which turns that into "requires go >= X" and
           # kills the step. Scoped to this step only, so the release build
-          # itself stays on the toolchain go.mod names.
+          # itself stays on the toolchain go.mod names (checked after setup-go).
           GOTOOLCHAIN: auto
 
   # Assemble the per-platform npm packages from the same binaries and publish
@@ -240,7 +253,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: ${{ env.GO_VERSION }}
+          go-version-file: go.mod
+      # setup-go sets GOTOOLCHAIN=local, so the Go it installs is the Go that
+      # builds. Refuse anything but go.mod's toolchain line: a cached older
+      # patch release must not ship under the changelog's "built with Go X".
+      - name: Check the release toolchain
+        run: |
+          set -euo pipefail
+          want=$(awk '/^toolchain /{print $2}' go.mod)
+          got=$(go env GOVERSION)
+          if [ -z "$want" ] || [ "$got" != "$want" ]; then
+            echo "::error::release toolchain is $got, go.mod names ${want:-none}"
+            exit 1
+          fi
+          echo "building with $got"
       # registry-url IS required. The official npm trusted-publishing docs example
       # sets it, and setup-node's registry-url is what points npm at npmjs and lets
       # its OIDC detection engage. Omitting it (an earlier misreading) left npm on
@@ -436,5 +462,3 @@ jobs:
           git push -f origin "refs/tags/$major"
           echo "moved $major -> $tag (${GITHUB_SHA})"
 
-env:
-  GO_VERSION: "1.26.x"

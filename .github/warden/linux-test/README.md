@@ -115,16 +115,23 @@ lint and security steps. Do not enable it globally for those steps.
 
 ## Toolchain security refresh
 
-The source recipe and repository toolchain use Go 1.26.11, for GO-2026-6859
-(`net/http`, fixed in 1.26.11), which the shared govulncheck job reported as
-reachable from warden's code. The pinned images below still contain Go 1.26.10
-until they are republished from this recipe (`linux-test-image.yml`) and their
+The source recipe and repository toolchain use Go 1.26.12, which carries the
+`mime`, `mime/multipart` and `net/http` security fixes released on 2026-12-08.
+Its `golang:1.26.12-bookworm` base also carries Debian's `linux` 6.1.194-1
+(`linux-libc-dev`, the kernel API headers cgo builds against). The previous
+base, `golang:1.26.11-bookworm`, carried 6.1.192-2, which nox reported against
+more than a hundred critical and high kernel advisories that bookworm-security
+fixed in 6.1.194-1. The image holds no kernel, but the scanner reads the base
+image's package list, so the base itself has to carry the fixed version.
+The pinned images below still contain the toolchain they were built with until
+they are republished from this recipe (`linux-test-image.yml`) and their
 profiles and the CI contract are re-pinned; the running image's `run.sh`
 asserts its own baked toolchain, so the old pins keep working meanwhile.
 The recipe also applies pending Debian security updates (`apt-get upgrade`)
 before installing packages, because the golang base image trails
 bookworm-security (pam, zlib and libzstd advisories at the time of writing).
-Before that, the recipe and pinned images used Go 1.26.10.
+Before that, the recipe used Go 1.26.11 for GO-2026-6859 (`net/http`), and
+before that Go 1.26.10.
 Run `40009451684` published the replacements after native amd64 and arm64 offline
 validation as UID 10001. Their manifests, config identities, platforms and exact
 publisher signatures were independently verified before pinning. Earlier images
