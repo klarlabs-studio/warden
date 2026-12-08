@@ -10,7 +10,7 @@ All notable changes to warden are documented here. The format follows
 
 The security-scan gate honours nox's VEX dispositions, container evidence from
 Docker's containerd image store names the image that ran, and releases build
-with Go 1.26.11 and refreshed dependencies.
+with Go 1.26.12 and refreshed dependencies.
 
 ### Added
 
@@ -37,8 +37,9 @@ with Go 1.26.11 and refreshed dependencies.
 
 ### Security
 
-- **Built with Go 1.26.11** (was 1.26.10), which fixes GO-2026-6859 in
-  `net/http`.
+- **Built with Go 1.26.12** (was 1.26.10). 1.26.11 fixed GO-2026-6859 in
+  `net/http`; 1.26.12, released on the day of this release, carries further
+  security fixes to `mime`, `mime/multipart` and `net/http`.
 - **Dependencies moved past reported advisories:** `go.klarlabs.de/mcp`
   v1.31.0, which requires the `gorilla/websocket` revision that fixes
   GO-2026-6278 (no tagged websocket release carries it yet); OpenTelemetry
