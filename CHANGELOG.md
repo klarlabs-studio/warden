@@ -8,8 +8,9 @@ All notable changes to warden are documented here. The format follows
 
 ## [0.48.0] - 2026-12-08
 
-The security-scan gate honours nox's VEX dispositions, and releases build with
-Go 1.26.11 and refreshed dependencies.
+The security-scan gate honours nox's VEX dispositions, container evidence from
+Docker's containerd image store names the image that ran, and releases build
+with Go 1.26.11 and refreshed dependencies.
 
 ### Added
 
@@ -20,6 +21,19 @@ Go 1.26.11 and refreshed dependencies.
   status warden does not recognise. Before this, a repository that adopted VEX
   had its pushes blocked by the very findings the VEX document records as not
   affecting it, even when those findings were also baselined.
+
+### Fixed
+
+- **Container evidence from Docker's containerd image store names the image
+  that ran.** On that store (the default on new Docker 29 installations),
+  `docker image inspect` reports the image's target descriptor, not its config.
+  warden recorded that digest as `image_id` with `image_id_kind: config`, so a
+  multi-platform image was signed as its index digest under the label of a
+  config digest. warden now records the platform manifest that runs, with
+  `image_id_kind: manifest`, keeps the index in `image_index_digest`, and fails
+  container selection when the descriptor does not resolve to exactly one
+  manifest for the selected platform. Podman, nerdctl, Apple and Docker's
+  classic store are unchanged.
 
 ### Security
 
@@ -35,6 +49,9 @@ Go 1.26.11 and refreshed dependencies.
 ### Changed
 
 - **The GitLab CI component defaults to warden 0.48.0.**
+- **Every entry in warden's own nox baseline states why it is there.** Entries
+  that no longer matched a finding were removed, and test repositories use a
+  git identity that is not an email address instead of baselining it.
 
 ## [0.47.1] - 2026-11-09
 
