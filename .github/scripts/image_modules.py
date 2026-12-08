@@ -17,9 +17,16 @@ The comparison is the module set the image baked:
 Anything that cannot be established (an unreadable receipt, a receipt for
 another image, a source commit that is not available) also selects the host,
 which runs the full suite; it never selects the image on a guess.
+
+The command line takes no output path. The decision goes to the file Actions
+names in GITHUB_OUTPUT, and --repo and --receipt must resolve, symlinks
+included, inside GITHUB_WORKSPACE; relative paths are taken from it. A run
+without either variable, or with a path outside the workspace, fails instead of
+deciding.
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -62,19 +69,45 @@ def decide(repo, receipt_path, image):
     return True, f"modules match the image's source commit {source[:12]}"
 
 
+class UsageError(Exception):
+    """The run is misconfigured; no decision is made."""
+
+
+def _environment_path(name):
+    value = os.environ.get(name, "")
+    if not value:
+        raise UsageError(f"{name} is not set; run this from a GitHub Actions step")
+    return Path(value)
+
+
+def _confined(path, workspace):
+    """Resolve path (relative to workspace) and refuse anything outside it."""
+    resolved = (workspace / path).resolve()
+    if not resolved.is_relative_to(workspace):
+        raise UsageError(f"{path} resolves outside the workspace {workspace}")
+    return resolved
+
+
 def main(argv=None, out=sys.stdout):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--receipt", required=True)
+    parser.add_argument("--repo", required=True, help="repository, inside GITHUB_WORKSPACE")
+    parser.add_argument("--receipt", required=True, help="publication receipt, inside GITHUB_WORKSPACE")
     parser.add_argument("--image", required=True)
-    parser.add_argument("--github-output", required=True)
     args = parser.parse_args(argv)
-    container, reason = decide(args.repo, args.receipt, args.image)
+    try:
+        workspace = _environment_path("GITHUB_WORKSPACE").resolve()
+        output = _environment_path("GITHUB_OUTPUT")
+        repo = _confined(args.repo, workspace)
+        receipt = _confined(args.receipt, workspace)
+    except UsageError as err:
+        print(f"::error title=Module check misconfigured::{err}", file=out)
+        return 2
+    container, reason = decide(repo, receipt, args.image)
     if container:
         print(f"Tests run in the pinned image: {reason}.", file=out)
     else:
         print(f"::notice title=Tests run on the host::{reason}; the pinned image cannot build this commit offline.", file=out)
-    with open(args.github_output, "a", encoding="utf-8") as f:
+    with output.open("a", encoding="utf-8") as f:
         f.write(f"container={'true' if container else 'false'}\n")
     return 0
 

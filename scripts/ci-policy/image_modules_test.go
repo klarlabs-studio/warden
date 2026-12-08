@@ -77,10 +77,15 @@ func TestCallerRunsHostTestsWhenTheImageCannotBuildTheCommit(t *testing.T) {
 			image, script = s.Env["IMAGE"], s.Run
 		}
 	}
-	for _, want := range []string{"image_modules.py", "--receipt .github/warden/linux-test/profiles/amd64/publication.json", `--image "$IMAGE"`, `--github-output "$GITHUB_OUTPUT"`} {
+	for _, want := range []string{"image_modules.py", "--repo .", "--receipt .github/warden/linux-test/profiles/amd64/publication.json", `--image "$IMAGE"`} {
 		if !strings.Contains(script, want) {
 			t.Errorf("match step lacks %q", want)
 		}
+	}
+	// The script writes to the GITHUB_OUTPUT the runner set; no path from the
+	// command line reaches its output file.
+	if strings.Contains(script, "--github-output") || strings.Contains(script, "GITHUB_OUTPUT") {
+		t.Errorf("match step must leave the output path to the runner, got %q", script)
 	}
 
 	caller := wf.Jobs["ci"]
@@ -108,22 +113,28 @@ func TestCallerRunsHostTestsWhenTheImageCannotBuildTheCommit(t *testing.T) {
 // the two workflows that run the pinned image directly. When the candidate's
 // modules differ, the image cannot build it offline, so they exercise the
 // verified image on its own source tree instead, and say so; every check of
-// the image itself still runs.
+// the image itself still runs. The decision is a step output read through
+// steps.modules.outputs, never a file path the workflow chooses.
 func TestImageWorkflowsExerciseTheImageOnATreeItCanBuild(t *testing.T) {
 	for _, tc := range []struct {
 		workflow string
 		want     []string
 	}{
 		{"linux-test-contract.yml", []string{
+			"id: modules",
 			"image_modules.py",
 			`--receipt ".github/warden/linux-test/profiles/$ARCH/publication.json"`,
 			`--image "$IMAGE"`,
+			"CONTAINER: ${{ steps.modules.outputs.container }}",
 			"git checkout --detach",
 			"::notice",
 		}},
 		{"native-container-reuse.yml", []string{
+			"id: modules",
 			"image_modules.py",
-			"protected/.github/warden/linux-test/profiles/amd64/publication.json",
+			"--repo source",
+			"--receipt protected/.github/warden/linux-test/profiles/amd64/publication.json",
+			"CONTAINER: ${{ steps.modules.outputs.container }}",
 			"git -C source worktree add --detach",
 			"::notice",
 			`"$GITHUB_WORKSPACE/fixture"`,
@@ -138,6 +149,11 @@ func TestImageWorkflowsExerciseTheImageOnATreeItCanBuild(t *testing.T) {
 			for _, want := range tc.want {
 				if !strings.Contains(text, want) {
 					t.Errorf("%s lacks %q", tc.workflow, want)
+				}
+			}
+			for _, banned := range []string{"--github-output", "GITHUB_OUTPUT=", "$RUNNER_TEMP/modules"} {
+				if strings.Contains(text, banned) {
+					t.Errorf("%s must read the decision from the step output, found %q", tc.workflow, banned)
 				}
 			}
 			// The tree is chosen before the image runs, never after.

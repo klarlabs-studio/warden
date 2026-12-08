@@ -2,10 +2,12 @@
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("image_modules", Path(__file__).with_name("image_modules.py"))
 m = importlib.util.module_from_spec(spec)
@@ -100,16 +102,64 @@ class DecideTest(unittest.TestCase):
 
 
 class CliTest(unittest.TestCase):
-    def test_writes_the_decision_as_a_step_output(self):
-        repo = Repo()
-        out_file = repo.dir / "out"
-        args = ["--repo", str(repo.dir), "--receipt", str(repo.receipt()), "--image", IMAGE,
-                "--github-output", str(out_file)]
-        self.assertEqual(m.main(args, io.StringIO()), 0)
-        self.assertEqual(out_file.read_text(), "container=true\n")
-        repo.commit(GO_MOD, GO_SUM + "example.com/new v1.0.0 h1:x=\n")
-        self.assertEqual(m.main(args, io.StringIO()), 0)
-        self.assertEqual(out_file.read_text(), "container=true\ncontainer=false\n")
+    """The command line takes no output path: Actions names it in GITHUB_OUTPUT."""
+
+    def setUp(self):
+        self.repo = Repo()
+        self.out_file = self.repo.dir / "out"
+        self.env = {"GITHUB_WORKSPACE": str(self.repo.dir), "GITHUB_OUTPUT": str(self.out_file)}
+
+    def run_main(self, args, env=None):
+        with mock.patch.dict(os.environ, env if env is not None else self.env, clear=True):
+            return m.main(args, io.StringIO())
+
+    def args(self, repo=".", receipt="publication.json"):
+        self.repo.receipt()
+        return ["--repo", repo, "--receipt", receipt, "--image", IMAGE]
+
+    def test_writes_the_decision_to_github_output(self):
+        self.assertEqual(self.run_main(self.args()), 0)
+        self.assertEqual(self.out_file.read_text(), "container=true\n")
+        self.repo.commit(GO_MOD, GO_SUM + "example.com/new v1.0.0 h1:x=\n")
+        self.assertEqual(self.run_main(self.args()), 0)
+        self.assertEqual(self.out_file.read_text(), "container=true\ncontainer=false\n")
+
+    def test_paths_resolve_under_the_workspace(self):
+        self.assertEqual(self.run_main(self.args(repo=str(self.repo.dir),
+                                                 receipt=str(self.repo.dir / "publication.json"))), 0)
+        self.assertEqual(self.out_file.read_text(), "container=true\n")
+
+    def test_output_path_is_not_an_argument(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(self.args() + ["--github-output", str(self.out_file)])
+        self.assertFalse(self.out_file.exists())
+
+    def test_fails_without_github_output(self):
+        env = {"GITHUB_WORKSPACE": str(self.repo.dir)}
+        for value in (None, ""):
+            with self.subTest(value=value):
+                if value is not None:
+                    env["GITHUB_OUTPUT"] = value
+                self.assertNotEqual(self.run_main(self.args(), env), 0)
+
+    def test_fails_without_workspace(self):
+        self.assertNotEqual(self.run_main(self.args(), {"GITHUB_OUTPUT": str(self.out_file)}), 0)
+        self.assertFalse(self.out_file.exists())
+
+    def test_refuses_paths_outside_the_workspace(self):
+        outside = Path(tempfile.mkdtemp())
+        (outside / "publication.json").write_text("{}")
+        (self.repo.dir / "link").symlink_to(outside)
+        cases = {
+            "repo above the workspace": self.args(repo=".."),
+            "absolute repo elsewhere": self.args(repo=str(outside)),
+            "receipt through ..": self.args(receipt="../publication.json"),
+            "receipt through a symlink": self.args(receipt="link/publication.json"),
+        }
+        for name, args in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(self.run_main(args), 0)
+                self.assertFalse(self.out_file.exists())
 
 
 if __name__ == "__main__":

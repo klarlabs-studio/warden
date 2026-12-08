@@ -281,7 +281,7 @@ jobs:
         run: >-
           python3 .github/scripts/image_modules.py --repo .
           --receipt .github/warden/linux-test/profiles/amd64/publication.json
-          --image "$IMAGE" --github-output "$GITHUB_OUTPUT"
+          --image "$IMAGE"
 
   ci:
     needs: [shadow-plan, test-reuse-plan, test-modules]

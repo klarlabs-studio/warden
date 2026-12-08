@@ -44,16 +44,22 @@ jobs:
       # which only holds its source commit's modules. A commit whose modules
       # differ (a dependency update) uses the image's source tree as the
       # fixture; the gate, signer and consumer checks are unchanged.
-      - name: Choose a fixture tree the image can build
+      - name: Compare modules with the image's source commit
+        id: modules
         run: |
           set -euo pipefail
-          receipt="$GITHUB_WORKSPACE/protected/.github/warden/linux-test/profiles/amd64/publication.json"
+          receipt=protected/.github/warden/linux-test/profiles/amd64/publication.json
           python3 source/.github/scripts/image_modules.py --repo source \
             --receipt protected/.github/warden/linux-test/profiles/amd64/publication.json \
-            --image "$(jq -er '.registry_reference' "$receipt")" --github-output "$RUNNER_TEMP/modules.out"
+            --image "$(jq -er '.registry_reference' "$receipt")"
+      - name: Choose a fixture tree the image can build
+        env:
+          CONTAINER: ${{ steps.modules.outputs.container }}
+        run: |
+          set -euo pipefail
           tree=$(git -C source rev-parse HEAD)
-          if grep -qx 'container=false' "$RUNNER_TEMP/modules.out"; then
-            tree=$(jq -er '.source_commit' "$receipt")
+          if [ "$CONTAINER" != true ]; then
+            tree=$(jq -er '.source_commit' protected/.github/warden/linux-test/profiles/amd64/publication.json)
             echo "::notice title=Fixture uses the image source tree::This commit's modules differ from the image's; the fixture ran $tree."
           fi
           git -C source worktree add --detach "$GITHUB_WORKSPACE/fixture" "$tree"

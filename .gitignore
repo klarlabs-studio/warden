@@ -23,3 +23,7 @@
 # sweeps into a commit.
 /data/
 /warden-dev
+
+# Python bytecode from running the .github/scripts tests locally.
+__pycache__/
+*.pyc
