@@ -6,6 +6,53 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-08
+
+The security-scan gate honours nox's VEX dispositions, container evidence from
+Docker's containerd image store names the image that ran, and releases build
+with Go 1.26.11 and refreshed dependencies.
+
+### Added
+
+- **The security-scan gate honours nox's VEX dispositions.** A finding that nox
+  marks `vex_not_affected` or `vex_fixed`, from an OpenVEX document configured
+  with `policy.vex_path` in `.nox.yaml`, no longer blocks a push, the same as a
+  baselined finding. `vex_under_investigation` still gates, and so does any
+  status warden does not recognise. Before this, a repository that adopted VEX
+  had its pushes blocked by the very findings the VEX document records as not
+  affecting it, even when those findings were also baselined.
+
+### Fixed
+
+- **Container evidence from Docker's containerd image store names the image
+  that ran.** On that store (the default on new Docker 29 installations),
+  `docker image inspect` reports the image's target descriptor, not its config.
+  warden recorded that digest as `image_id` with `image_id_kind: config`, so a
+  multi-platform image was signed as its index digest under the label of a
+  config digest. warden now records the platform manifest that runs, with
+  `image_id_kind: manifest`, keeps the index in `image_index_digest`, and fails
+  container selection when the descriptor does not resolve to exactly one
+  manifest for the selected platform. Podman, nerdctl, Apple and Docker's
+  classic store are unchanged.
+
+### Security
+
+- **Built with Go 1.26.11** (was 1.26.10), which fixes GO-2026-6859 in
+  `net/http`.
+- **Dependencies moved past reported advisories:** `go.klarlabs.de/mcp`
+  v1.31.0, which requires the `gorilla/websocket` revision that fixes
+  GO-2026-6278 (no tagged websocket release carries it yet); OpenTelemetry
+  v1.48.0 (GO-2026-6975); and `golang.org/x/crypto` v0.60.0 (GO-2026-5932).
+  `x/net`, `x/sys` and `x/text` moved with them. `govulncheck` reports no
+  vulnerabilities at symbol, package or module level.
+
+### Changed
+
+- **The GitLab CI component defaults to warden 0.48.0.**
+- **Every entry in warden's own nox baseline states why it is there.** Entries
+  that no longer matched a finding were removed, and test repositories use a
+  git identity that is not an email address instead of baselining it.
+
 ## [0.47.1] - 2026-11-09
 
 Rebuild with refreshed `golang.org/x` dependencies. No change to warden's
