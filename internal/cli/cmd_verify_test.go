@@ -23,7 +23,7 @@ func repoWithConfig(t *testing.T, yaml string) string {
 		t.Skip("git not on PATH")
 	}
 	dir := t.TempDir()
-	for _, a := range [][]string{{"init"}, {"config", "user.email", "t@t.co"}, {"config", "user.name", "t"}, {"commit", "--allow-empty", "-m", "x"}} {
+	for _, a := range [][]string{{"init"}, {"config", "user.email", "warden-test"}, {"config", "user.name", "t"}, {"commit", "--allow-empty", "-m", "x"}} {
 		c := exec.Command("git", a...)
 		c.Dir = dir
 		if out, err := c.CombinedOutput(); err != nil {
@@ -204,7 +204,7 @@ func TestCmdVerifyRange_EndToEnd(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	git("init")
-	git("config", "user.email", "t@t.co")
+	git("config", "user.email", "warden-test")
 	git("config", "user.name", "t")
 	git("commit", "--allow-empty", "-m", "base")
 	base := git("rev-parse", "HEAD")
@@ -263,7 +263,7 @@ func TestCmdVerifyRange_RosterFromBase(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	git("init")
-	git("config", "user.email", "t@t.co")
+	git("config", "user.email", "warden-test")
 	git("config", "user.name", "t")
 
 	// The trusted signer pinned by the base, and the attacker's key.

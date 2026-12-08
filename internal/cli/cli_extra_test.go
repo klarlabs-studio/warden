@@ -30,7 +30,7 @@ func gitRepo(t *testing.T) string {
 		}
 	}
 	git("init")
-	git("config", "user.email", "t@t.co")
+	git("config", "user.email", "warden-test")
 	git("config", "user.name", "t")
 	git("commit", "--allow-empty", "-m", "init")
 	t.Chdir(dir)

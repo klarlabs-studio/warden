@@ -26,7 +26,7 @@ func TestCreateWorktreeFromHead_TrailingBlankContext(t *testing.T) {
 		}
 	}
 	gitRun("init")
-	gitRun("config", "user.email", "t@t.co")
+	gitRun("config", "user.email", "warden-test")
 	gitRun("config", "user.name", "t")
 
 	// A file whose final hunk will carry trailing blank context lines, plus a
@@ -83,7 +83,7 @@ func TestCreateWorktreeFromHead_StagedBinary(t *testing.T) {
 		}
 	}
 	gitRun("init")
-	gitRun("config", "user.email", "t@t.co")
+	gitRun("config", "user.email", "warden-test")
 	gitRun("config", "user.name", "t")
 	gitRun("commit", "--allow-empty", "-m", "init")
 
@@ -132,7 +132,7 @@ func TestCreateWorktree_LinksNodeModules(t *testing.T) {
 		}
 	}
 	gitRun("init")
-	gitRun("config", "user.email", "t@t.co")
+	gitRun("config", "user.email", "warden-test")
 	gitRun("config", "user.name", "t")
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("node_modules/\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -197,7 +197,7 @@ func TestCreateWorktree_MaterializesNodeModules(t *testing.T) {
 		}
 	}
 	gitRun("init")
-	gitRun("config", "user.email", "t@t.co")
+	gitRun("config", "user.email", "warden-test")
 	gitRun("config", "user.name", "t")
 	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("node_modules/\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -285,7 +285,7 @@ func TestCreateWorktree_ExposesSymlinkedNodeModules(t *testing.T) {
 		}
 	}
 	gitRun("init")
-	gitRun("config", "user.email", "t@t.co")
+	gitRun("config", "user.email", "warden-test")
 	gitRun("config", "user.name", "t")
 	// No trailing slash: `node_modules/` matches only a directory, which would
 	// leave the symlink tracked; a real linked worktree has it untracked.
@@ -330,7 +330,7 @@ func TestWorktree_Clone(t *testing.T) {
 		}
 	}
 	gitRun("init")
-	gitRun("config", "user.email", "t@t.co")
+	gitRun("config", "user.email", "warden-test")
 	gitRun("config", "user.name", "t")
 	if err := os.WriteFile(filepath.Join(dir, "committed.txt"), []byte("v1\n"), 0o644); err != nil {
 		t.Fatal(err)
