@@ -20,7 +20,20 @@ type compatImage struct {
 	OS           string   `json:"Os"`
 	Architecture string   `json:"Architecture"`
 	RepoDigests  []string `json:"RepoDigests"`
+	// Descriptor is present only on Docker's containerd image store, where
+	// Id is this target descriptor's digest rather than the config's.
+	Descriptor *struct {
+		MediaType string `json:"mediaType"`
+		Digest    string `json:"digest"`
+	} `json:"Descriptor"`
 }
+
+const (
+	ociImageManifest    = "application/vnd.oci.image.manifest.v1+json"
+	dockerImageManifest = "application/vnd.docker.distribution.manifest.v2+json"
+	ociImageIndex       = "application/vnd.oci.image.index.v1+json"
+	dockerManifestList  = "application/vnd.docker.distribution.manifest.list.v2+json"
+)
 
 var bareImageID = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
@@ -28,7 +41,7 @@ var errRootlessUnknown = errors.New("cannot determine whether the engine is root
 
 // resolveCompatContainer selects a Docker-compatible engine whose store holds
 // the requested image, and binds the immutable reference it will run to the
-// inspected config ID.
+// inspected image identity.
 func resolveCompatContainer(runtimeName, bin string, cfg domain.ExecutionConfig) (*application.ContainerExecution, error) {
 	rootless, err := probeRootless(runtimeName, bin)
 	if err != nil {
@@ -45,8 +58,8 @@ func resolveCompatContainer(runtimeName, bin string, cfg domain.ExecutionConfig)
 	return &application.ContainerExecution{Binary: bin, Reference: reference, Rootless: rootless, Environment: env}, nil
 }
 
-// inspectCompatImage reads the configured image's config ID and platform from
-// `image inspect` alone and returns the environment it would run in.
+// inspectCompatImage reads the configured image's identity and platform from
+// `image inspect` and returns the environment it would run in.
 func inspectCompatImage(probe probeFunc, runtimeName, bin string, cfg domain.ExecutionConfig) (compatImage, domain.ExecutionEnvironment, error) {
 	out, err := probe(bin, "image", "inspect", cfg.Image)
 	if err != nil {
@@ -64,7 +77,45 @@ func inspectCompatImage(probe probeFunc, runtimeName, bin string, cfg domain.Exe
 	if network == "" {
 		network = "none"
 	}
-	return image, domain.ExecutionEnvironment{Runtime: runtimeName, Image: cfg.Image, ImageID: image.ID, Platform: platform, Network: network, HostOS: runtime.GOOS, GuestOS: image.OS, ImageIDKind: "config"}, nil
+	env := domain.ExecutionEnvironment{Runtime: runtimeName, Image: cfg.Image, ImageID: image.ID, Platform: platform, Network: network, HostOS: runtime.GOOS, GuestOS: image.OS, ImageIDKind: "config"}
+	if runtimeName == "docker" && image.Descriptor != nil {
+		if err := bindContainerdIdentity(probe, bin, image, &env); err != nil {
+			return compatImage{}, domain.ExecutionEnvironment{}, err
+		}
+	}
+	return image, env, nil
+}
+
+// bindContainerdIdentity names what Docker's containerd image store reports.
+// There Id is the image's target descriptor: a platform manifest, recorded
+// as one, or a multi-platform index. An index is re-inspected for the
+// platform that runs; that manifest is recorded, with the index beside it,
+// and `run` gets the index digest and the same --platform. Anything else
+// fails selection rather than being recorded under a guessed kind.
+func bindContainerdIdentity(probe probeFunc, bin string, image compatImage, env *domain.ExecutionEnvironment) error {
+	if image.Descriptor.Digest != image.ID {
+		return errors.New("image descriptor does not match the inspected image ID")
+	}
+	switch image.Descriptor.MediaType {
+	case ociImageManifest, dockerImageManifest:
+		env.ImageIDKind = "manifest"
+		return nil
+	case ociImageIndex, dockerManifestList:
+	default:
+		return errors.New("image descriptor has an unsupported media type")
+	}
+	out, err := probe(bin, "image", "inspect", "--platform="+env.Platform, image.ID)
+	if err != nil {
+		return errors.New("engine cannot name the platform manifest of a multi-platform image")
+	}
+	resolved, err := parseCompatInspection("docker", out)
+	if err != nil || resolved.Descriptor == nil || resolved.Descriptor.Digest != resolved.ID ||
+		(resolved.Descriptor.MediaType != ociImageManifest && resolved.Descriptor.MediaType != dockerImageManifest) ||
+		resolved.OS+"/"+resolved.Architecture != env.Platform {
+		return errors.New("image index does not resolve to a manifest for the selected platform")
+	}
+	env.ImageID, env.ImageIDKind, env.ImageIndexDigest = resolved.ID, "manifest", image.ID
+	return nil
 }
 
 // probeRootless doubles as the reachability probe. A rootless engine maps
@@ -116,8 +167,9 @@ func parseCompatInspection(runtimeName string, out []byte) (compatImage, error) 
 	return image, nil
 }
 
-// compatRunReference returns what `run` is given. Docker runs the config ID
-// directly; Podman takes it as bare hex. nerdctl resolves `run` references
+// compatRunReference returns what `run` is given. Docker runs the inspected
+// ID directly: the config ID on the classic store, the target manifest or
+// index digest on the containerd store (with `--platform`); Podman takes it as bare hex. nerdctl resolves `run` references
 // only by name or containerd target digest, so the target digest is run and
 // re-inspected for the selected platform: content addressing then fixes the
 // config it resolves to, and a different config fails selection.

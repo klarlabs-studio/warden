@@ -125,8 +125,10 @@ type ContainerExecution struct {
 	// canonical local image name; the created container is inspected before
 	// starting to reject tag movement. For Docker-compatible engines it is an
 	// immutable, content-addressed reference that discovery proved resolves to
-	// Environment.ImageID: the config ID (Docker, Podman) or the image's
-	// target digest (nerdctl, which cannot run a config ID).
+	// Environment.ImageID: the config ID (classic Docker store, Podman), the
+	// image's target digest (nerdctl, which cannot run a config ID), or on
+	// Docker's containerd store the platform manifest digest itself or the
+	// index digest that, with --platform, selects it.
 	Reference   string
 	Binary      string
 	Environment domain.ExecutionEnvironment

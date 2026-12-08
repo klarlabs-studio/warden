@@ -251,7 +251,7 @@ cleanup failures.
 ## Evidence and verification
 
 Docker-compatible backends inspect the image, then run an immutable reference
-rather than its mutable tag. Docker and Podman run the inspected config image
+rather than its mutable tag. Podman and Docker on its classic store run the inspected config image
 ID (Podman prints it without the `sha256:` prefix; Warden records it with one).
 nerdctl cannot run a config ID, only a name or containerd's target digest (the
 image index or manifest), so Warden runs the target digest. During discovery it
@@ -261,9 +261,15 @@ the run executes. Apple creates a stopped container and
 checks its image index and platform before starting it. The signed RunRecord records the runtime name, requested
 image,
 resolved image ID, Linux architecture, network mode, Warden host OS, and Linux
-guest OS **per executed check**. `image_id_kind` distinguishes a Docker config
-digest from an Apple platform-manifest digest; Apple also records its image
-index digest.
+guest OS **per executed check**. `image_id_kind` says what `image_id` is: a
+`config` digest, or a platform `manifest` digest. Docker's containerd image
+store (the default on new Docker 29 installations) reports the image's target
+descriptor instead of its config. Warden records a platform manifest there as
+`manifest`. It resolves a multi-platform index to the manifest for the selected
+platform with `image inspect --platform`, records that manifest, and keeps the
+index in `image_index_digest`, as it does for Apple. `run` gets the index digest
+with the same `--platform`. A descriptor it cannot resolve to one platform
+manifest fails container selection.
 An unconfigured/skipped check does not receive container evidence. Existing
 notes keep their existing signature payload when no environment is recorded.
 Older verifiers that do not understand the new signed field reject the new
@@ -277,8 +283,9 @@ warden verify --key '<trusted-fingerprint>' --container-steps lint,test
 
 To require the exact inspected image, also pass
 `--container-image-id sha256:<64-hex-characters>`. This is the digest in the
-record's `image_id`: a config digest for Docker-compatible engines or a platform
-manifest digest for Apple. It is not Apple's multi-platform index digest. These
+record's `image_id`: a config digest for Podman, nerdctl and Docker's classic
+store, or a platform manifest digest for Apple and Docker's containerd store.
+It is never a multi-platform index digest. These
 requirements apply to single-commit verification; `--range` does not accept them.
 `--container-steps` does not check the recorded network: a check that ran with
 `network: bridge` satisfies it. To require `network: none` as well, use
