@@ -25,6 +25,10 @@ jobs:
     # also use main. Fork runs are excluded; no candidate commands are executed.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      attestations: read # verify the plan archive's attestation
     env:
       GH_TOKEN: ${{ github.token }}
       RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
@@ -80,9 +84,32 @@ jobs:
             echo 'available=false' >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          [ "$count" = 1 ]
-          jq -e --arg name "$name" '[.[].artifacts[] | select(.name == $name)][0].expired == false' "$RUNNER_TEMP/warden-shadow/artifacts.json" >/dev/null
-          gh run download "$RUN_ID" --repo "$REPOSITORY" --name "$name" --dir "$RUNNER_TEMP/warden-shadow/original"
+          verifier="$GITHUB_WORKSPACE/trusted/.github/scripts/verify_plan_artifact.py"
+          # The run that uploaded the plan also ran candidate code, so the
+          # archive is checked before it is read: one live artifact with a
+          # sha256 digest, archive bytes hashing to it, an attestation of that
+          # digest signed by this repository's CI workflow, and exactly the two
+          # plan files. Any failure falls back to the retrospective plan, so
+          # unverified data never becomes measurement input; runs captured
+          # before plans were attested take the same path.
+          reject() {
+            echo "::warning title=Shadow plan not used::$1; using the retrospective plan"
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          selected=$(python3 "$verifier" select --artifacts "$RUNNER_TEMP/warden-shadow/artifacts.json" --name "$name") \
+            || reject "plan artifact metadata failed verification"
+          read -r id digest <<< "$selected"
+          [[ "$id" =~ ^[1-9][0-9]*$ ]] || reject "plan artifact has no valid id"
+          archive="$RUNNER_TEMP/warden-shadow/plan.zip"
+          gh api "repos/$REPOSITORY/actions/artifacts/$id/zip" > "$archive" \
+            || reject "plan artifact could not be downloaded"
+          gh attestation verify "$archive" --repo "$REPOSITORY" \
+            --signer-workflow "$REPOSITORY/.github/workflows/ci.yml" >/dev/null \
+            || reject "plan archive has no valid attestation from CI"
+          python3 "$verifier" extract --zip "$archive" --digest "$digest" \
+            --dest "$RUNNER_TEMP/warden-shadow/original" \
+            || reject "plan archive failed digest or content verification"
           # JSON is read only as measurement data. It grants no gate authority.
           cp "$RUNNER_TEMP/warden-shadow/original/plan.json" "$RUNNER_TEMP/warden-shadow/plan.json"
           echo 'available=true' >> "$GITHUB_OUTPUT"

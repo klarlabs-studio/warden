@@ -27,6 +27,12 @@ jobs:
   shadow-plan:
     name: Capture shadow plan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Sign and store an attestation of the plan archive, which ci-shadow
+      # verifies before it reads the plan. No repository write access.
+      id-token: write
+      attestations: write
     env:
       WARDEN_VERSION: '0.45.0'
       WARDEN_TRUSTED_KEYS: '139e6eb9e2611c76,b3746e61c4d49512,18df642847f69902'
@@ -65,12 +71,20 @@ jobs:
             '{version: 1, sha: $sha, run_id: ($run|tonumber), run_attempt: ($attempt|tonumber), captured_at: $captured}' \
             > "$RUNNER_TEMP/warden-original-plan/capture.json"
       - name: Retain original plan
+        id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: warden-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/warden-original-plan/
           if-no-files-found: error
           retention-days: 30
+      # Fork pull requests get no OIDC token, and ci-shadow never measures them.
+      - name: Attest original plan
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: warden-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}.zip
+          subject-digest: sha256:${{ steps.upload.outputs.artifact-digest }}
 
   test-reuse-plan:
     name: Verify protected test reuse

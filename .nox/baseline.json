@@ -320,6 +320,24 @@
       "reason": "Required capability: linux-test-image publishes the test image to GHCR (packages: write) and signs it keyless with cosign (id-token: write). The job runs only when github.ref is refs/heads/main and the repository is klarlabs-studio/warden; consumers pin that exact signing identity.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-09T20:46:05.612685Z"
+    },
+    {
+      "fingerprint": "a6340de8cc9448dcf96f7bb9b435382d4f6e7722efbbf4274eca1730473f29ed",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "false positive: CLI paths pass confined() (resolve + is_relative_to RUNNER_TEMP) before verify_and_extract; nox does not follow the check through the helper",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-09T22:28:25.23948Z"
+    },
+    {
+      "fingerprint": "4af2de7550c006efdae97d53d114af16ce3fb7f91b375d4402b97aea75e77a8e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "required: the shadow-plan job signs an attestation of the plan artifact (Sigstore via OIDC) that ci-shadow verifies; no repository write access",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-09T22:28:25.258935Z"
     }
   ]
 }
