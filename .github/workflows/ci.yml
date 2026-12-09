@@ -86,7 +86,7 @@ jobs:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
       COMPARISON_BASE: ${{ github.event.pull_request.base.sha }}
       EXPECTED_CONTRACT: >-
-        {"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:9d5dcb0674e0bc4aca3064791dcba6f3a4a77eeb71608c0d39e8e58f671c6b79","config_id":"sha256:e525a3395019e026d90fb65fca717d2b2e2689c752eb719e32048cad02d9b2e3","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}
+        {"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:06f851254ba47227e8b33fadd0b9baf01d2207cbbe7cb28e5c5a54ed92f27b6f","config_id":"sha256:aa9c9b9f33fe8c2f1b749485fbd0819f0a946d14f7bbaf42770dc4c19d9c7bdd","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}
       WARDEN_TRUSTED_KEYS: '139e6eb9e2611c76,b3746e61c4d49512,18df642847f69902'
     steps:
       - name: Check out protected verifier and policy
@@ -277,7 +277,7 @@ jobs:
       - name: Compare modules with the image's source commit
         id: match
         env:
-          IMAGE: ghcr.io/klarlabs-studio/warden/linux-test@sha256:9d5dcb0674e0bc4aca3064791dcba6f3a4a77eeb71608c0d39e8e58f671c6b79
+          IMAGE: ghcr.io/klarlabs-studio/warden/linux-test@sha256:06f851254ba47227e8b33fadd0b9baf01d2207cbbe7cb28e5c5a54ed92f27b6f
         run: >-
           python3 .github/scripts/image_modules.py --repo .
           --receipt .github/warden/linux-test/profiles/amd64/publication.json
@@ -306,7 +306,7 @@ jobs:
       # in it (GOPROXY=off); any other commit gets no contract and no reuse SHA,
       # which the shared workflow runs as its ordinary host tests.
       test-container-contract: >-
-        ${{ needs.test-modules.outputs.container == 'true' && '{"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:9d5dcb0674e0bc4aca3064791dcba6f3a4a77eeb71608c0d39e8e58f671c6b79","config_id":"sha256:e525a3395019e026d90fb65fca717d2b2e2689c752eb719e32048cad02d9b2e3","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}' || '' }}
+        ${{ needs.test-modules.outputs.container == 'true' && '{"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:06f851254ba47227e8b33fadd0b9baf01d2207cbbe7cb28e5c5a54ed92f27b6f","config_id":"sha256:aa9c9b9f33fe8c2f1b749485fbd0819f0a946d14f7bbaf42770dc4c19d9c7bdd","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}' || '' }}
       test-reuse-sha: ${{ needs.test-modules.outputs.container == 'true' && needs.test-reuse-plan.outputs.reuse-sha || '' }}
 
   windows-build:

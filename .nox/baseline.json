@@ -6,16 +6,16 @@
       "rule_id": "IAC-309",
       "file_path": ".github/workflows/ci.yml",
       "severity": "low",
-      "created_at": "2026-07-02T07:38:12.199936Z",
-      "reason": "Intended: a newer push to the same ref supersedes the older CI run (group is workflow + ref); only the newest head's results gate a merge."
+      "reason": "Intended: a newer push to the same ref supersedes the older CI run (group is workflow + ref); only the newest head's results gate a merge.",
+      "created_at": "2026-07-02T07:38:12.199936Z"
     },
     {
       "fingerprint": "e37e2faa5f7d812400d1323a31d22e93b710b881ea06f3b656d724454d47a8f4",
       "rule_id": "IAC-314",
       "file_path": ".github/workflows/release.yml",
       "severity": "low",
-      "created_at": "2026-07-02T07:38:12.199936Z",
-      "reason": "Required: the major-tag job force-moves the floating v0 tag. contents: write is scoped to that job, which runs in the protected release environment."
+      "reason": "Required: the major-tag job force-moves the floating v0 tag. contents: write is scoped to that job, which runs in the protected release environment.",
+      "created_at": "2026-07-02T07:38:12.199936Z"
     },
     {
       "fingerprint": "8782b17fd3e847a2d76aab01514bc5d47fb765523c6875772eb7a271e5abeac6",
@@ -94,8 +94,8 @@
       "rule_id": "IAC-308",
       "file_path": ".github/workflows/release.yml",
       "severity": "low",
-      "created_at": "2026-08-01T07:50:43.42737Z",
-      "reason": "Intended: re-run a release for an existing tag (dispatch with --ref vX.Y.Z). Every publishing job runs in the protected release environment, which needs approval."
+      "reason": "Intended: re-run a release for an existing tag (dispatch with --ref vX.Y.Z). Every publishing job runs in the protected release environment, which needs approval.",
+      "created_at": "2026-08-01T07:50:43.42737Z"
     },
     {
       "fingerprint": "3a426f957431089b2582e79f030e4320d98b7097518bd4045248de5f78e29a57",
@@ -203,6 +203,33 @@
       "reason": "Kernel advisories (DEBIAN-CVE-2026-99362 nfsd, DLA-4942-1) attributed to linux-libc-dev in the linux-test image. That package ships only kernel UAPI headers for cgo: the image has no kernel and its containers run on the host's. Both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs (verified in a local build).",
       "owner": "warden-maintainers",
       "created_at": "2026-12-06T21:50:57.532283Z"
+    },
+    {
+      "fingerprint": "794fa1c55f602087bbd5af9c22d17241de1279351b3f2a4ba911e08e3b9b94ca",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the pinned images, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security, and the signed images pinned from run 48267150320 (amd64 06f85125, arm64 8fea9e69) contain glibc 2.36-9+deb12u15 and util-linux 2.38.1-5+deb12u4, the advisories' Debian 12 fixed versions, read from each image's dpkg status. nox reads only the FROM base's package list. Remove once golang:1.26.12-bookworm itself ships these.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-09T19:57:25.622573Z"
+    },
+    {
+      "fingerprint": "b2380ddbf6f08fb2ec3b6e2caed0279f7bdc08d347d47a14d715d4c06886bd6a",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the pinned images, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security, and the signed images pinned from run 48267150320 (amd64 06f85125, arm64 8fea9e69) contain glibc 2.36-9+deb12u15 and util-linux 2.38.1-5+deb12u4, the advisories' Debian 12 fixed versions, read from each image's dpkg status. nox reads only the FROM base's package list. Remove once golang:1.26.12-bookworm itself ships these.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-09T19:57:25.622576Z"
+    },
+    {
+      "fingerprint": "fcda4c3a0b287c82bace4d3bcaf414577880af54c4b7a876e89b52cb78bcd580",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Fixed in the pinned images, not reachable by static base-image analysis: the recipe runs apt-get upgrade from bookworm-security, and the signed images pinned from run 48267150320 (amd64 06f85125, arm64 8fea9e69) contain glibc 2.36-9+deb12u15 and util-linux 2.38.1-5+deb12u4, the advisories' Debian 12 fixed versions, read from each image's dpkg status. nox reads only the FROM base's package list. Remove once golang:1.26.12-bookworm itself ships these.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-09T19:57:25.622577Z"
     }
   ]
 }
