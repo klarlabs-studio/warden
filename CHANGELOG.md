@@ -13,6 +13,13 @@ All notable changes to warden are documented here. The format follows
   Gatekeeper accepts it as Homebrew delivers it: on v0.47.1, `spctl -a -t
   install` on a quarantined download reports "source=Notarized Developer ID".
   The install step existed only to get an unsigned binary past Gatekeeper.
+- **`warden init` and `warden import --write` write only the settings they
+  set.** The starter `.warden.yaml` was about sixty lines, most of them keys
+  holding their default — `timeouts: {}`, `predictive_cache: []`, a
+  `signing:` block of `false`s — which read as decisions somebody had made.
+  A default-valued key is now left out; the hooks block is always written in
+  full. The file loads to the same configuration, and no existing file is
+  rewritten.
 
 ### Fixed
 
@@ -61,17 +68,6 @@ All notable changes to warden are documented here. The format follows
   rejected the change without saying why — the usual cause being a check that
   reports only through its exit status. Signals, timeouts and commands that
   could not start keep the old explanation.
-
-### Changed
-
-- **`warden init` and `warden import --write` write only the settings they
-  set.** The starter `.warden.yaml` was about sixty lines, most of them keys
-  holding their default — `timeouts: {}`, `predictive_cache: []`, a
-  `signing:` block of `false`s — which read as decisions somebody had made.
-  A default-valued key is now left out; the hooks block is always written in
-  full. The file loads to the same configuration, and no existing file is
-  rewritten.
-
 
 ## [0.48.0] - 2026-12-08
 
