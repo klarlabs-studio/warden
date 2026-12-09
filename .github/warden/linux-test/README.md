@@ -150,7 +150,10 @@ the verified image on its own source tree. Republishing and pinning the image
 after the merge returns those commits to the offline contract. Run `42892705142` republished both architectures from
 `6b209b8` (#385), whose refreshed `golang:1.26.10-bookworm` base carries patched
 brotli, openssl, cyrus-sasl2 and expat packages; nox reported the previous
-images' versions as critical/high.
+images' versions as critical/high. Run `48267150320` republished both
+architectures from `6b6dc38` (#415, v0.48.0) on `golang:1.26.12-bookworm`: Go
+1.26.12 and linux-libc-dev 6.1.194-1, which clear the standard-library and
+kernel-headers advisories reported against the previous images.
 
 ## Independently prepare per-commit expectations
 
@@ -172,7 +175,7 @@ Pull the pinned image before running Warden; hook validation never needs to
 download a runtime or image. For Apple silicon:
 
 ```sh
-container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:c73c5e0bdbd7ac1b22d30638425d768dd6d2a88a6b5ef073cf91f73d792c691d
+container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:8fea9e69545bae8c95483f745dbf2f164eef4ad77b6da29073ce18318db818e2
 # In a disposable checkout, copy profiles/arm64/.warden.yaml to .warden.yaml,
 # commit it, then run the test-only pre-push gate.
 warden run pre-push --attest-only

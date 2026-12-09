@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "source_commit": "6b209b86e929332ab7a89ec1f7efd4c45b5663e3",
+  "source_commit": "6b6dc3830108576463ed6b47e63032379b46491f",
   "platform": "linux/arm64",
-  "registry_reference": "ghcr.io/klarlabs-studio/warden/linux-test@sha256:c73c5e0bdbd7ac1b22d30638425d768dd6d2a88a6b5ef073cf91f73d792c691d",
-  "docker_config_id": "sha256:0dad3588e6748519fc4cbca8618af90bd5903058888c05aae5d0ae31b63d5552",
+  "registry_reference": "ghcr.io/klarlabs-studio/warden/linux-test@sha256:8fea9e69545bae8c95483f745dbf2f164eef4ad77b6da29073ce18318db818e2",
+  "docker_config_id": "sha256:1d92983ef5a27e8d24ec4b7efe92f3d4d57f5d6bd320683350ec4c68a1098923",
   "signing_identity": "https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main",
-  "run_id": "42892705142",
+  "run_id": "48267150320",
   "run_attempt": "1"
 }
