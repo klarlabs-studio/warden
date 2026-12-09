@@ -229,7 +229,7 @@ production job or measured CI savings. Cross-architecture compiler failures on
 an Apple silicon host cannot substitute for this native execution.
 
 The read-only `Verify protected test reuse` job builds the verifier and preparer
-from reviewed commit `04d297f977edc2667d79674f032e5e868b7a7d37`, outside the
+from reviewed commit `14f3fdaaa3c746c10fd447ec4203d25252ae494a`, outside the
 candidate checkout. It executes no candidate code. Its protected amd64 Docker
 policy and publication receipt must match the exact contract supplied to shared
 CI: image, config identity, platform, command, network and publisher.
