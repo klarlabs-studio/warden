@@ -373,3 +373,53 @@ func TestReleaseWorkflow_DarwinBinariesAreSignedOrTheReleaseFails(t *testing.T) 
 			"the workflow shape changed and this check is now partly blind", jobs)
 	}
 }
+
+// Two workflows install nox outside the shared go-ci: the release SBOM step
+// and the main-branch provenance gate. Both had drifted far from the fleet pin
+// (v0.8.1 and v1.26.0 against 1.70.0) because each was a separate `go install`
+// literal, and nox's Go floor rising past warden's turned every bump into a
+// toolchain workaround. Both now install the release binary by version AND
+// digest, like go-ci.yml does; they must agree with each other and must
+// verify the digest before running the binary.
+func TestNoxInstalls_PinnedByDigestAndInAgreement(t *testing.T) {
+	type pin struct{ version, sha string }
+	var pins []pin
+	for _, path := range []string{releaseWorkflow, "../.github/workflows/provenance-main.yml"} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w ghWorkflow
+		if err := yaml.Unmarshal(b, &w); err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		found := 0
+		for _, job := range w.Jobs {
+			for _, s := range job.Steps {
+				if !strings.Contains(s.Run, "nox") || !strings.Contains(s.Run, "releases/download") {
+					if strings.Contains(s.Run, "nox-hq/nox/cli@") {
+						t.Errorf("%s step %q still builds nox with `go install`", path, s.Name)
+					}
+					continue
+				}
+				found++
+				v, sha := s.Env["NOX_VERSION"], s.Env["NOX_SHA256"]
+				if v == "" || len(sha) != 64 {
+					t.Errorf("%s step %q: want NOX_VERSION and a 64-hex NOX_SHA256, got %q/%q", path, s.Name, v, sha)
+				}
+				verify := strings.Index(s.Run, "sha256sum -c")
+				extract := strings.Index(s.Run, "tar -xzf")
+				if verify < 0 || extract < 0 || verify > extract {
+					t.Errorf("%s step %q must verify the digest before extracting nox", path, s.Name)
+				}
+				pins = append(pins, pin{v, sha})
+			}
+		}
+		if found != 1 {
+			t.Fatalf("%s: found %d nox install steps, want 1; the check is blind otherwise", path, found)
+		}
+	}
+	if pins[0] != pins[1] {
+		t.Errorf("nox pins disagree: release.yml %v, provenance-main.yml %v", pins[0], pins[1])
+	}
+}
