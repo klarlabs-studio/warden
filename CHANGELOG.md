@@ -6,6 +6,13 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.48.1] - 2026-12-10
+
+`warden init` adopts a repository that has no commit yet, and its first commit
+is inside the audit. A step that rejects a change without output is described
+accurately, new configs are written without default-valued keys, and the
+Homebrew cask leaves macOS's quarantine check to the notarized binary.
+
 ### Changed
 
 - **The Homebrew cask no longer strips the macOS quarantine attribute.** The
