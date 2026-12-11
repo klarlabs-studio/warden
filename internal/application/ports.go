@@ -77,6 +77,9 @@ type Git interface {
 	// PushRewritesHistory reports whether pushing branch would discard commits
 	// the remote has, i.e. whether a force is needed at all.
 	PushRewritesHistory(remote, branch string) (bool, error)
+	// RewritesRemoteAt reports whether updating remote/branch to sha would
+	// discard commits the remote has, without reading or moving the branch ref.
+	RewritesRemoteAt(remote, branch, sha string) (bool, error)
 	// PushSpanBase is the newest commit on branch the remote already has, so
 	// (base, tip] is what this push publishes — the span a run vouches for.
 	PushSpanBase(remote, branch string) (string, error)

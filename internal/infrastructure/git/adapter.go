@@ -64,6 +64,9 @@ func (a *Adapter) Push(remote, branch string, force domain.PushForce) error {
 func (a *Adapter) PushRewritesHistory(remote, branch string) (bool, error) {
 	return a.repo.PushRewritesHistory(remote, branch)
 }
+func (a *Adapter) RewritesRemoteAt(remote, branch, sha string) (bool, error) {
+	return a.repo.RewritesRemoteAt(remote, branch, sha)
+}
 func (a *Adapter) PushSpanBase(remote, branch string) (string, error) {
 	return a.repo.PushSpanBase(remote, branch)
 }

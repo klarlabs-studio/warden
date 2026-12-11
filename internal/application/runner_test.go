@@ -67,8 +67,11 @@ type fakeGit struct {
 	pushForce       domain.PushForce
 	rewritesHistory bool
 	rewritesErr     error
-	spanBase        string
-	spanBaseErr     error
+	// rewritesAt scripts RewritesRemoteAt per commit; a commit absent from it
+	// answers like the branch (rewritesHistory).
+	rewritesAt  map[string]bool
+	spanBase    string
+	spanBaseErr error
 	// spanTrailers scripts SpanTrailers per "base..head" key; a missing key
 	// reads as commits with no trailers. spanTrailerReads records each read.
 	spanTrailers     map[string][]domain.CommitTrailers
@@ -176,6 +179,13 @@ func (g *fakeGit) Push(_, _ string, force domain.PushForce) error {
 // PushRewritesHistory scripts whether the branch needs a force; rewrites is
 // false by default, so existing tests exercise the ordinary fast-forward path.
 func (g *fakeGit) PushRewritesHistory(string, string) (bool, error) {
+	return g.rewritesHistory, g.rewritesErr
+}
+
+func (g *fakeGit) RewritesRemoteAt(_, _, sha string) (bool, error) {
+	if v, ok := g.rewritesAt[sha]; ok {
+		return v, nil
+	}
 	return g.rewritesHistory, g.rewritesErr
 }
 
@@ -1173,23 +1183,23 @@ func TestRunner_PRRunPushesBeforeOpeningIt(t *testing.T) {
 
 // TestPushedMessage_NamesWhatLandedWhere covers the reporting half of #89.
 func TestPushedMessage_NamesWhatLandedWhere(t *testing.T) {
-	got := pushedMessage("0123456789abcdef0123", "origin", "feature", false, false)
+	got := pushedMessage("0123456789abcdef0123", "", "origin", "feature", false, false)
 	if !strings.Contains(got, "pushed 0123456789ab to origin/feature") {
 		t.Errorf("pushedMessage = %q, want it to name the sha and target", got)
 	}
 	// A delegating run must not claim a push git has not performed yet.
-	if got := pushedMessage("0123456789abcdef0123", "origin", "feature", true, false); strings.Contains(got, "pushed 0123") {
+	if got := pushedMessage("0123456789abcdef0123", "", "origin", "feature", true, false); strings.Contains(got, "pushed 0123") {
 		t.Errorf("delegating run claimed a push it did not perform: %q", got)
 	}
 	// An unreadable HEAD must not render a blank sha into the success line.
-	if got := pushedMessage("", "origin", "feature", false, false); strings.Contains(got, "pushed  to") {
+	if got := pushedMessage("", "", "origin", "feature", false, false); strings.Contains(got, "pushed  to") {
 		t.Errorf("empty sha leaked into the message: %q", got)
 	}
 	// Nor must an --attest-only run, which pushes nothing by design. In
 	// production it printed "pushed ec0667e2aec1 to origin/main" — about a commit
 	// the FORGE created and warden never touched, in the one mode built for
 	// exactly that case.
-	got = pushedMessage("0123456789abcdef0123", "origin", "main", false, true)
+	got = pushedMessage("0123456789abcdef0123", "", "origin", "main", false, true)
 	if strings.Contains(got, "pushed 0123") {
 		t.Errorf("attest-only run claimed a push it did not perform: %q", got)
 	}
@@ -1691,5 +1701,54 @@ func TestRunner_ContainerIsolationFailureCannotShareTree(t *testing.T) {
 	kernel := &fakeKernel{outcomes: map[domain.StepName]domain.StepStatus{}}
 	if err := runner.runBatch(context.Background(), run, kernel, policy.Steps, wt, newWorktreeRegistry(), policy); err == nil {
 		t.Fatal("failed container isolation fell back to shared tree")
+	}
+}
+
+// TestPushedMessage_SaysWhenTheCommitWasReplaced pins #409's reporting half: a
+// push of a commit the gate produced in place of the developer's must say so,
+// naming both, instead of the old "local branch fast-forwarded".
+func TestPushedMessage_SaysWhenTheCommitWasReplaced(t *testing.T) {
+	got := pushedMessage("bbbbbbbbbbbbbbbb", "aaaaaaaaaaaaaaaa", "origin", "feature", false, false)
+	for _, want := range []string{"pushed bbbbbbbbbbbb to origin/feature", "in place of your aaaaaaaaaaaa", "local branch moved to bbbbbbbbbbbb"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("pushedMessage = %q, want it to contain %q", got, want)
+		}
+	}
+	if got := pushedMessage("aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa", "origin", "feature", false, false); strings.Contains(got, "moved") || strings.Contains(got, "fast-forwarded") {
+		t.Errorf("an unchanged commit must not claim the local branch moved: %q", got)
+	}
+}
+
+// TestRefuseUnconsentedRewrite pins #409's decision table. Git only runs the
+// hook for a non-fast-forward ref when the developer forced it, so their own
+// commit rewriting the remote is consent; the gate's commit rewriting it alone
+// is not.
+func TestRefuseUnconsentedRewrite(t *testing.T) {
+	const seed, final = "5eed000000000000", "f1a1000000000000"
+	cases := []struct {
+		name    string
+		seed    string
+		at      map[string]bool
+		err     error
+		refused bool
+	}{
+		{name: "nothing rewritten by the gate", seed: final, at: map[string]bool{final: true}},
+		{name: "gate result fast-forwards", seed: seed, at: map[string]bool{seed: false, final: false}},
+		{name: "developer forced, gate rewrote further", seed: seed, at: map[string]bool{seed: true, final: true}},
+		{name: "only the gate's result rewrites", seed: seed, at: map[string]bool{seed: false, final: true}, refused: true},
+		{name: "ancestry unreadable", seed: seed, err: errors.New("bad object"), refused: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &fakeGit{rewritesAt: tc.at, rewritesErr: tc.err}
+			if tc.err != nil {
+				g.rewritesAt = nil
+			}
+			r := &Runner{Git: g, Settings: Settings{Remote: "origin"}}
+			err := r.refuseUnconsentedRewrite("feature", tc.seed, final)
+			if got := errors.Is(err, ErrRewriteNotConsented); got != tc.refused {
+				t.Fatalf("refused = %v (err %v), want %v", got, err, tc.refused)
+			}
+		})
 	}
 }

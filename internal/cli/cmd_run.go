@@ -379,7 +379,7 @@ func noteGitPushError(w io.Writer, res application.RunResult) {
 		_, _ = fmt.Fprintln(w, "warden: checks passed and the commit was pushed, but provenance is incomplete (exit 4). Repair publication before retrying the branch push.")
 		return
 	}
-	_, _ = fmt.Fprintf(w, "warden: git will now print 'error: failed to push some refs' — that's expected, not a failure; warden already pushed your gated commit. (exit %d means exactly this: passed, warden pushed.)\n", exitWardenPushed)
+	_, _ = fmt.Fprintf(w, "warden: git will now print 'error: failed to push some refs' — that's expected, not a failure; warden already pushed the commit named above. (exit %d means exactly this: passed, warden pushed.)\n", exitWardenPushed)
 }
 
 // notifyAfter is the DEFAULT run duration above which a passing interactive

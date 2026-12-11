@@ -151,3 +151,52 @@ func TestRebaseStepName(t *testing.T) {
 		t.Errorf("Name() = %s, want rebase", NewRebaseStep().Name())
 	}
 }
+
+// A branch brought up to date by merging its base already contains it, so the
+// step must leave the merge commit alone. `git rebase` would linearise it into a
+// different commit that no longer fast-forwards what was published (#409).
+func TestRebaseStepKeepsABranchThatAlreadyContainsItsBase(t *testing.T) {
+	dir := newGitRepo(t)
+	runGit(t, dir, "branch", "upstream", "main")
+	runGit(t, dir, "checkout", "-q", "-b", "feature", "main")
+	runGit(t, dir, "branch", "--set-upstream-to=upstream", "feature")
+	if err := os.WriteFile(filepath.Join(dir, "feat.txt"), []byte("feat\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "feat.txt")
+	runGit(t, dir, "commit", "-q", "-m", "feature work")
+	runGit(t, dir, "checkout", "-q", "upstream")
+	if err := os.WriteFile(filepath.Join(dir, "up.txt"), []byte("up\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "up.txt")
+	runGit(t, dir, "commit", "-q", "-m", "upstream advance")
+	runGit(t, dir, "checkout", "-q", "feature")
+	runGit(t, dir, "merge", "-q", "--no-edit", "upstream")
+	before := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD"))
+
+	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != domain.StepPass {
+		t.Fatalf("status = %s, want pass; summary=%q", res.Status, res.Summary)
+	}
+	if after := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD")); after != before {
+		t.Fatalf("HEAD moved from the merge commit %s to %s: the step rewrote history it had no reason to", before, after)
+	}
+	if !strings.Contains(res.Summary, "already contains") {
+		t.Errorf("summary = %q, want it to say the branch already contains its base", res.Summary)
+	}
+}
+
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
+}

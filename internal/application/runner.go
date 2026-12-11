@@ -498,6 +498,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			}
 			return domain.StepResult{Step: domain.StepPush, Status: domain.StepPass}, nil
 		}
+		// Decide BEFORE the branch moves: a push that is refused must leave the
+		// developer's branch exactly where they left it (#409).
+		if err := r.refuseUnconsentedRewrite(branch, seedTip, finalSHA); err != nil {
+			return domain.StepResult{}, err
+		}
 		if err := r.Git.FastForwardTo(branch, finalSHA, seedTip); err != nil {
 			return domain.StepResult{}, fmt.Errorf("%w: %v", ErrBranchMoved, err)
 		}
@@ -683,7 +688,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			return r.result(run, ""), fmt.Errorf("%w: %v", ErrAttestationNotWritten, noteErr)
 		}
 	}
-	msg := pushedMessage(finalSHA, r.Settings.Remote, branch, gitCompletes, r.Settings.AttestOnly)
+	msg := pushedMessage(finalSHA, seedTip, r.Settings.Remote, branch, gitCompletes, r.Settings.AttestOnly)
 	if sum := record.Scope.Summary(); sum != "" {
 		msg += "; scope " + sum
 	}
