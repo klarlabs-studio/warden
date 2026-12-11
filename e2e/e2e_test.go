@@ -342,6 +342,10 @@ commands: { lint: "echo nope >&2; exit 1" }
 steps: { pre_push: [lint] }
 rules: []
 `)
+	// A real change to commit. Before #425 this commit found the worktree still
+	// at the pre-push state, so `-am` committed a revert of the auto-fix and the
+	// test passed on that phantom diff.
+	h.write("a.txt", "another\n")
 	h.git("commit", "--no-verify", "-am", "another change")
 	if _, rejectCode := h.warden("run", "pre-push"); rejectCode == 3 {
 		t.Error("a rejected push must not exit 3; that code means the push succeeded")

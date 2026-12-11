@@ -360,3 +360,80 @@ func patchID(t *testing.T, dir, rev string) string {
 	}
 	return strings.Fields(string(res))[0]
 }
+
+// TestFastForwardTo_CheckedOutBranch pins #425: moving the branch checked out
+// in this worktree must move its index and files too, keep the developer's
+// unrelated edits, and change nothing when an edit overlaps the move.
+func TestFastForwardTo_CheckedOutBranch(t *testing.T) {
+	setup := func(t *testing.T) (dir, base, next string) {
+		dir = newTestRepo(t)
+		base = commitFile(t, dir, "c.txt")
+		gitRun(t, dir, "switch", "-q", "-c", "side")
+		if err := os.WriteFile(filepath.Join(dir, "c.txt"), []byte("changed upstream\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "commit", "-q", "-am", "change c")
+		next = commitFile(t, dir, "n.txt")
+		gitRun(t, dir, "switch", "-q", "main")
+		return dir, base, next
+	}
+
+	t.Run("index and worktree follow the branch", func(t *testing.T) {
+		dir, base, next := setup(t)
+		if err := (&Repo{Dir: dir}).FastForwardTo("main", next, base); err != nil {
+			t.Fatalf("FastForwardTo: %v", err)
+		}
+		if got := gitRev(t, dir, "HEAD"); got != next {
+			t.Fatalf("HEAD = %s, want %s", got, next)
+		}
+		if st := anchorGit(t, dir, "status", "--porcelain", "--untracked-files=no"); st != "" {
+			t.Errorf("worktree differs from the new HEAD (the #425 phantom diff):\n%s", st)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "n.txt")); string(b) != "n.txt\n" {
+			t.Errorf("n.txt = %q, want the new commit's file checked out", b)
+		}
+	})
+
+	t.Run("an unrelated uncommitted edit survives", func(t *testing.T) {
+		dir, base, next := setup(t)
+		if err := os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine.txt\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := (&Repo{Dir: dir}).FastForwardTo("main", next, base); err != nil {
+			t.Fatalf("FastForwardTo: %v", err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "mine.txt")); err != nil || string(b) != "mine.txt\n" {
+			t.Errorf("the developer's untracked file was lost: %q %v", b, err)
+		}
+	})
+
+	t.Run("an overlapping edit refuses and changes nothing", func(t *testing.T) {
+		dir, base, next := setup(t)
+		if err := os.WriteFile(filepath.Join(dir, "c.txt"), []byte("my local edit\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := (&Repo{Dir: dir}).FastForwardTo("main", next, base)
+		if !errors.Is(err, ErrBranchMoved) {
+			t.Fatalf("err = %v, want ErrBranchMoved for an overlapping edit", err)
+		}
+		if got := gitRev(t, dir, "main"); got != base {
+			t.Errorf("main = %s, want it restored to %s", got, base)
+		}
+		if b, _ := os.ReadFile(filepath.Join(dir, "c.txt")); string(b) != "my local edit\n" {
+			t.Errorf("the developer's edit was lost: %q", b)
+		}
+	})
+
+	t.Run("a branch checked out in another worktree is not moved", func(t *testing.T) {
+		dir, base, next := setup(t)
+		gitRun(t, dir, "branch", "other", base)
+		gitRun(t, dir, "worktree", "add", "-q", filepath.Join(t.TempDir(), "wt"), "other")
+		err := (&Repo{Dir: dir}).FastForwardTo("other", next, base)
+		if !errors.Is(err, ErrBranchMoved) {
+			t.Fatalf("err = %v, want a refusal for a branch checked out elsewhere", err)
+		}
+		if got := gitRev(t, dir, "other"); got != base {
+			t.Errorf("other = %s, want it left at %s", got, base)
+		}
+	})
+}
