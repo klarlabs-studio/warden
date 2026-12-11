@@ -6,6 +6,13 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.48.2] - 2026-12-11
+
+The pre-push gate no longer rewrites a branch you did not ask it to rewrite,
+and when it does push a commit that replaces yours, your index and working
+tree move with the branch instead of showing a revert of the new commit.
+`golang.org/x/net` moves past GO-2026-7052.
+
 ### Fixed
 
 - **The pre-push gate no longer force-pushes a rewrite you did not ask for
