@@ -63,9 +63,9 @@ func publishFeature(t *testing.T, h *harness) string {
 	return h.git("rev-parse", "HEAD")
 }
 
-func remoteRef(t *testing.T, remote, ref string) string {
+func remoteFeature(t *testing.T, remote string) string {
 	t.Helper()
-	return strings.TrimSpace(gitIn(t, remote, "rev-parse", ref))
+	return strings.TrimSpace(gitIn(t, remote, "rev-parse", "feature"))
 }
 
 // The scenario reported in #409: bring a PR branch up to date by merging main,
@@ -83,7 +83,7 @@ func TestE2E_PushOfAMergeCommitIsNotRewritten(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("pushing a merge that fast-forwards the remote must pass, got %d:\n%s", code, out)
 	}
-	if got := remoteRef(t, remote, "feature"); got != merge {
+	if got := remoteFeature(t, remote); got != merge {
 		t.Fatalf("remote feature = %s, want the pushed merge commit %s (the gate rewrote it):\n%s", got, merge, out)
 	}
 	if got := h.git("rev-parse", "feature"); got != merge {
@@ -111,7 +111,7 @@ func TestE2E_GateNeverForcePushesARewriteOfItsOwn(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("a push the gate could only complete by force-updating the remote must not pass:\n%s", out)
 	}
-	if got := remoteRef(t, remote, "feature"); got != published {
+	if got := remoteFeature(t, remote); got != published {
 		t.Fatalf("remote feature = %s, want it untouched at %s: the gate force-updated it:\n%s", got, published, out)
 	}
 	if got := h.git("rev-parse", "feature"); got != tip {
@@ -140,7 +140,7 @@ func TestE2E_DeveloperForcedRewriteStillPushes(t *testing.T) {
 	rebased := h.git("rev-parse", "HEAD")
 
 	out, _ := h.gitTry("push", "--force-with-lease", "origin", "feature")
-	if got := remoteRef(t, remote, "feature"); got != rebased {
+	if got := remoteFeature(t, remote); got != rebased {
 		t.Fatalf("remote feature = %s, want the developer's rebased %s:\n%s", got, rebased, out)
 	}
 	if strings.Contains(out, "error: failed to push") && !strings.Contains(out, "exit 3") {

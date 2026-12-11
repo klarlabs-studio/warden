@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -22,13 +23,77 @@ func (r *Repo) FastForwardTo(branch, sha, expectedTip string) error {
 	if current != expectedTip {
 		return fmt.Errorf("%w: %s is at %s, expected %s", ErrBranchMoved, branch, current, expectedTip)
 	}
+	if sha == expectedTip {
+		return nil
+	}
+	ref := "refs/heads/" + branch
+	// A branch checked out in ANOTHER worktree must not move underneath it: that
+	// worktree's index and files would silently describe the old commit (#425).
+	if elsewhere, err := r.checkedOutElsewhere(ref); err != nil {
+		return err
+	} else if elsewhere != "" {
+		return fmt.Errorf("%w: %s is checked out in another worktree (%s); not moving it underneath that checkout",
+			ErrBranchMoved, branch, elsewhere)
+	}
 	// update-ref with the old value makes the move atomic: git itself re-checks
 	// the tip, closing the race between our rev-parse above and the write.
-	ref := "refs/heads/" + branch
-	if _, err := r.run("update-ref", ref, sha, expectedTip); err != nil {
+	msg := "warden: push " + shortSHA(expectedTip) + " -> " + shortSHA(sha)
+	if _, err := r.run("update-ref", "-m", msg, ref, sha, expectedTip); err != nil {
 		return err
 	}
+	// The branch checked out HERE moves with its index and working tree. Moving
+	// only the ref left them at the old commit, so `git status` showed a staged
+	// revert of everything the new commit added, and the next commit made it
+	// real (#425). A two-way read-tree carries the developer's uncommitted
+	// edits across and refuses when one touches a path the move changes; then
+	// the ref goes back, so a refusal leaves everything as it was.
+	if head, err := r.run("symbolic-ref", "-q", "HEAD"); err == nil && head == ref {
+		if out, err := r.run("read-tree", "-m", "-u", expectedTip, sha); err != nil {
+			_, _ = r.run("update-ref", "-m", "warden: restore after refused checkout", ref, expectedTip, sha)
+			return fmt.Errorf("%w: your uncommitted changes overlap what the new commit changes, so %s was left at %s: %s",
+				ErrBranchMoved, branch, shortSHA(expectedTip), out)
+		}
+	}
 	return nil
+}
+
+// checkedOutElsewhere returns the path of another worktree that has ref checked
+// out, or "" when none does.
+func (r *Repo) checkedOutElsewhere(ref string) (string, error) {
+	here, err := r.run("rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	list, err := r.run("worktree", "list", "--porcelain")
+	if err != nil {
+		return "", err
+	}
+	var path string
+	for _, line := range strings.Split(list, "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			path = strings.TrimPrefix(line, "worktree ")
+		case line == "branch "+ref && !samePath(path, here):
+			return path, nil
+		}
+	}
+	return "", nil
+}
+
+func samePath(a, b string) bool {
+	ea, errA := filepath.EvalSymlinks(a)
+	eb, errB := filepath.EvalSymlinks(b)
+	if errA != nil || errB != nil {
+		return filepath.Clean(a) == filepath.Clean(b)
+	}
+	return ea == eb
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
 }
 
 // ApplyPatch applies a unified diff to the working tree (used to re-apply

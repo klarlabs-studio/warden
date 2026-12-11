@@ -19,6 +19,14 @@ All notable changes to warden are documented here. The format follows
   where it was, and the message names both commits and the two ways forward.
   A push you forced yourself still goes through as before, because git runs
   the hook for a non-fast-forward ref only when you forced it.
+- **A push that replaces your commit no longer leaves a phantom diff (#425).**
+  When the gate pushed a rebased commit, warden moved the checked-out branch to
+  it but left the index and working tree at your old commit. `git status` then
+  showed a staged revert of everything the rebase brought in, and the next
+  commit made that revert real. The index and files now move with the branch,
+  and your uncommitted edits carry over. If one of them touches a file the new
+  commit changes, warden leaves the branch where it was instead. A branch
+  checked out in another worktree is not moved underneath it.
 - **A push warden performs says which commit landed.** "local branch
   fast-forwarded" was printed for every push warden made, including one whose
   commit a step had replaced. When the commit differs from the one you pushed,
