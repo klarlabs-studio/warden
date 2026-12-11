@@ -24,6 +24,12 @@ All notable changes to warden are documented here. The format follows
   commit a step had replaced. When the commit differs from the one you pushed,
   the message now names both.
 
+### Security
+
+- **`golang.org/x/net` v0.64.0** fixes GO-2026-7052 in its HTTP/2 server
+  code, which govulncheck reports as reachable from warden's feedback
+  rendering. It is an indirect dependency.
+
 ## [0.48.1] - 2026-12-10
 
 `warden init` adopts a repository that has no commit yet, and its first commit
