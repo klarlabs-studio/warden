@@ -150,8 +150,22 @@ func (r *Repo) PushRewritesHistory(remote, branch string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// Exit 0 means remoteTip is an ancestor of local: an ordinary fast-forward.
-	if _, err := r.run("merge-base", "--is-ancestor", remoteTip, strings.TrimSpace(local)); err != nil {
+	return r.RewritesRemoteAt(remote, branch, strings.TrimSpace(local))
+}
+
+// RewritesRemoteAt reports whether updating remote/branch to sha would discard
+// commits the remote has: the remote-tracking tip is not an ancestor of sha.
+// It asks about a commit rather than the branch ref, so the decision can be made
+// BEFORE warden moves the branch — a push that is going to be refused must not
+// have rewritten the local branch on its way to the refusal (#409). A branch the
+// remote does not have rewrites nothing.
+func (r *Repo) RewritesRemoteAt(remote, branch, sha string) (bool, error) {
+	remoteTip := r.remoteTrackingSHA(remote, branch)
+	if remoteTip == "" {
+		return false, nil
+	}
+	// Exit 0 means remoteTip is an ancestor of sha: an ordinary fast-forward.
+	if _, err := r.run("merge-base", "--is-ancestor", remoteTip, sha); err != nil {
 		return true, nil
 	}
 	return false, nil

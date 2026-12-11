@@ -25,6 +25,52 @@ var ErrPushRewritesHistory = errors.New("push would rewrite the remote branch's 
 // satisfied and the push destroys it silently.
 var ErrPushDiscardsRemoteWork = errors.New("push would discard commits that exist only on the remote")
 
+// ErrRewriteNotConsented is returned when the commit the gate validated would
+// replace history on the remote that the developer's own push leaves intact —
+// the rewrite is the gate's (its rebase step, in practice), not theirs (#409).
+var ErrRewriteNotConsented = errors.New("the gate rewrote the branch and pushing it would force-update the remote")
+
+// refuseUnconsentedRewrite refuses to publish a rewrite of the remote branch
+// that the developer did not ask for.
+//
+// Git is the witness for "asked". It runs the pre-push hook for a ref that does
+// not fast-forward the remote only when the push was forced (--force,
+// --force-with-lease, +refspec); an unforced one is rejected before the hook and
+// never reaches warden. So when the developer's commit (seedTip) itself rewrites
+// the remote, they forced it, and push.force decides as before. When their
+// commit fast-forwards and only the gate's result (finalSHA) does not — the
+// rebase step linearised a merge, or replayed a branch that was behind its base
+// — pushing would be a force-update nobody requested, reported as an ordinary
+// push. That is refused, before anything moves, with the two ways forward.
+//
+// An unreadable ancestry is refused too: the alternative is forcing on a guess.
+func (r *Runner) refuseUnconsentedRewrite(branch, seedTip, finalSHA string) error {
+	if finalSHA == seedTip {
+		return nil
+	}
+	remote := r.Settings.Remote
+	target := remote + "/" + branch
+	rewrites, err := r.Git.RewritesRemoteAt(remote, branch, finalSHA)
+	if err != nil {
+		return fmt.Errorf("%w: could not tell whether pushing %s would rewrite %s: %v",
+			ErrRewriteNotConsented, short12(finalSHA), target, err)
+	}
+	if !rewrites {
+		return nil
+	}
+	developerForced, err := r.Git.RewritesRemoteAt(remote, branch, seedTip)
+	if err == nil && developerForced {
+		return nil
+	}
+	return fmt.Errorf("%w.\n"+
+		"  You pushed %s, which fast-forwards %s. The gate replaced it with %s,\n"+
+		"  which does not: publishing it would force-update %s, and your push is not a force-push.\n"+
+		"  Nothing was pushed, and your branch is unchanged.\n"+
+		"  To bring the branch up to date without rewriting it: git merge <base> (e.g. git merge %s/main), then push again.\n"+
+		"  To rewrite it on purpose: rebase it yourself, then git push --force-with-lease",
+		ErrRewriteNotConsented, short12(seedTip), target, short12(finalSHA), target, remote)
+}
+
 // pushForce decides how to push a branch whose history may no longer
 // fast-forward from the remote — the ordinary result of rebasing onto an
 // updated base.
@@ -139,7 +185,7 @@ func (r *Runner) delegateToGit(finalSHA, seedTip string, force domain.PushForce,
 // A delegating run makes no claim: git is about to report that push itself, and
 // warden asserting it first would be a second account of the same event, and a
 // false one if git's push then fails.
-func pushedMessage(sha, remote, branch string, gitCompletes, attestOnly bool) string {
+func pushedMessage(sha, seed, remote, branch string, gitCompletes, attestOnly bool) string {
 	if gitCompletes {
 		return "gate passed; git is completing the push"
 	}
@@ -169,5 +215,13 @@ func pushedMessage(sha, remote, branch string, gitCompletes, attestOnly bool) st
 	if remote != "" {
 		target = remote + "/" + branch
 	}
-	return fmt.Sprintf("pushed %s to %s; local branch fast-forwarded", short, target)
+	// Say which commit landed, and whether it is the one the developer pushed.
+	// "Local branch fast-forwarded" used to be printed for every push warden made
+	// — including one whose commit a step had replaced, where the developer's own
+	// commit was not what landed (#409).
+	if seed == "" || seed == sha {
+		return fmt.Sprintf("pushed %s to %s", short, target)
+	}
+	return fmt.Sprintf("pushed %s to %s in place of your %s (a gate step rewrote it); local branch moved to %s",
+		short, target, short12(seed), short)
 }

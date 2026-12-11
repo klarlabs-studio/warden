@@ -6,6 +6,24 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The pre-push gate no longer force-pushes a rewrite you did not ask for
+  (#409).** Its rebase step used to rebase every branch onto its base, which
+  linearised the merge commit you made to bring a PR up to date, and warden
+  then pushed the rebased commit with `--force-with-lease` and reported it as
+  "your gated commit". Now a branch that already contains its base is not
+  rebased, so the merge commit you made is what gets pushed. And when the
+  gate's result would force-update the remote while your own push would not,
+  warden refuses before anything moves. Nothing is pushed, your branch stays
+  where it was, and the message names both commits and the two ways forward.
+  A push you forced yourself still goes through as before, because git runs
+  the hook for a non-fast-forward ref only when you forced it.
+- **A push warden performs says which commit landed.** "local branch
+  fast-forwarded" was printed for every push warden made, including one whose
+  commit a step had replaced. When the commit differs from the one you pushed,
+  the message now names both.
+
 ## [0.48.1] - 2026-12-10
 
 `warden init` adopts a repository that has no commit yet, and its first commit

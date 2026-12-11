@@ -1516,11 +1516,14 @@ warden prints its own explanation first.
 ## Rebasing a gated branch (`push.force`)
 
 Warden **performs the push itself** — it validates, then pushes, then fails the
-hook so git's own (now redundant) push can't race it. A consequence: git hands
-the pre-push hook no signal that you typed `--force`, so warden has to decide
-for itself how to push a branch whose history you rewrote.
+hook so git's own (now redundant) push can't race it. Git does not pass the
+hook a `--force` flag, but it does tell warden one thing: it runs the pre-push
+hook for a ref that does not fast-forward the remote **only when you forced the
+push** (`--force`, `--force-with-lease`, `+refspec`). An unforced one is rejected
+before the hook runs.
 
-It detects the rewrite (the remote tip is no longer an ancestor of yours) and,
+So when the commit you pushed rewrites the remote branch, you asked for that,
+and warden detects it (the remote tip is no longer an ancestor of yours) and,
 by default, pushes with `--force-with-lease` **pinned to your remote-tracking
 ref** — the value you last fetched. A commit someone else pushed since then
 invalidates the lease and the push is refused, so a rewrite can only ever
@@ -1534,6 +1537,16 @@ push:
 
 An ordinary fast-forward never forces, whatever the setting — the flag is
 reserved for the case that needs it.
+
+**The gate never force-pushes a rewrite of its own.** If the commit you pushed
+fast-forwards the remote but the gate's result does not — its rebase step
+replayed a branch that was behind its base — publishing it would be a
+force-update you did not ask for. Warden refuses instead, before anything
+moves: nothing is pushed, your branch is unchanged, and the message names both
+commits. Bring the branch up to date with `git merge <base>` and push again,
+or rebase it yourself and push with `--force-with-lease`. A branch that already
+contains its base (for example, one you merged main into) is not rebased at
+all, so its merge commit is pushed as you made it.
 
 **Why `lease` is the default.** Because warden owns the push, refusing to
 rewrite doesn't leave you with git's usual "use `--force`" nudge; it leaves you

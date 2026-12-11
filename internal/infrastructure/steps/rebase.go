@@ -42,6 +42,18 @@ func (RebaseStep) Run(ctx context.Context, sc application.StepContext) (domain.S
 		}, nil
 	}
 
+	// A branch that already contains its base cannot conflict with it, so there
+	// is nothing for a rebase to prove — and running one anyway is not a no-op:
+	// `git rebase` linearises the merge commit a developer used to bring the
+	// branch up to date, producing a different commit that no longer
+	// fast-forwards what they published (#409). Leave history as it is.
+	if _, err := gitOut(ctx, sc.WorktreeDir, "merge-base", "--is-ancestor", base, "HEAD"); err == nil {
+		return domain.StepResult{
+			Step: domain.StepRebase, Status: domain.StepPass,
+			Summary: "already contains " + base + "; nothing to rebase",
+		}, nil
+	}
+
 	if out, err := gitOut(ctx, sc.WorktreeDir, "rebase", base); err != nil {
 		// Abort so the worktree is left clean; the run fails and the developer
 		// resolves the conflict before re-pushing.
