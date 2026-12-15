@@ -40,6 +40,9 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 	if strings.TrimSpace(opts.Branch) == "" {
 		return VerifyResult{}, errors.New("the tree proof key needs --branch: the branch a commit is gated for decides its effective policy")
 	}
+	if strings.TrimSpace(opts.Runner) == "" {
+		return VerifyResult{}, errors.New("the tree proof key needs --runner: the runner identity covers what the tool probe cannot see")
+	}
 	res, err := s.VerifyWithPolicy(commitish, ExternalReject, trustedKeys...)
 	if err != nil {
 		return res, err

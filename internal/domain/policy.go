@@ -60,6 +60,11 @@ type ResolvedPolicy struct {
 	// See CommitScoped for the steps warden classifies itself. The JSON tag
 	// keeps policy_explain output unchanged for a repo that declares none.
 	CommitScopedSteps map[StepName]bool `json:"CommitScopedSteps,omitempty"`
+	// TreeSafeSteps are steps the config declared tree-safe (Config.TreeSafe):
+	// opaque commands the author asserts read only the tree. They override
+	// only the fail-closed default for opaque commands, never a commit-scoped
+	// declaration or anything warden sees the command read.
+	TreeSafeSteps map[StepName]bool `json:"TreeSafeSteps,omitempty"`
 	// Profile is the compliance profile in force, or nil when the config names
 	// none. The JSON tag keeps the MCP policy_explain output of an unprofiled
 	// repo exactly as it was.

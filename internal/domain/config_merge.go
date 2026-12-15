@@ -56,6 +56,12 @@ func (c Config) OverlayOnto(base Config) Config {
 	// CommitScoped unions for the same reason: it only ever narrows proof
 	// reuse, so a child must not be able to drop a base's marking.
 	out.CommitScoped = unionStrings(base.CommitScoped, c.CommitScoped)
+	// TreeSafe widens proof reuse, so it does not accumulate: a child that
+	// sets it replaces the base's assertions rather than inheriting ones made
+	// about commands it may have redefined.
+	if len(c.TreeSafe) > 0 {
+		out.TreeSafe = c.TreeSafe
+	}
 
 	// Risk merges field-by-field: a child that sets only one threshold must not
 	// discard the base's other threshold (a whole-struct replace would zero the

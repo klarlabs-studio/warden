@@ -740,6 +740,7 @@ steps:
 parallel: true   # default — run independent checks concurrently (see below)
 writes: [codegen]   # steps whose tree writes must be KEPT — run as sequential barriers (not isolated/discarded)
 commit_scoped: [changelog]   # steps whose verdict reads the commit, not just its tree — never reused by a tree-scoped proof (see below)
+tree_safe: [unit]   # opaque steps (scripts, make, npm…) you assert read only the tree — otherwise commit-scoped
 symlink_deps: false   # default false = copy node_modules into the worktree (works with Turbopack); true = fast symlink
 timeouts: { test: "5m", review: "2m" }   # kill + fail a step that hangs longer than this ("0" = no limit; a malformed value is rejected at load, never silently unlimited)
 notify: true     # default — desktop notification after a slow interactive pre-push (a failed/blocked push always notifies)
@@ -883,9 +884,9 @@ and only by the caller: flags turn it on, and nothing in `.warden.yaml` can.
 
 ```sh
 # the gate run records a tree scope beside its proof
-warden run pre-push --attest-only --proof-key tree --runner kiln/netrun
+warden run pre-push --attest-only --proof-key tree --runner "$RUNNER_ID"
 # a later commit with the same tree verifies through it
-warden verify --commit "$C" --proof-key tree --branch main --runner kiln/netrun --key <fingerprint>
+warden verify --commit "$C" --proof-key tree --branch main --runner "$RUNNER_ID" --key <fingerprint>
 ```
 
 The scope binds:
@@ -918,18 +919,32 @@ The output then names the commit the proof was made for (`proven_commit` in
 `--json`). A refused proof is listed with every reason it was refused.
 
 A step is commit-scoped when its verdict reads the commit and not only its
-tree. That covers:
+tree. Detection **fails closed**: every shell step is handed `WARDEN_BRANCH`
+and `WARDEN_CHANGED_FILES`, so a step warden cannot see into counts as
+commit-scoped. That covers:
 
 - `rebase` and `credentials`;
 - agent steps;
 - a `delta` security scan;
-- any command that names `WARDEN_BRANCH` or `WARDEN_CHANGED_FILES` or runs
-  `git log`, `git describe` and similar;
-- any step listed under `commit_scoped:`.
+- any step listed under `commit_scoped:`;
+- any command that names those variables;
+- any command that runs a git subcommand that may read history, such as
+  `git log`, `git -C dir describe` or an alias. `git diff` and `git status`
+  are fine;
+- unless listed under `tree_safe:`, any command that runs something opaque: a
+  script path, `make`, `just`, an `npm`/`pnpm`/`yarn` script, a shell or
+  interpreter, `go run`, or a custom step binary.
 
-List a step there when a script it runs reads commit history itself. A gate
-with a commit-scoped step yields no reusable proof, and the run says so. See
-ADR 0010 for what the fingerprint cannot see.
+`tree_safe:` is your assertion that such a step reads only the tree. It never
+overrides `commit_scoped:` or anything warden sees the command read. A gate
+with a commit-scoped step yields no reusable proof, and the run says so.
+
+`--runner` is required on both sides. It is the only thing that covers what
+the tool probe cannot see: tools started by tools, variables like `GOFLAGS`,
+and toolchains fetched at run time. A runner such as Kiln should derive it
+from a hash of its box config, toolchain pins and relevant environment.
+Reuse also trusts the pinned key completely: never sign a run of untrusted
+code, such as a fork PR, with a key you pin. See ADR 0010.
 
 ### Step cache
 

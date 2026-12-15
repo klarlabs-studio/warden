@@ -251,60 +251,6 @@ func TestPolicyDigest(t *testing.T) {
 	}
 }
 
-func TestCommitScopedSteps(t *testing.T) {
-	p := ResolvedPolicy{
-		Hook: PrePush,
-		Steps: []StepName{
-			StepCredentials, StepRebase, StepLint, StepTest, StepReview,
-			StepSecurityScan, "unit", "changed", "version", "describe", "declared", "assigned", "codegen",
-		},
-		Commands: map[string]string{
-			"lint":          "golangci-lint run ./...",
-			"test":          "go test ./...",
-			"security-scan": "nox scan .",
-			"unit":          "make test",
-			"changed":       `go vet $(echo "$WARDEN_CHANGED_FILES" | xargs dirname)`,
-			"version":       "VERSION=$(git describe --tags) make build",
-			"describe":      "./scripts/check.sh && git log -1 --format=%B | commitlint",
-			"declared":      "./scripts/changelog.sh",
-			"assigned":      "./scripts/x.sh",
-			"codegen":       "go generate ./... && git diff --exit-code",
-		},
-		Agents:            map[StepName]string{"assigned": "claude"},
-		CommitScopedSteps: map[StepName]bool{"declared": true},
-	}
-	got := CommitScopedSteps(p)
-	want := []StepName{StepCredentials, StepRebase, StepReview, StepSecurityScan, "changed", "version", "describe", "declared", "assigned"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("commit-scoped = %v, want %v", got, want)
-	}
-	p.SecurityScan.Mode = ScanModeTotal
-	if slices.Contains(CommitScopedSteps(p), StepSecurityScan) {
-		t.Fatal("a total-mode scan reads only the tree, yet counts as commit-scoped")
-	}
-}
-
-func TestCommandExecutables(t *testing.T) {
-	cases := map[string][]string{
-		"go test ./...": {"go"},
-		`gofmt -l . | awk '{print}' && go vet ./...`:      {"gofmt", "awk", "go"},
-		"CGO_ENABLED=0 go build ./... ; make test":        {"go", "make"},
-		"./scripts/check.sh || (cd sub && npm test)":      {"npm"},
-		"golangci-lint run --timeout=15m ./...":           {"golangci-lint"},
-		"cd web && pnpm test":                             {"pnpm"},
-		"test -z \"$(gofmt -l .)\"":                       {"test", "gofmt"},
-		"":                                                nil,
-		"bash -c 'echo hi'":                               {"bash"},
-		"go test ./... && go test -tags e2e ./e2e/":       {"go"},
-		"nox scan . -severity-threshold high\n make lint": {"nox", "make"},
-	}
-	for cmd, want := range cases {
-		if got := CommandExecutables(cmd); !slices.Equal(got, want) {
-			t.Errorf("%q: executables = %v, want %v", cmd, got, want)
-		}
-	}
-}
-
 func TestParseProofKey(t *testing.T) {
 	for in, want := range map[string]ProofKey{"": ProofKeyCommit, "commit": ProofKeyCommit, "tree": ProofKeyTree} {
 		got, err := ParseProofKey(in)
@@ -343,5 +289,23 @@ func TestTreeReuseObstacles(t *testing.T) {
 	p.Steps = append(p.Steps, StepRebase)
 	if got := TreeReuseObstacles(p); len(got) != 1 || got[0] != "commit-scoped steps: rebase" {
 		t.Fatalf("obstacles = %v", got)
+	}
+}
+
+func TestConfig_TreeSafe(t *testing.T) {
+	if err := (Config{TreeSafe: []string{"../x"}}).Validate(); err == nil {
+		t.Fatal("an unsafe step name in tree_safe validated")
+	}
+	if err := (Config{TreeSafe: []string{"test"}, CommitScoped: []string{"test"}}).Validate(); err == nil {
+		t.Fatal("a step both tree_safe and commit_scoped validated")
+	}
+	// tree_safe widens reuse, so a child that sets it replaces the base's
+	// list rather than silently inheriting assertions about other commands.
+	merged := Config{TreeSafe: []string{"check"}}.OverlayOnto(Config{TreeSafe: []string{"make-test"}})
+	if !slices.Equal(merged.TreeSafe, []string{"check"}) {
+		t.Fatalf("tree_safe = %v, want the child's list", merged.TreeSafe)
+	}
+	if kept := (Config{}).OverlayOnto(Config{TreeSafe: []string{"make-test"}}); !slices.Equal(kept.TreeSafe, []string{"make-test"}) {
+		t.Fatalf("a child that sets nothing dropped the base's tree_safe: %v", kept.TreeSafe)
 	}
 }

@@ -96,6 +96,7 @@ func Resolve(cfg domain.Config, in Input) domain.ResolvedPolicy {
 	res.MaterializeDeps = cfg.SymlinkDeps == nil || !*cfg.SymlinkDeps
 	res.WriteSteps = stepSet(cfg.Writes)
 	res.CommitScopedSteps = stepSet(cfg.CommitScoped)
+	res.TreeSafeSteps = stepSet(cfg.TreeSafe)
 	resolveOverlays(&res, matches)
 	resolveProfile(&res, cfg)
 	res.Workspaces = resolveWorkspaces(cfg, in.Hook)

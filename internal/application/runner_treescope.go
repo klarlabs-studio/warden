@@ -84,6 +84,10 @@ func (r *Runner) attachTreeScope(record *domain.RunRecord, resolved domain.Resol
 		return prefix + "this run checked only the affected workspaces"
 	case r.Toolchain == nil:
 		return prefix + "this warden cannot observe the toolchain"
+	case strings.TrimSpace(r.Settings.RunnerID) == "":
+		// The runner identity is the only cover for what the tool probe cannot
+		// see (ADR 0010 §4); an empty one would match any other empty one.
+		return prefix + "no runner identity (--runner) was given"
 	}
 	tree, err := r.Git.CommitTree(sha)
 	if err != nil || tree == "" {

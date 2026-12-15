@@ -30,6 +30,8 @@ func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external 
 	switch {
 	case strings.TrimSpace(r.branch) == "":
 		return "--proof-key tree needs --branch: the branch the commit is gated for decides its effective policy"
+	case strings.TrimSpace(r.runner) == "":
+		return "--proof-key tree needs --runner: the runner identity covers the toolchain and environment the probe cannot see"
 	case len(splitList(keys)) == 0:
 		return "--proof-key tree needs a pinned --key; a roster read from the checkout under test cannot vouch for reuse onto that checkout"
 	case rangeSpec != "":

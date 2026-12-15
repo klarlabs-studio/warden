@@ -44,6 +44,7 @@ func treeRunner(t *testing.T, cfg domain.Config) (*Runner, *fakeGit, *fakeToolch
 	tc := &fakeToolchain{}
 	r.Toolchain = tc
 	r.Signer = newFakeSigner(t)
+	r.Settings.RunnerID = "kiln/netrun"
 	return r, git, tc
 }
 
@@ -194,5 +195,21 @@ func TestRunner_TreeScopeNotWrittenWithoutAToolchainProbe(t *testing.T) {
 	}
 	if git.note.TreeScope != nil || res.TreeScopeNotice == "" {
 		t.Fatalf("scope %+v, notice %q: an unobserved toolchain must not be fingerprinted", git.note.TreeScope, res.TreeScopeNotice)
+	}
+}
+
+// The runner identity is the only cover for what the probe cannot see, so an
+// empty one records no scope rather than a scope that any runner matches.
+func TestRunner_TreeScopeNeedsARunnerIdentity(t *testing.T) {
+	r, git, _ := treeRunner(t, treeCfg(tidyCommands, "test", "lint"))
+	r.Settings.ProofKey = domain.ProofKeyTree
+	r.Settings.RunnerID = ""
+
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if git.note.TreeScope != nil || !strings.Contains(res.TreeScopeNotice, "runner") {
+		t.Fatalf("scope %+v, notice %q: want no scope and a notice naming the runner", git.note.TreeScope, res.TreeScopeNotice)
 	}
 }

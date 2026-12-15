@@ -244,6 +244,9 @@ func TestVerifyTree_Refusals(t *testing.T) {
 			rec.TreeScope.CommitScoped = []domain.StepName{"lint"}
 		}, reason: "commit-scoped steps: lint"},
 		{name: "commit-scoped built-in step", config: strings.Replace(treeConfig, "[lint, test]", "[credentials, lint, test]", 1), reason: "commit-scoped steps: credentials"},
+		{name: "an opaque script fails closed", config: strings.Replace(treeConfig, `test: "go test ./..."`, `test: "./scripts/test.sh"`, 1), reason: "commit-scoped steps: test"},
+		{name: "a make target fails closed", config: strings.Replace(treeConfig, `test: "go test ./..."`, `test: "make test"`, 1), reason: "commit-scoped steps: test"},
+		{name: "git -C history read", config: strings.Replace(treeConfig, `test: "go test ./..."`, `test: "git -C . log -1"`, 1), reason: "commit-scoped steps: test"},
 		{name: "untrusted (fork) signer", setup: func(_ *testing.T, f *treeFixture) {
 			pub, _, _ := ed25519.GenerateKey(nil)
 			f.keys = []string{domain.KeyFingerprint(base64.StdEncoding.EncodeToString(pub))}
@@ -329,6 +332,24 @@ func TestVerifyTree_NeedsTheBranch(t *testing.T) {
 	f.opts.Branch = ""
 	if _, err := f.svc.VerifyTreeKeyed(f.c, f.opts, f.keys...); err == nil {
 		t.Fatal("a tree-keyed verify without --branch must be refused as a bad invocation")
+	}
+}
+
+// An opaque step the repo declares tree_safe is reusable again: the author's
+// assertion, committed in the tree both commits share.
+func TestVerifyTree_TreeSafeDeclarationAllowsAnOpaqueStep(t *testing.T) {
+	f := newTreeFixture(t, strings.Replace(treeConfig, `test: "go test ./..."`, `test: "make test"`, 1)+"tree_safe: [test]\n")
+	f.prove(t, "main", nil)
+	if res := f.verify(t); !res.Validated || res.ProvenCommit != f.p {
+		t.Fatalf("a declared tree-safe step was refused: %+v", res.TreeCandidates)
+	}
+}
+
+func TestVerifyTree_NeedsTheRunner(t *testing.T) {
+	f := newTreeFixture(t, treeConfig)
+	f.opts.Runner = ""
+	if _, err := f.svc.VerifyTreeKeyed(f.c, f.opts, f.keys...); err == nil {
+		t.Fatal("a tree-keyed verify without a runner identity must be refused as a bad invocation")
 	}
 }
 

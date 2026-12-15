@@ -14,7 +14,7 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 )
 
-const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key commit|tree [--runner ID]]"
+const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key tree --runner ID]"
 
 // runOptions are the flags `warden run` takes after the hook name.
 type runOptions struct {
@@ -94,6 +94,9 @@ func parseRunArgs(args []string) (runOptions, error) {
 	}
 	if opts.runner != "" && opts.proofKey != domain.ProofKeyTree {
 		return opts, errors.New("--runner binds a tree-scoped proof; it needs --proof-key tree")
+	}
+	if opts.proofKey == domain.ProofKeyTree && strings.TrimSpace(opts.runner) == "" {
+		return opts, errors.New("--proof-key tree needs --runner ID: the runner identity covers the toolchain and environment the probe cannot see")
 	}
 	return opts, nil
 }

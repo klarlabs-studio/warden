@@ -18,7 +18,7 @@ func TestParseRunArgs_ProofKey(t *testing.T) {
 		bad    bool
 	}{
 		{args: nil, key: domain.ProofKeyCommit},
-		{args: []string{"--proof-key", "tree"}, key: domain.ProofKeyTree},
+		{args: []string{"--proof-key", "tree"}, bad: true}, // a tree scope needs a runner identity
 		{args: []string{"--proof-key=commit"}, key: domain.ProofKeyCommit},
 		{args: []string{"--proof-key", "tree", "--runner", "kiln/netrun"}, key: domain.ProofKeyTree, runner: "kiln/netrun"},
 		{args: []string{"--proof-key=tree", "--runner=kiln/netrun"}, key: domain.ProofKeyTree, runner: "kiln/netrun"},
@@ -48,7 +48,7 @@ func TestParseRunArgs_ProofKey(t *testing.T) {
 func TestCmdRun_ProofKeyIsForPrePush(t *testing.T) {
 	repoWithConfig(t, "")
 	var out, errb bytes.Buffer
-	if code := cmdRun([]string{"pre-commit", "--proof-key", "tree"}, &out, &errb); code != 2 {
+	if code := cmdRun([]string{"pre-commit", "--proof-key", "tree", "--runner", "r"}, &out, &errb); code != 2 {
 		t.Fatalf("exit %d, want 2\n%s", code, errb.String())
 	}
 }

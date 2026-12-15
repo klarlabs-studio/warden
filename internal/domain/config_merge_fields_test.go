@@ -27,6 +27,7 @@ var mergeDecisions = map[string]string{
 	"MaterializeDeps": "child replaces when set (deprecated)",
 	"Writes":          "union",
 	"CommitScoped":    "union",
+	"TreeSafe":        "child replaces when set",
 	"AgentCommands":   "per key, child wins",
 	"Steps":           "per hook union",
 	"Parallel":        "child wins when set",

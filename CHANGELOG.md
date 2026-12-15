@@ -32,12 +32,17 @@ All notable changes to warden are documented here. The format follows
   the new commit, and names the proven commit (`proven_commit`), only when the
   tree and the whole fingerprint match, the signer is pinned, the proof is a
   local full-scope run, and no step is commit-scoped. Otherwise it lists every
-  reason the proof was refused. The scope sits outside the signed payload, so
+  reason the proof was refused. `--runner` is required on both sides.
+  Commit-scoped detection fails closed. Scripts, `make`/`just` targets,
+  package-manager scripts, interpreters and history-reading git (`git -C . log`
+  included) are commit-scoped. A new `tree_safe:` key lets a repo assert that
+  an opaque step reads only the tree. The tool probe reads past `exec`, `if`,
+  `env`, `timeout`, `nice`, `xargs` and similar to record the real
+  executable. The scope sits outside the signed payload, so
   older verifiers read the note as a plain proof of its own commit. Default
   behaviour is unchanged: nothing is recorded or reused without the flags, and
-  `.warden.yaml` cannot turn the mode on. A new `commit_scoped:` key marks
-  steps whose verdict reads the commit. An older warden rejects a config that
-  uses it, so release first (ADR 0010).
+  `.warden.yaml` cannot turn the mode on. The new `commit_scoped:` and
+  `tree_safe:` keys are rejected by older wardens, so release first (ADR 0010).
 
 ## [0.48.2] - 2026-12-11
 

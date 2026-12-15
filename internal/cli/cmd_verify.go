@@ -40,9 +40,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	requireExternal := fs.Bool("require-external", false, "accept ONLY an external CI-run attestation (for a branch where CI is the attester of record)")
 	// Tree-keyed reuse (ADR 0010) is the caller's choice alone: these flags,
 	// never .warden.yaml, so the commit under test cannot enable it.
-	proofKeyFlag := fs.String("proof-key", "commit", "commit: accept only the commit's own note; tree: also accept a trusted proof of another commit with the same tree and a matching fingerprint (needs --branch and --key)")
+	proofKeyFlag := fs.String("proof-key", "commit", "commit: accept only the commit's own note; tree: also accept a trusted proof of another commit with the same tree and a matching fingerprint (needs --branch, --runner and --key)")
 	treeBranch := fs.String("branch", "", "with --proof-key tree: the branch the commit is gated for, which decides its effective policy")
-	treeRunner := fs.String("runner", "", "with --proof-key tree: the runner identity the proof must have recorded")
+	treeRunner := fs.String("runner", "", "with --proof-key tree (required): the runner identity the proof must have recorded")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

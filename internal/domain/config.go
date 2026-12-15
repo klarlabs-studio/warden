@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -117,6 +118,15 @@ type Config struct {
 	// security-scan and commands that visibly read that context; list a step
 	// here when a script it runs does so internally. e.g. `commit_scoped: [changelog]`.
 	CommitScoped []string `yaml:"commit_scoped,omitempty" json:"CommitScoped,omitempty"`
+
+	// TreeSafe lists steps whose command warden cannot see into (a script, a
+	// make target, an npm script, an interpreter) but whose author asserts
+	// that the verdict reads only the tree: no git history, no WARDEN_BRANCH
+	// or WARDEN_CHANGED_FILES. Such steps are commit-scoped by default, so a
+	// tree-scoped proof fails closed (ADR 0010 §5); listing one here lets its
+	// proof be reused. It never overrides commit_scoped, the built-in
+	// classifications, or a command that visibly reads the commit.
+	TreeSafe []string `yaml:"tree_safe,omitempty" json:"TreeSafe,omitempty"`
 
 	// AgentCommands maps an agent name (as selected by `agent` or a rule's
 	// per-step agent override) to the shell command that invokes it. The
@@ -316,6 +326,14 @@ func (c Config) Validate() error {
 	for _, n := range c.CommitScoped {
 		if !StepName(n).Valid() {
 			return fmt.Errorf("invalid step name %q in commit_scoped", n)
+		}
+	}
+	for _, n := range c.TreeSafe {
+		if !StepName(n).Valid() {
+			return fmt.Errorf("invalid step name %q in tree_safe", n)
+		}
+		if slices.Contains(c.CommitScoped, n) {
+			return fmt.Errorf("step %q is listed in both commit_scoped and tree_safe", n)
 		}
 	}
 	for i, r := range c.Rules {

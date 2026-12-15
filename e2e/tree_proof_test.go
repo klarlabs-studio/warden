@@ -23,9 +23,13 @@ type treeVerifyOut struct {
 // its branch under the tree key, then merged into an unmoved main with
 // --no-ff, so the merge commit C has P's exact tree and no note. It returns
 // P, C and the fingerprint of the key that signed P's proof.
-func upToDateMerge(t *testing.T, cfg string) (g *goldenRepo, p, c, key string) {
+func upToDateMerge(t *testing.T, cfg string, files map[string]string) (g *goldenRepo, p, c, key string) {
 	t.Helper()
 	g = newGoldenRepo(t)
+	for name, body := range files {
+		g.writeFile(name, body)
+		g.git("add", name)
+	}
 	g.commitConfig(cfg)
 	g.git("push", "--no-verify", "origin", "main")
 	g.git("checkout", "-b", "feature")
@@ -68,7 +72,7 @@ func (g *goldenRepo) verifyTree(c, key string, extra ...string) (treeVerifyOut, 
 // The merge commit verifies through the PR head's proof under the tree key,
 // naming P, and only under the tree key.
 func TestGoldenFleet_TreeProofCoversAnUpToDateMerge(t *testing.T) {
-	g, p, c, key := upToDateMerge(t, "hooks: { pre_push: true }\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n")
+	g, p, c, key := upToDateMerge(t, "hooks: { pre_push: true }\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n", nil)
 
 	if v, code := g.verifyTree(c, key); code != 1 || v.Validated {
 		t.Fatalf("the default proof key accepted another commit's proof: %d %+v", code, v)
@@ -85,6 +89,7 @@ func TestGoldenFleet_TreeProofCoversAnUpToDateMerge(t *testing.T) {
 func TestGoldenFleet_TreeProofRefusals(t *testing.T) {
 	cases := map[string]struct {
 		cfg    string
+		files  map[string]string
 		args   []string
 		reason string
 	}{
@@ -96,6 +101,13 @@ func TestGoldenFleet_TreeProofRefusals(t *testing.T) {
 			cfg:    "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules:\n  - match: { branch: main }\n    then: { require_approval: true }\n",
 			reason: "fingerprint differs: policy",
 		},
+		"a script that may read the branch": {
+			// Stricter on main than anywhere else: it passes on the feature
+			// branch, and its pass must not be carried onto the merge on main.
+			cfg:    "hooks: { pre_push: true }\nsteps: { pre_push: [check] }\ncommands: { check: \"sh ./check.sh\" }\nrules: []\n",
+			files:  map[string]string{"check.sh": "if [ \"$WARDEN_BRANCH\" = main ]; then exit 1; fi\n"},
+			reason: "commit-scoped steps: check",
+		},
 		"another runner": {
 			cfg:    "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n",
 			args:   []string{"--runner", "elsewhere"},
@@ -104,7 +116,7 @@ func TestGoldenFleet_TreeProofRefusals(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			g, p, c, key := upToDateMerge(t, tc.cfg)
+			g, p, c, key := upToDateMerge(t, tc.cfg, tc.files)
 			args := append([]string{"--proof-key", "tree", "--branch", "main"}, tc.args...)
 			if len(tc.args) == 0 {
 				args = append(args, "--runner", "golden")

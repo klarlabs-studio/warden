@@ -184,15 +184,14 @@ func PolicyDigest(p ResolvedPolicy) (string, error) {
 // context (branch and diff) into a step's environment.
 var contextVarRe = regexp.MustCompile(`WARDEN_(BRANCH|CHANGED_FILES|FILES_TOUCHED|LINES_CHANGED)\b`)
 
-// historyGitRe matches git commands that read history or refs rather than
-// the checked-out tree. `git diff` and `git status` are not here: run in the
-// worktree they compare against HEAD's tree, which is the tree.
-var historyGitRe = regexp.MustCompile(`\bgit\s+(?:-\S+\s+)*(log|describe|rev-list|rev-parse|show|merge-base|cherry|shortlog|blame|notes|verify-commit|verify-tag|name-rev|reflog|for-each-ref|tag|branch|cat-file)\b`)
-
 // CommitScoped reports whether step s's verdict can depend on the commit
-// rather than only on its tree (ADR 0010 §5). It errs towards yes: a false
-// "commit-scoped" costs a rerun, a false "tree-scoped" lets a verdict stand
-// for a commit nobody checked.
+// rather than only on its tree (ADR 0010 §5). It FAILS CLOSED: a step warden
+// cannot see into (a script, a make target, an interpreter, an external step
+// binary) is commit-scoped unless the repo declared it tree_safe. Every shell
+// step is handed WARDEN_BRANCH and WARDEN_CHANGED_FILES, so an opaque step
+// could behave differently on another branch without any visible sign. A
+// false "commit-scoped" costs a rerun; a false "tree-scoped" lets a verdict
+// stand for a commit nobody checked.
 func (p ResolvedPolicy) CommitScoped(s StepName) bool {
 	switch {
 	case s == StepPush:
@@ -207,7 +206,17 @@ func (p ResolvedPolicy) CommitScoped(s StepName) bool {
 		return true
 	}
 	cmd := p.Commands[string(s)]
-	return contextVarRe.MatchString(cmd) || historyGitRe.MatchString(cmd)
+	// What the command visibly reads: no declaration overrides these.
+	if contextVarRe.MatchString(cmd) || readsHistory(cmd) {
+		return true
+	}
+	if strings.TrimSpace(cmd) == "" {
+		// A built-in without a command is warden's own code; a custom step
+		// without one runs an external warden-step-* binary, handed the
+		// branch and the diff.
+		return !s.IsBuiltin() && !p.TreeSafeSteps[s]
+	}
+	return opaqueCommand(cmd) && !p.TreeSafeSteps[s]
 }
 
 // CommitScopedSteps lists the policy's commit-scoped steps in run order.
@@ -221,37 +230,208 @@ func CommitScopedSteps(p ResolvedPolicy) []StepName {
 	return out
 }
 
-// shellBuiltins are words in command position that start no executable of
-// their own, so there is nothing on PATH to fingerprint.
-var shellBuiltins = map[string]bool{
-	"cd": true, "export": true, "set": true, "unset": true, "exit": true, "true": true,
-	"false": true, ":": true, "echo": true, "exec": true, "eval": true, ".": true,
-	"source": true, "if": true, "then": true, "else": true, "fi": true, "for": true,
-	"do": true, "done": true, "while": true, "!": true, "{": true, "}": true,
+// simpleCommand is one command of a shell line: the wrappers in front of it
+// that are executables of their own (env, timeout, nice, xargs…) and the
+// command they run, with its arguments.
+type simpleCommand struct {
+	wrappers []string
+	name     string
+	args     []string
 }
 
-// CommandExecutables names the executables a shell command line starts, in
-// first-use order, for the tool probe. It reads command position after each
-// `&&`, `||`, `|`, `;`, newline, `(` and `$(`, and skips variable
-// assignments, shell builtins and paths (a path names a file in the tree,
-// which the scope's tree hash covers). It is a reading of the text, not a
-// shell: what a script starts in turn is not seen (ADR 0010, Consequences).
-func CommandExecutables(cmd string) []string {
+// shellKeywords start no executable and are skipped to reach the command
+// they introduce. Their own options are skipped with them.
+var shellKeywords = map[string]bool{
+	"exec": true, "if": true, "then": true, "else": true, "elif": true, "while": true,
+	"until": true, "do": true, "!": true, "{": true, "time": true, "command": true, "builtin": true,
+}
+
+// wrapperArgFlags lists, per executable wrapper, the options that take a
+// separate argument; every other "-x" word is a flag on its own. positional
+// is how many non-option words the wrapper takes before the command
+// (timeout's duration).
+var wrapperArgFlags = map[string]struct {
+	flags      map[string]bool
+	positional int
+}{
+	"env":     {flags: map[string]bool{"-u": true, "--unset": true, "-C": true, "--chdir": true, "-S": true, "--split-string": true}},
+	"timeout": {flags: map[string]bool{"-s": true, "--signal": true, "-k": true, "--kill-after": true}, positional: 1},
+	"nice":    {flags: map[string]bool{"-n": true, "--adjustment": true}},
+	"nohup":   {},
+	"xargs": {flags: map[string]bool{"-n": true, "-I": true, "-P": true, "-L": true, "-d": true, "-E": true,
+		"-s": true, "-a": true, "--max-args": true, "--max-procs": true, "--delimiter": true, "--arg-file": true}},
+	"stdbuf": {flags: map[string]bool{"-i": true, "-o": true, "-e": true}},
+	"ionice": {flags: map[string]bool{"-c": true, "-n": true}},
+}
+
+// shellBuiltins start no executable of their own, so there is nothing on
+// PATH to fingerprint. ".", "source" and "eval" are absent on purpose: they
+// run other code, and opaqueCommand must see them.
+var shellBuiltins = map[string]bool{
+	"cd": true, "export": true, "set": true, "unset": true, "exit": true, "true": true,
+	"false": true, ":": true, "echo": true, "fi": true, "done": true, "}": true, "for": true,
+	"case": true, "esac": true, "return": true, "shift": true, "local": true, "readonly": true,
+}
+
+// simpleCommands reads a shell line into its simple commands, splitting at
+// `&&`, `||`, `|`, `;`, newlines, parentheses, `$(` and backticks. It is a
+// reading of the text, not a shell: quoting is only stripped from words.
+func simpleCommands(cmd string) []simpleCommand {
 	r := strings.NewReplacer("&&", "\n", "||", "\n", "|", "\n", ";", "\n", "$(", "\n", "(", "\n", ")", "\n", "`", "\n")
-	var out []string
+	var out []simpleCommand
 	for _, segment := range strings.Split(r.Replace(cmd), "\n") {
-		for _, word := range strings.Fields(segment) {
-			word = strings.Trim(word, `"'`)
-			if word == "" || isAssignment(word) {
-				continue
+		var words []string
+		for _, w := range strings.Fields(segment) {
+			if w = strings.Trim(w, `"'`); w != "" {
+				words = append(words, w)
 			}
-			if !shellBuiltins[word] && !strings.Contains(word, "/") && !slices.Contains(out, word) {
-				out = append(out, word)
-			}
-			break
+		}
+		if c, ok := parseSimpleCommand(words); ok {
+			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// parseSimpleCommand skips assignments, keywords and executable wrappers
+// (recording the wrappers) to reach the command that actually runs.
+func parseSimpleCommand(words []string) (simpleCommand, bool) {
+	var c simpleCommand
+	i := 0
+	for i < len(words) {
+		w := words[i]
+		switch {
+		case isAssignment(w):
+			i++
+		case shellKeywords[w]:
+			i++
+			for i < len(words) && strings.HasPrefix(words[i], "-") {
+				i++ // time -p, command -p
+			}
+		default:
+			spec, wrapper := wrapperArgFlags[w]
+			if !wrapper {
+				c.name, c.args = w, words[i+1:]
+				return c, true
+			}
+			c.wrappers = append(c.wrappers, w)
+			i++
+			positional := spec.positional
+			for i < len(words) {
+				a := words[i]
+				switch {
+				case a == "--":
+					i++
+				case strings.HasPrefix(a, "-") && len(a) > 1:
+					i++
+					if spec.flags[a] && !strings.Contains(a, "=") {
+						i++ // the option's argument
+					}
+					continue
+				case isAssignment(a) && w == "env":
+					i++
+					continue
+				case positional > 0:
+					positional--
+					i++
+					continue
+				}
+				break
+			}
+		}
+	}
+	return c, len(c.wrappers) > 0
+}
+
+// CommandExecutables names the executables a shell command line starts, in
+// first-use order, for the tool probe: each wrapper (env, timeout, nice,
+// xargs…) and the command behind it. Keywords, builtins and paths are left
+// out; a path names a file in the tree, which the tree hash covers. What a
+// script or wrapper target starts in turn is not seen (ADR 0010).
+func CommandExecutables(cmd string) []string {
+	var out []string
+	add := func(name string) {
+		if name != "" && !shellBuiltins[name] && !strings.Contains(name, "/") && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	for _, c := range simpleCommands(cmd) {
+		for _, w := range c.wrappers {
+			add(w)
+		}
+		add(c.name)
+	}
+	return out
+}
+
+// historySafeGit are git subcommands that read only the worktree, the index
+// or HEAD's tree, which is the tree. Every other subcommand, an alias
+// included, is taken to read history or refs.
+var historySafeGit = map[string]bool{
+	"diff": true, "diff-files": true, "diff-index": true, "status": true, "ls-files": true,
+	"ls-tree": true, "grep": true, "check-ignore": true, "check-attr": true, "hash-object": true,
+	"version": true,
+}
+
+// gitArgOptions are git's global options that take a separate argument.
+var gitArgOptions = map[string]bool{
+	"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true,
+	"--config-env": true, "--exec-path": true, "--super-prefix": true,
+}
+
+// readsHistory reports whether any git command in cmd can read history or
+// refs: a subcommand outside historySafeGit, or git with none at all.
+func readsHistory(cmd string) bool {
+	for _, c := range simpleCommands(cmd) {
+		if c.name != "git" {
+			continue
+		}
+		sub := ""
+		for i := 0; i < len(c.args); i++ {
+			a := c.args[i]
+			if strings.HasPrefix(a, "-") {
+				if gitArgOptions[a] {
+					i++
+				}
+				continue
+			}
+			sub = a
+			break
+		}
+		if !historySafeGit[sub] {
+			return true
+		}
+	}
+	return false
+}
+
+// opaqueRunners run code warden cannot read from the command line: build
+// and task runners, package-manager scripts, shells and interpreters.
+var opaqueRunners = map[string]bool{
+	"make": true, "gmake": true, "just": true, "task": true, "mage": true,
+	"npm": true, "pnpm": true, "yarn": true, "npx": true, "bun": true, "bunx": true, "deno": true,
+	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true,
+	"python": true, "python3": true, "node": true, "ruby": true, "perl": true, "php": true,
+	".": true, "source": true, "eval": true,
+}
+
+// opaqueCommand reports whether cmd runs code warden cannot see into: a path
+// (a script in the tree), a runner from opaqueRunners, `go run` or
+// `cargo run`.
+func opaqueCommand(cmd string) bool {
+	for _, c := range simpleCommands(cmd) {
+		sub := ""
+		if len(c.args) > 0 {
+			sub = c.args[0]
+		}
+		switch {
+		case strings.Contains(c.name, "/"), opaqueRunners[c.name]:
+			return true
+		case (c.name == "go" || c.name == "cargo") && sub == "run":
+			return true
+		}
+	}
+	return false
 }
 
 // isAssignment reports whether word is a NAME=value prefix.
