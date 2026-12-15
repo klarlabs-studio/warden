@@ -933,7 +933,13 @@ commit-scoped. That covers:
   are fine;
 - unless listed under `tree_safe:`, any command that runs something opaque: a
   script path, `make`, `just`, an `npm`/`pnpm`/`yarn` script, a shell or
-  interpreter, `go run`, or a custom step binary.
+  interpreter, `go run`, a command word that is not a literal name (`$GIT`,
+  `$(…)`), or a custom step binary.
+
+Test and build runners (`go test`, `cargo test` with its `build.rs`,
+`pytest`, `uv run`, `bundle exec`, …) run code from the tree, and warden
+trusts that code to depend only on the tree. A test or build that reads git
+history or `WARDEN_*` must be listed under `commit_scoped:`.
 
 `tree_safe:` is your assertion that such a step reads only the tree. It never
 overrides `commit_scoped:` or anything warden sees the command read. A gate

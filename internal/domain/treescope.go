@@ -265,33 +265,186 @@ var wrapperArgFlags = map[string]struct {
 }
 
 // shellBuiltins start no executable of their own, so there is nothing on
-// PATH to fingerprint. ".", "source" and "eval" are absent on purpose: they
-// run other code, and opaqueCommand must see them.
+// PATH to fingerprint. ".", "source", "eval" and "trap" are absent on
+// purpose: they run other code, and opaqueCommand must see them.
 var shellBuiltins = map[string]bool{
 	"cd": true, "export": true, "set": true, "unset": true, "exit": true, "true": true,
 	"false": true, ":": true, "echo": true, "fi": true, "done": true, "}": true, "for": true,
 	"case": true, "esac": true, "return": true, "shift": true, "local": true, "readonly": true,
+	"read": true, "printf": true, "pwd": true, "wait": true, "umask": true, "ulimit": true,
+	"type": true, "hash": true, "getopts": true, "times": true, "break": true, "continue": true,
+	"let": true, "declare": true, "typeset": true, "alias": true, "unalias": true, "[[": true, "]]": true,
 }
 
-// simpleCommands reads a shell line into its simple commands, splitting at
-// `&&`, `||`, `|`, `;`, newlines, parentheses, `$(` and backticks. It is a
-// reading of the text, not a shell: quoting is only stripped from words.
+// substitution replaces a command substitution in the outer line. It starts
+// with "$", so in command position it reads as a dynamic word (see dynamic).
+const substitution = "$SUBST"
+
+// simpleCommands reads a shell line into its simple commands. Command
+// substitutions ($(…) and backticks) are lifted out and read as lines of
+// their own, and stand in the outer line as a dynamic word. The rest is
+// split at `&&`, `||`, `|`, `&`, `;`, newlines and parentheses, outside
+// quotes. A `find … -exec CMD` target is read as a command too. It is a
+// reading of the text, not a shell: it errs towards seeing more commands,
+// and a command word it cannot read literally is dynamic, which is opaque.
 func simpleCommands(cmd string) []simpleCommand {
-	r := strings.NewReplacer("&&", "\n", "||", "\n", "|", "\n", ";", "\n", "$(", "\n", "(", "\n", ")", "\n", "`", "\n")
+	outer, inner := liftSubstitutions(cmd)
 	var out []simpleCommand
-	for _, segment := range strings.Split(r.Replace(cmd), "\n") {
-		var words []string
-		for _, w := range strings.Fields(segment) {
-			if w = strings.Trim(w, `"'`); w != "" {
-				words = append(words, w)
+	for _, segment := range splitOperators(outer) {
+		if c, ok := parseSimpleCommand(shellWords(segment)); ok {
+			out = append(out, c)
+			out = append(out, execTargets(c)...)
+		}
+	}
+	for _, line := range inner {
+		out = append(out, simpleCommands(line)...)
+	}
+	return out
+}
+
+// liftSubstitutions returns line with each command substitution replaced by
+// the substitution placeholder, and the substitutions' contents. Arithmetic
+// $((…)) is replaced too, and runs nothing. Single quotes are respected.
+func liftSubstitutions(line string) (outer string, inner []string) {
+	var b strings.Builder
+	single := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case single:
+			if c == '\'' {
+				single = false
+			}
+			b.WriteByte(c)
+		case c == '\'':
+			single = true
+			b.WriteByte(c)
+		case c == '\\' && i+1 < len(line):
+			b.WriteByte(c)
+			b.WriteByte(line[i+1])
+			i++
+		case c == '$' && strings.HasPrefix(line[i:], "$(("):
+			end := matchParen(line, i+1)
+			b.WriteString(substitution)
+			i = end
+		case c == '$' && i+1 < len(line) && line[i+1] == '(':
+			end := matchParen(line, i+1)
+			inner = append(inner, line[i+2:min(end, len(line))])
+			b.WriteString(substitution)
+			i = end
+		case c == '`':
+			end := strings.IndexByte(line[i+1:], '`')
+			if end < 0 {
+				end = len(line) - i - 1
+			}
+			inner = append(inner, line[i+1:i+1+end])
+			b.WriteString(substitution)
+			i += end + 1
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String(), inner
+}
+
+// matchParen returns the index of the ')' closing the '(' at open, or the
+// line's end when it is unbalanced.
+func matchParen(line string, open int) int {
+	depth := 0
+	for i := open; i < len(line); i++ {
+		switch line[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return i
 			}
 		}
-		if c, ok := parseSimpleCommand(words); ok {
-			out = append(out, c)
+	}
+	return len(line)
+}
+
+// splitOperators splits a line at the shell's command separators outside
+// quotes. An escaped `\;` (find's terminator) is not a separator.
+func splitOperators(line string) []string {
+	var out []string
+	var b strings.Builder
+	single, double := false, false
+	flush := func() { out = append(out, b.String()); b.Reset() }
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case single:
+			single = c != '\''
+		case c == '\\' && i+1 < len(line):
+			b.WriteByte(c)
+			i++
+			c = line[i]
+		case double:
+			double = c != '"'
+		case c == '\'':
+			single = true
+		case c == '"':
+			double = true
+		case c == '&' && redirection(line, i):
+			// 2>&1, >&2, &>file: part of a redirection, not a separator.
+		case c == '&' || c == '|' || c == ';' || c == '\n' || c == '(' || c == ')':
+			flush()
+			continue
+		}
+		b.WriteByte(c)
+	}
+	flush()
+	return out
+}
+
+// redirection reports whether the '&' at i belongs to a redirection
+// operator (>&, <&, &>) rather than separating commands.
+func redirection(line string, i int) bool {
+	return (i > 0 && (line[i-1] == '>' || line[i-1] == '<')) || (i+1 < len(line) && line[i+1] == '>')
+}
+
+// shellWords splits a segment into words with their quotes stripped.
+func shellWords(segment string) []string {
+	var words []string
+	for _, w := range strings.Fields(segment) {
+		if w = strings.Trim(w, `"'`); w != "" {
+			words = append(words, w)
+		}
+	}
+	return words
+}
+
+// execTargets reads the commands a `find` runs with -exec, -execdir, -ok or
+// -okdir, up to its `;` or `+` terminator.
+func execTargets(c simpleCommand) []simpleCommand {
+	if c.name != "find" {
+		return nil
+	}
+	var out []simpleCommand
+	for k, a := range c.args {
+		if a != "-exec" && a != "-execdir" && a != "-ok" && a != "-okdir" {
+			continue
+		}
+		var words []string
+		for _, w := range c.args[k+1:] {
+			if w == `\;` || w == ";" || w == "+" {
+				break
+			}
+			words = append(words, w)
+		}
+		if t, ok := parseSimpleCommand(words); ok {
+			out = append(out, t)
 		}
 	}
 	return out
 }
+
+// dynamic reports whether a command word is not a literal name: a variable,
+// a parameter expansion or a substitution. What it runs is decided at run
+// time, so warden cannot say.
+func dynamic(word string) bool { return strings.ContainsAny(word, "$`") }
 
 // parseSimpleCommand skips assignments, keywords and executable wrappers
 // (recording the wrappers) to reach the command that actually runs.
@@ -351,7 +504,7 @@ func parseSimpleCommand(words []string) (simpleCommand, bool) {
 func CommandExecutables(cmd string) []string {
 	var out []string
 	add := func(name string) {
-		if name != "" && !shellBuiltins[name] && !strings.Contains(name, "/") && !slices.Contains(out, name) {
+		if name != "" && !dynamic(name) && !shellBuiltins[name] && !strings.Contains(name, "/") && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}
@@ -412,12 +565,12 @@ var opaqueRunners = map[string]bool{
 	"npm": true, "pnpm": true, "yarn": true, "npx": true, "bun": true, "bunx": true, "deno": true,
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true,
 	"python": true, "python3": true, "node": true, "ruby": true, "perl": true, "php": true,
-	".": true, "source": true, "eval": true,
+	".": true, "source": true, "eval": true, "trap": true,
 }
 
 // opaqueCommand reports whether cmd runs code warden cannot see into: a path
-// (a script in the tree), a runner from opaqueRunners, `go run` or
-// `cargo run`.
+// (a script in the tree), a runner from opaqueRunners, `go run`, `cargo run`,
+// or a command word that is not a literal name ($GIT, ${GIT:-git}, $(…)).
 func opaqueCommand(cmd string) bool {
 	for _, c := range simpleCommands(cmd) {
 		sub := ""
@@ -425,7 +578,7 @@ func opaqueCommand(cmd string) bool {
 			sub = c.args[0]
 		}
 		switch {
-		case strings.Contains(c.name, "/"), opaqueRunners[c.name]:
+		case strings.Contains(c.name, "/"), opaqueRunners[c.name], dynamic(c.name):
 			return true
 		case (c.name == "go" || c.name == "cargo") && sub == "run":
 			return true

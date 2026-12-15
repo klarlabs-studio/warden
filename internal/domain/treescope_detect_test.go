@@ -60,6 +60,21 @@ func TestCommitScoped_Classification(t *testing.T) {
 		{name: "wrapper behind timeout", step: "test", cmd: "timeout 600 make test", want: true},
 		{name: "path behind xargs", step: "test", cmd: "ls | xargs -n 1 ./check.sh", want: true},
 
+		// A command word that is not a literal name is opaque: warden cannot
+		// tell what it runs.
+		{name: "variable as the command", step: "v", cmd: "$GIT log -1", want: true},
+		{name: "variable as the command declared tree-safe", step: "v", cmd: "$GIT log -1", treeSafe: true, want: false},
+		{name: "parameter expansion as the command", step: "v", cmd: "${GIT:-git} log -1", want: true},
+		{name: "substitution as the command", step: "v", cmd: "$(echo git) log -1", want: true},
+		{name: "backticks as the command", step: "v", cmd: "`echo git` log -1", want: true},
+		{name: "variable behind a wrapper", step: "v", cmd: "timeout 60 $TOOL check", want: true},
+		{name: "find -exec git", step: "v", cmd: `find . -name '*.go' -exec git log -1 {} \;`, want: true},
+		{name: "find -execdir path", step: "v", cmd: `find . -execdir ./check.sh {} +`, want: true},
+		{name: "find -exec direct tool", step: "fmt", cmd: `find . -name '*.go' -exec gofmt -l {} +`, want: false},
+		{name: "xargs git", step: "v", cmd: "git ls-files | xargs git log -1", want: true},
+		{name: "read is a builtin", step: "test", cmd: "read -r x < go.mod && go test ./...", want: false},
+		{name: "a pipe inside single quotes is not a pipe", step: "lint", cmd: `awk '{print $1 | "sort"}' go.mod && go vet ./...`, want: false},
+
 		// Declarations and built-ins win over tree_safe.
 		{name: "declared commit-scoped beats tree-safe", step: "test", cmd: "go test ./...", declared: true, treeSafe: true, want: true},
 		{name: "credentials", step: StepCredentials, treeSafe: true, want: true},
@@ -136,6 +151,21 @@ func TestCommandExecutables(t *testing.T) {
 		"find . -name '*.go' | xargs -I {} gofmt -l {}":   {"find", "xargs", "gofmt"},
 		"nohup go test ./...":                             {"nohup", "go"},
 		"timeout 600 env GOFLAGS=x nice -n 5 go test":     {"timeout", "env", "nice", "go"},
+		"$GIT log -1":                                     nil,
+		"${GIT:-git} log -1":                              nil,
+		"$(echo git) log -1":                              nil,
+		"`echo git` log -1":                               nil,
+		"timeout 60 $TOOL check":                          {"timeout"},
+		"VERSION=$(git describe) go build":                {"go", "git"},
+		`find . -exec gofmt -l {} +`:                      {"find", "gofmt"},
+		`find . -name x -exec git log {} \;`:              {"find", "git"},
+		"git ls-files | xargs git log":                    {"git", "xargs"},
+		"read -r x < go.mod; go test ./...":               {"go"},
+		"go test ./... 2>&1 | tee out.log":                {"go", "tee"},
+		"go test ./... &> out.log & wait":                 {"go"},
+		"printf '%s' x | go vet":                          {"go"},
+		"echo $((1+2)) && go test ./...":                  {"go"},
+		`awk '{print $1 | "sort"}' f && go vet ./...`:     {"awk", "go"},
 	}
 	for cmd, want := range cases {
 		if got := CommandExecutables(cmd); !slices.Equal(got, want) {

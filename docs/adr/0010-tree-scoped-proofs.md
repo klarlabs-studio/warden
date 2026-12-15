@@ -73,7 +73,9 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
      script and config file is covered by `tree`.
    - `tools`: for each executable a step's command starts, the name, the path
      it resolved to on `PATH`, and the SHA-256 of that binary, as observed by
-     the run. The probe reads past shell keywords (`exec`, `if`, `then`,
+     the run. A command word that is not a literal name (`$GIT`, `$(…)`) is
+     not probed: it is opaque (decision 5). Shell builtins (`read`, `printf`,
+     …) are not executables and are not probed. The probe reads past shell keywords (`exec`, `if`, `then`,
      `while`, `!`, `time`, `command`) and assignments. It also reads past
      executable wrappers (`env`, `timeout`, `nice`, `nohup`, `xargs`,
      `stdbuf`, `ionice`) and their options: each wrapper is recorded together
@@ -113,14 +115,35 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
      `--git-dir x`, …) are skipped to find the subcommand. Keywords and
      wrappers are skipped as for the probe, so `exec git log` and
      `env X=y git log` count;
-   - **unless declared `tree_safe:`**, its command is opaque: a path (a
-     script in the tree), a task or build runner (`make`, `just`, `task`,
-     `mage`), a package-manager script (`npm`, `pnpm`, `yarn`, `npx`, `bun`,
-     `deno`), a shell or interpreter (`sh`, `bash`, `python`, `node`, …),
-     `.`/`source`/`eval`, `go run` or `cargo run`, anywhere in the line;
+   - **unless declared `tree_safe:`**, its command is opaque, anywhere in the
+     line. Opaque means:
+     - a path (a script in the tree);
+     - a task or build runner (`make`, `just`, `task`, `mage`);
+     - a package-manager script (`npm`, `pnpm`, `yarn`, `npx`, `bun`,
+       `deno`);
+     - a shell or interpreter (`sh`, `bash`, `python`, `node`, …);
+     - `.`, `source`, `eval` or `trap`;
+     - `go run` or `cargo run`;
+     - a command word that is not a literal name: `$GIT`, `${GIT:-git}`,
+       `$(…)` or backticks.
+
+     Command substitutions are also read as commands of their own, as is the
+     target of `find -exec`/`-execdir`/`-ok`. `xargs` is read through as a
+     wrapper.
    - **unless declared `tree_safe:`**, it is a custom step with no command,
      which runs an external `warden-step-*` binary that is handed the branch
      and the diff.
+
+   **Test and build runners are trusted, not inspected.** `go test`,
+   `cargo test` (including any `build.rs`), `pytest`, `uv run`,
+   `poetry run`, `bundle exec` and their like count as direct executables,
+   yet they run code from the tree. That code can read git history or the
+   `WARDEN_*` context like any script. warden does not look inside it. It
+   trusts these steps to depend only on the tree, and the tree hash binds
+   exactly that code. A test or build that reads git history (a version
+   stamp from `git describe`, a changelog check) or reads `WARDEN_BRANCH` /
+   `WARDEN_CHANGED_FILES` **must be listed under `commit_scoped:`**. This is
+   the repo author's responsibility, exactly as it is for a step's command.
 
    `tree_safe:` is the repo author's assertion that an opaque step reads only
    the tree. It lifts only the opaque default. It never overrides
