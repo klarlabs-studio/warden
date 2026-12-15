@@ -173,6 +173,12 @@ type RunRecord struct {
 	// hand-edit. Verifiers refuse a record whose scope is not full by default
 	// (see FullScope).
 	Scope *RunScope `json:"scope,omitempty"`
+	// Timings is how long each step and batch took (#432). It is metadata and
+	// is EXCLUDED from SigningPayload, so an older verifier sees exactly the
+	// payload it always did; it carries its own signature by the same key
+	// instead (see RunTimings). Nil on every note written before it existed,
+	// and omitempty so such a note is unchanged.
+	Timings *RunTimings `json:"timings,omitempty"`
 	// PublicKey is the signer's public key (§9). Its encoding follows Algorithm:
 	// a base64 ed25519 key for warden's own signer, or an authorized_keys-style
 	// "ssh-ed25519 AAAA…" line for an SSH signer. It is covered by Signature, so
@@ -225,6 +231,10 @@ func (r RunRecord) SigningPayload() ([]byte, error) {
 	// in a different one requires a trusted signature over tree-identical
 	// content, which is the legitimate case rather than an attack on it.
 	r.CarriedOriginal = nil
+	// Timings are excluded for the same version-skew reason, and because they
+	// are metadata: nothing a verifier decides may depend on them. They are
+	// signed separately (see TimingsSigningPayload).
+	r.Timings = nil
 	return json.Marshal(r)
 }
 
@@ -318,11 +328,16 @@ func (r RunRecord) VerifySignature() bool {
 	if err != nil {
 		return false
 	}
-	switch r.Algorithm {
+	return verifyBy(r.Algorithm, r.PublicKey, r.Signature, payload)
+}
+
+// verifyBy checks sig over payload under pubKey in the named scheme.
+func verifyBy(algorithm, pubKey, sig string, payload []byte) bool {
+	switch algorithm {
 	case AlgorithmEd25519:
-		return verifyEd25519Signature(r.PublicKey, r.Signature, payload)
+		return verifyEd25519Signature(pubKey, sig, payload)
 	case AlgorithmSSH:
-		return verifySSHSignature(r.PublicKey, r.Signature, payload)
+		return verifySSHSignature(pubKey, sig, payload)
 	default:
 		// An algorithm this warden does not implement verifies FALSE rather than
 		// erroring past the check. A newer warden could write a scheme an older

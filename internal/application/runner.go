@@ -90,6 +90,18 @@ type RunResult struct {
 	// PushPerformed distinguishes an already completed push from a pending git
 	// push when provenance publication degrades an otherwise passing run.
 	PushPerformed bool
+	// RunID is the run's identity, the same one its note records.
+	RunID string
+	// Timings is how long each step and batch of the validation took (#432).
+	// Metadata only: set on passing and failing runs alike, it never feeds the
+	// verdict. Also set alongside an error once validation started, so an
+	// infrastructure failure still says where its time went. Nil when
+	// validation did not start.
+	Timings *domain.RunTimings
+	// TimingsUnsigned, when set, says why the note's timings were written
+	// unsigned under a signed record (see Runner.signTimings). A notice, not a
+	// warning: nothing about the run or its note is degraded.
+	TimingsUnsigned string
 	// Blocker names the environmental obstacle that ended a failed run (a tool's
 	// lock, a missing toolchain) rather than the change itself. BlockerNone means
 	// the verdict is about the change. Delivery maps it to a distinct exit code.
@@ -380,7 +392,9 @@ func (r *Runner) firstPushBase(prBase string) (string, error) {
 
 // runPreCommit runs the fast local subset in a worktree seeded from HEAD plus
 // staged changes, then reports any fixes to re-apply to the real index (§4.2).
-func (r *Runner) runPreCommit(ctx context.Context, resolved domain.ResolvedPolicy, branch string, diff domain.DiffStats) (RunResult, error) {
+func (r *Runner) runPreCommit(ctx context.Context, resolved domain.ResolvedPolicy, branch string, diff domain.DiffStats) (res RunResult, runErr error) {
+	var run *domain.Run
+	defer func() { withRunIdentity(&res, run) }()
 	wt, err := r.seedWorktree(domain.PreCommit, branch, resolved)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("seed worktree: %w", err)
@@ -388,7 +402,7 @@ func (r *Runner) runPreCommit(ctx context.Context, resolved domain.ResolvedPolic
 	defer func() { _ = wt.Remove() }()
 
 	sc := r.withStream(StepContext{Hook: domain.PreCommit, BuildCacheDir: r.buildCacheDir(), WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote})
-	run := r.newRun(domain.PreCommit, resolved, branch)
+	run = r.newRun(domain.PreCommit, resolved, branch)
 
 	if _, err := r.runValidation(ctx, run, resolved, sc, nil, wt, nil); err != nil {
 		return RunResult{}, err
@@ -421,10 +435,18 @@ func (r *Runner) runPreCommit(ctx context.Context, resolved domain.ResolvedPolic
 func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy, branch string, diff domain.DiffStats, cfg domain.Config) (res RunResult, runErr error) {
 	var pushPerformed bool
 	provenance := ""
+	// run is declared here so the deferred projection below can give a result
+	// that an error emptied the run's identity and timings back.
+	var run *domain.Run
+	var timingsUnsigned string
 	defer func() {
 		res.PushPerformed = pushPerformed
 		res.Provenance = provenance
 		res.AttestOnly = r.Settings.AttestOnly
+		withRunIdentity(&res, run)
+		if res.TimingsUnsigned == "" {
+			res.TimingsUnsigned = timingsUnsigned
+		}
 	}()
 	prCfg := cfg.PR
 	seedTip, err := r.Git.HeadSHA()
@@ -441,7 +463,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	defer func() { _ = wt.Remove() }()
 
 	sc := r.withStream(StepContext{Hook: domain.PrePush, BuildCacheDir: r.buildCacheDir(), WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote, PRBase: cfg.PR.Base, AttestOnly: r.Settings.AttestOnly})
-	run := r.newRun(domain.PrePush, resolved, branch)
+	run = r.newRun(domain.PrePush, resolved, branch)
 	if err := r.preflightAuthorship(resolved, branch, seedTip, cfg, wt.Dir()); err != nil {
 		return RunResult{}, err
 	}
@@ -600,7 +622,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// captured and surfaced rather than discarded. A repo that never learns its
 	// notes stopped being signed discovers it only when a CI --require-signed
 	// starts failing, by which point the commits are already in history.
-	if reason := r.sign(record); reason != "" {
+	reason := r.sign(record)
+	// Timings are signed after, and apart from, the record: they sit outside
+	// its payload so older verifiers keep verifying it (see RunTimings).
+	timingsUnsigned = r.signTimings(record)
+	if reason != "" {
 		// An affected scope was only selected because a signer was available
 		// (see selectAtPrePush). If signing failed after all, the partial
 		// claim cannot be told from a hand-edited one: refuse it whatever
@@ -839,6 +865,8 @@ func (r *Runner) newRun(hook domain.Hook, resolved domain.ResolvedPolicy, branch
 // result projects the aggregate into the application's output DTO.
 func (r *Runner) result(run *domain.Run, patch string) RunResult {
 	return RunResult{
+		RunID:       string(run.ID()),
+		Timings:     run.Timings(),
 		ReusedSteps: run.ExecutionReuses(),
 		StepNotes:   run.StepNotes(),
 		Outcome:     run.Outcome(),

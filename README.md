@@ -840,6 +840,39 @@ declines, and an unanswered prompt declines after five minutes. A terminal
 answering does not prove a person did: an agent driving a pseudo-terminal can
 answer too.
 
+### Step timings
+
+Every gate run reports how long each step took, and for each parallel batch
+how long the whole batch took. The figures are printed after the verdict:
+
+```
+warden: step timings (validation 4m10s)
+  rebase       1.2s   pass
+  test         4m8s   fail
+  lint         4ms    pass, cached
+  credentials  350ms  pass
+  document     -      not run
+  batch 2 (parallel: test, lint, credentials): 4m8s
+```
+
+A runner that keeps its own records passes `--timings-json PATH`. The run then
+writes a `warden.timings/v1` document there, whether it passed or failed, and
+the exit code stays the run's own:
+
+```sh
+warden run pre-push --attest-only --timings-json timings.json
+```
+
+The provenance note carries the same figures under `timings`. They are kept
+**outside** the payload the record's signature covers, so verifiers older than
+this field still verify the note. They carry their own signature by the same
+key instead, and `warden verify --json` reports it as `timings_signed`. An SSH
+signer is asked for one signature only, for the record, because a hardware key
+or a confirming agent would otherwise prompt twice on every push. Its timings
+are then written unsigned, and the run says so. A run that ends in an
+infrastructure error still writes its timings, with the outcome `error`.
+Timings are metadata and never change whether a commit verifies (ADR 0009).
+
 ### Step cache
 
 Declare a step's input globs under `cache:` and warden skips it when every

@@ -6,6 +6,23 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Step timings (#432).** Every run records each step's start, finish and
+  duration. Failed and skipped steps are included, and a step that a failure
+  pre-empted is listed as `not run`. A parallel batch also gets its own span.
+  The plain run output prints these as a table after the verdict.
+  `warden run … --timings-json PATH` writes them as a `warden.timings/v1`
+  document for a passing or a failing run, so Kiln can file them. The note
+  carries the same figures under `timings`. They sit outside the record's
+  signed payload, so older verifiers keep verifying every note, and they carry
+  their own signature by the same key, which `verify --json` reports as
+  `timings_signed`. An SSH signer is asked for one signature only, so a
+  hardware key never prompts twice. Its timings stay unsigned, and the run
+  says so. A run that ends in an infrastructure error still reports its
+  timings, with the outcome `error`. A re-attestation carries no timings of
+  its own. Timings never change pass or fail (ADR 0009).
+
 ## [0.48.2] - 2026-12-11
 
 The pre-push gate no longer rewrites a branch you did not ask it to rewrite,

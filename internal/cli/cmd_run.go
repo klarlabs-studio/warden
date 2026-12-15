@@ -113,7 +113,7 @@ func prePushExitCode(res application.RunResult) int {
 // See prePushExitCode.
 func cmdRun(args []string, stdout, stderr io.Writer) int {
 	if len(args) < 1 {
-		_, _ = fmt.Fprintln(stderr, "usage: warden run <pre-commit|pre-push> [--attest-only]")
+		_, _ = fmt.Fprintln(stderr, runUsage)
 		return 2
 	}
 	hook, err := domain.ParseHook(args[0])
@@ -121,19 +121,14 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	// --attest-only is the CI post-merge mode: gate the merged tree and write the
-	// note, but leave the branch alone. Parsed by hand rather than through a
-	// FlagSet because the hook name is positional and git invokes this with its
-	// own argv; a FlagSet here would have to tolerate that anyway.
-	attestOnly := false
-	for _, a := range args[1:] {
-		switch a {
-		case "--attest-only":
-			attestOnly = true
-		default:
-			_, _ = fmt.Fprintf(stderr, "warden: unknown argument %q; usage: warden run <pre-commit|pre-push> [--attest-only]\n", a)
-			return 2
-		}
+	// note, but leave the branch alone. --timings-json is for a runner that
+	// files how long each step took (Kiln's ledger).
+	opts, err := parseRunArgs(args[1:])
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "warden: %v; %s\n", err, runUsage)
+		return 2
 	}
+	attestOnly := opts.attestOnly
 	if attestOnly && hook != domain.PrePush {
 		_, _ = fmt.Fprintln(stderr, "warden: --attest-only applies to pre-push (it is the hook that writes the note)")
 		return 2
@@ -199,7 +194,8 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// A pre-push run on a real terminal gets the live TUI; the fast pre-commit
 	// path and non-interactive streams (CI, agents) print inline (§4.4).
 	// --attest-only is a CI mode and never wants the TUI.
-	if hook == domain.PrePush && isInteractive() && !attestOnly {
+	// So does a run whose timings a machine is collecting.
+	if hook == domain.PrePush && isInteractive() && !attestOnly && opts.timingsPath == "" {
 		return runWithTUI(ctx, hook, stdout, stderr)
 	}
 
@@ -222,10 +218,15 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 
 	res, err := svc.Run(ctx, hook)
 	if err != nil {
+		// An infrastructure error reaches no verdict, but the time up to it
+		// was spent: report it before failing.
+		renderTimings(stdout, res.Timings)
+		reportTimings(opts.timingsPath, res, err, stderr)
 		return fail(stderr, err)
 	}
 	server.PublishDone(res) // nil-safe; broadcasts the outcome to any watcher
 	printFindings(stdout, res.Findings)
+	reportTimings(opts.timingsPath, res, nil, stderr)
 
 	switch hook {
 	case domain.PreCommit:
@@ -532,6 +533,7 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 
 	if res.Outcome != domain.OutcomePassed {
 		_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Message)
+		renderTimings(stdout, res.Timings)
 		return exitForBlocker(res.Blocker)
 	}
 	if res.FixPatch != "" {
@@ -547,6 +549,7 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 		prePush = nil
 	}
 	_, _ = fmt.Fprintln(stdout, passLine(res.Policy.Steps, prePush, res.StepNotes))
+	renderTimings(stdout, res.Timings)
 	return 0
 }
 
@@ -570,6 +573,10 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepNotes))
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
+	renderTimings(stdout, res.Timings)
+	if res.TimingsUnsigned != "" {
+		_, _ = fmt.Fprintf(stdout, "warden: %s\n", res.TimingsUnsigned)
+	}
 	printWarnings(stdout, res)
 	noteGitPushError(stdout, res)
 	return prePushExitCode(res)

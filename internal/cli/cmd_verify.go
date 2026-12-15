@@ -717,6 +717,11 @@ type verifyExport struct {
 	Failures []string `json:"failures,omitempty"`
 	// RecordScope is the scope the note records, when the claim rests on it.
 	RecordScope *domain.RunScope `json:"record_scope,omitempty"`
+	// Timings are the step durations the note records (#432), and whether
+	// they carry a valid signature by the note's own key. Metadata: neither
+	// affects validated, trusted or the exit code.
+	Timings       *domain.RunTimings `json:"timings,omitempty"`
+	TimingsSigned *bool              `json:"timings_signed,omitempty"`
 }
 
 func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim service.ScopeClaim, containerMissing, signatureMissing bool) int {
@@ -732,6 +737,10 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	}
 	if claim.Kind != service.ScopeClaimNone && res.Record != nil {
 		out.RecordScope = res.Record.Scope
+	}
+	if res.Record != nil && res.Record.Timings != nil {
+		signed := res.Record.TimingsSigned()
+		out.Timings, out.TimingsSigned = res.Record.Timings, &signed
 	}
 	switch {
 	case res.Validated:

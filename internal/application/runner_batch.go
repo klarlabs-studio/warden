@@ -31,13 +31,23 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 	if err != nil {
 		return nil, err
 	}
-	for _, batch := range resolved.Batches() {
-		if err := r.prepareWorkspaces(sels, sc.Hook, resolved, batch, wt); err != nil {
+	plan := resolved.Batches()
+	clock := newTimingRecorder(r.now, plan)
+	// Recorded on every exit, an error included: a run that died mid-batch
+	// still spent the time up to the error.
+	defer func() { run.RecordTimings(clock.timings()) }()
+	for i, batch := range plan {
+		start := clock.batchStarted()
+		err := r.prepareWorkspaces(sels, sc.Hook, resolved, batch, wt)
+		if err == nil {
+			err = r.runBatch(ctx, run, kernel, batch, wt, reg, resolved, clock)
+		}
+		if err != nil {
+			clock.interrupt()
+			clock.batchFinished(i+1, batch, len(batch) > 1, start)
 			return nil, err
 		}
-		if err := r.runBatch(ctx, run, kernel, batch, wt, reg, resolved); err != nil {
-			return nil, err
-		}
+		clock.batchFinished(i+1, batch, len(batch) > 1, start)
 		if run.IsTerminal() {
 			break
 		}
@@ -50,9 +60,11 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 // batch runs concurrently through ExecuteBatch, emitting a start event for every
 // step up front so the UI shows them running together, and a finish event per
 // step as it completes.
-func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, batch []domain.StepName, wt Worktree, reg *worktreeRegistry, resolved domain.ResolvedPolicy) error {
+func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, batch []domain.StepName, wt Worktree, reg *worktreeRegistry, resolved domain.ResolvedPolicy, clock *timingRecorder) error {
 	// Agent steps a compliance profile isolates get their own guarded clone in
 	// either path below; without a profile this clones and captures nothing.
+	// A step whose clone fails is timed from the attempt.
+	isoStart := clock.now()
 	iso, failed, err := isolateAgents(batch, wt, reg, resolved)
 	defer func() {
 		iso.cleanup()
@@ -63,6 +75,8 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 	}
 	if failed != nil {
 		r.notify(StepEvent{Step: failed.Step, Phase: StepStarted})
+		clock.startedAt(isoStart, failed.Step)
+		clock.settled(failed.Step, *failed)
 		if err := run.RecordStep(*failed); err != nil {
 			return err
 		}
@@ -73,14 +87,17 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 	if len(batch) == 1 {
 		step := batch[0]
 		r.notify(StepEvent{Step: step, Phase: StepStarted})
+		clock.started(step)
 		out, err := kernel.Execute(ctx, step)
 		if err != nil {
 			return fmt.Errorf("step %s: %w", step, err)
 		}
+		clock.ended(step)
 		out.Result = iso.checkClone(step, out.Result)
 		if out.Result, err = iso.checkCanonical(step, out.Result); err != nil {
 			return err
 		}
+		clock.settled(step, out.Result)
 		if err := run.RecordStep(out.Result); err != nil {
 			return err
 		}
@@ -132,7 +149,14 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 	for _, step := range batch {
 		r.notify(StepEvent{Step: step, Phase: StepStarted})
 	}
+	// Each step is timed from the batch's launch to its own finish; the
+	// isolation clones above are batch setup, not any one step's cost.
+	clock.started(batch...)
 	onFinish := func(step domain.StepName, out StepOutcome) {
+		// Settled now so a sibling's later infrastructure error cannot turn a
+		// step that finished into an interrupted one; an isolated step is
+		// settled again below with the verdict its tree checks give it.
+		clock.settled(step, out.Result)
 		if iso.isolated(step) {
 			// Reported below, once the validated worktree has been compared
 			// after the whole batch: until then its verdict is not known.
@@ -158,6 +182,15 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 			return err
 		}
 		r.notify(StepEvent{Step: step, Phase: StepFinished, Result: outcomes[i].Result})
+	}
+	// Every step that ran is timed with its final result — including one a
+	// sibling's failure keeps out of the run below: it ran, and took the time.
+	for i := range outcomes {
+		step := outcomes[i].Result.Step
+		if step == "" && i < len(batch) {
+			step = batch[i]
+		}
+		clock.settled(step, outcomes[i].Result)
 	}
 	// Fold outcomes in declared order. A failing step terminates the run, so
 	// stop before recording into an already-terminal run — otherwise a second

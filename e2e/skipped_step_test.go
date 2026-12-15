@@ -81,11 +81,14 @@ func TestE2E_SkippedAgentStepIsNamedNotPassed(t *testing.T) {
 
 	cmd := exec.Command("git", "notes", "--ref=warden", "show", "HEAD")
 	cmd.Dir = g.dir
-	note, err := cmd.Output()
+	raw, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("read note: %v", err)
 	}
-	got := maskNote(string(note))
+	// Step timings (#432) do name each step's outcome, but they sit outside the
+	// signed record, which is what this golden and the leak check below pin.
+	note := withoutTimings(t, string(raw))
+	got := maskNote(note)
 	if os.Getenv("WARDEN_E2E_UPDATE") != "" {
 		if err := os.MkdirAll(filepath.Dir(skippedNoteGolden), 0o755); err != nil {
 			t.Fatal(err)
@@ -109,7 +112,7 @@ func TestE2E_SkippedAgentStepIsNamedNotPassed(t *testing.T) {
 	// Belt and braces against a future golden refresh hiding a payload change:
 	// the outcome marker is a delivery-surface fact, never a note field.
 	for _, leak := range []string{"skipped", "outcome", "no agent"} {
-		if strings.Contains(string(note), leak) {
+		if strings.Contains(note, leak) {
 			t.Errorf("note carries %q — the marker leaked into the signed record: %s", leak, note)
 		}
 	}

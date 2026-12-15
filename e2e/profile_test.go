@@ -118,7 +118,8 @@ func TestGoldenFleet_UnprofiledRepoNoteIsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read note: %v", err)
 	}
-	got := maskNote(string(note))
+	// Timings sit outside the signed payload (#432); the rest is the golden.
+	got := maskNote(withoutTimings(t, string(note)))
 	if os.Getenv("WARDEN_E2E_UPDATE") != "" {
 		if err := os.WriteFile(unprofiledNoteGolden, []byte(got), 0o644); err != nil {
 			t.Fatal(err)

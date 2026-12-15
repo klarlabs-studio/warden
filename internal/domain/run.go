@@ -59,6 +59,7 @@ type Run struct {
 	message       string
 	blocker       Blocker
 	record        *RunRecord
+	timings       *RunTimings
 }
 
 // NewRun starts a pending run for a resolved policy on a branch.
@@ -80,6 +81,15 @@ func (r *Run) Branch() string         { return r.branch }
 func (r *Run) Outcome() Outcome       { return r.outcome }
 func (r *Run) Message() string        { return r.message }
 func (r *Run) Record() *RunRecord     { return r.record }
+
+// Timings reports how long the run's validation took, or nil when it was not
+// measured. Metadata only: no transition reads it.
+func (r *Run) Timings() *RunTimings { return r.timings }
+
+// RecordTimings attaches the measured timings. It is allowed in any state —
+// a failed run is exactly the one whose timings matter most — and it changes
+// nothing about the run's outcome.
+func (r *Run) RecordTimings(t *RunTimings) { r.timings = t }
 
 // Blocker reports the environmental obstacle that ended the run, or
 // BlockerNone when the run was decided by the change itself. Callers use it to
