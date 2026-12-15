@@ -62,6 +62,11 @@ func newSquashRepo(t *testing.T, config string) (s *squashRepo, head, squash str
 	}
 	s.git("add", "-A")
 	s.git("commit", "--no-verify", "-q", "-m", "chore: adopt warden")
+	// Gate the adoption commit too, so the audit has exactly one commit in
+	// question: the squash.
+	if out, code := s.run("run", "pre-push", "--attest-only"); code != 0 {
+		t.Fatalf("gate on the adoption commit: %d\n%s", code, out)
+	}
 	s.git("push", "--no-verify", "-q", "origin", "main")
 
 	s.git("checkout", "-q", "-b", "feature")
@@ -124,12 +129,11 @@ func TestGoldenFleet_SquashOfACommitScopedGateIsNotProven(t *testing.T) {
 		t.Errorf("verify --range: %d, want the squash refused\n%s", code, out)
 	}
 
-	// doctor/fleet: gated content, neither verified nor a bypass. The one
-	// bypass is real by construction: the adoption commit was pushed with
-	// --no-verify.
+	// doctor/fleet: gated content, neither verified nor a bypass. The
+	// adoption commit carries its own gate note.
 	got := s.classify()
-	if got.Commits != 2 || got.NotRechecked != 1 || got.Verified != 0 || got.Bypassed != 1 {
-		t.Errorf("fleet = %+v: want the squash counted as not re-checked, the adoption commit as the one bypass", got)
+	if got.Commits != 2 || got.NotRechecked != 1 || got.Verified != 1 || got.Bypassed+got.Unattributable != 0 {
+		t.Errorf("fleet = %+v: want the squash counted as not re-checked and nothing else unproven", got)
 	}
 
 	// The fix the refusal names: run the gate on the squash commit. Its
@@ -153,7 +157,7 @@ func TestGoldenFleet_SquashOfATreeOnlyGateIsUnchanged(t *testing.T) {
 	if out, code := s.run("verify", "--commit", squash, "--key", fp); code != 0 {
 		t.Fatalf("verify of a tree-only squash: %d\n%s", code, out)
 	}
-	if got := s.classify(); got.NotRechecked != 0 || got.Verified == 0 {
+	if got := s.classify(); got.Commits != 2 || got.NotRechecked != 0 || got.Verified != 2 {
 		t.Errorf("fleet = %+v", got)
 	}
 }
