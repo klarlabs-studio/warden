@@ -25,6 +25,9 @@ type fakeWorktree struct {
 	mu        sync.Mutex
 	clones    []*fakeWorktree // clones minted by Clone, for isolation assertions
 	cloneErr  error
+	// onClone, when set, runs at the start of every Clone: the stand-in for
+	// the time a clone takes.
+	onClone func()
 	// index stands in for `git write-tree`; treeStates counts TreeState calls,
 	// so a test can assert an unprofiled run never captures any.
 	index      string
@@ -43,6 +46,9 @@ func (w *fakeWorktree) TreeState() (domain.TreeState, error) {
 	return domain.TreeState{Head: w.headSHA, Index: w.index, Unstaged: w.diffSince}, nil
 }
 func (w *fakeWorktree) Clone(bool) (Worktree, error) {
+	if w.onClone != nil {
+		w.onClone()
+	}
 	if w.cloneErr != nil {
 		return nil, w.cloneErr
 	}
@@ -268,6 +274,9 @@ type fakeKernel struct {
 	during func(domain.StepName)
 	// ran records the validation steps executed, in order.
 	ran []domain.StepName
+	// batchErr fails ExecuteBatch when it reaches a step, after the steps
+	// before it finished: an infrastructure error mid-batch.
+	batchErr map[domain.StepName]error
 }
 
 func (k *fakeKernel) Execute(_ context.Context, step domain.StepName) (StepOutcome, error) {
@@ -294,6 +303,9 @@ func (k *fakeKernel) Execute(_ context.Context, step domain.StepName) (StepOutco
 func (k *fakeKernel) ExecuteBatch(ctx context.Context, steps []domain.StepName, onFinish func(domain.StepName, StepOutcome)) ([]StepOutcome, error) {
 	outcomes := make([]StepOutcome, 0, len(steps))
 	for _, step := range steps {
+		if err := k.batchErr[step]; err != nil {
+			return nil, err
+		}
 		out, err := k.Execute(ctx, step)
 		if err != nil {
 			return nil, err

@@ -30,6 +30,8 @@ type stepSpan struct {
 	start, end time.Time
 	result     domain.StepResult
 	hasResult  bool
+	// interrupted: the run ended in an error while the step was in flight.
+	interrupted bool
 }
 
 func newTimingRecorder(now func() time.Time, plan [][]domain.StepName) *timingRecorder {
@@ -65,7 +67,12 @@ func (t *timingRecorder) batchFinished(index int, steps []domain.StepName, paral
 
 // started marks steps as launched now.
 func (t *timingRecorder) started(steps ...domain.StepName) {
-	at := t.now()
+	t.startedAt(t.now(), steps...)
+}
+
+// startedAt marks steps as launched at an earlier instant: when the work done
+// on a step's behalf began before warden handed it to the kernel.
+func (t *timingRecorder) startedAt(at time.Time, steps ...domain.StepName) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, s := range steps {
@@ -95,6 +102,23 @@ func (t *timingRecorder) settled(step domain.StepName, res domain.StepResult) {
 	}
 }
 
+// interrupt closes every step still in flight as interrupted, at now. Called
+// when the run ends in an error, so the time spent up to it is not lost.
+func (t *timingRecorder) interrupt() {
+	at := t.now()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, sp := range t.spans {
+		if sp.hasResult {
+			continue
+		}
+		if sp.end.IsZero() {
+			sp.end = at
+		}
+		sp.interrupted = true
+	}
+}
+
 // timings projects what was observed into the run's RunTimings. Every planned
 // step is listed in order; one that never launched is not_run with no times.
 func (t *timingRecorder) timings() *domain.RunTimings {
@@ -117,12 +141,16 @@ func (t *timingRecorder) timings() *domain.RunTimings {
 func (t *timingRecorder) stepTiming(step domain.StepName, batch int) domain.StepTiming {
 	st := domain.StepTiming{Step: step, Batch: batch, Status: domain.TimingNotRun}
 	sp, ok := t.spans[step]
-	if !ok || !sp.hasResult || sp.end.IsZero() {
+	if !ok || sp.end.IsZero() || (!sp.hasResult && !sp.interrupted) {
 		return st
 	}
 	d := domain.DurationMillis(sp.start, sp.end)
-	st.Status = domain.TimingStatus(sp.result.Status)
-	st.Outcome = sp.result.ObservedOutcome()
+	if sp.hasResult {
+		st.Status = domain.TimingStatus(sp.result.Status)
+		st.Outcome = sp.result.ObservedOutcome()
+	} else {
+		st.Status = domain.TimingError
+	}
 	st.StartedAt = domain.FormatTimingInstant(sp.start)
 	st.FinishedAt = domain.FormatTimingInstant(sp.end)
 	st.DurationMS = &d
@@ -130,21 +158,55 @@ func (t *timingRecorder) stepTiming(step domain.StepName, batch int) domain.Step
 }
 
 // signTimings signs the record's timings with the record's key, after the
-// record itself is signed. An unsigned record leaves its timings unsigned: the
-// timings must not claim a signer the record does not have. A failure here is
-// silent by design — timings are metadata, and losing their signature costs
-// the figures their provenance, never the run its note.
-func (r *Runner) signTimings(record *domain.RunRecord) {
+// record itself is signed, and returns why it did not when it did not.
+//
+// An unsigned record leaves its timings unsigned and says nothing more: the
+// timings must not claim a signer the record lacks, and the run already warns
+// about the unsigned note.
+//
+// Only warden's own key signs them. It is an in-process ed25519 file key, so a
+// second signature costs nothing. An SSH signer shells out to ssh-keygen, and
+// a hardware (sk-*) key or a confirming agent wants a touch or a yes for EVERY
+// signature: a second request would double the prompts on each push, and a
+// missed one would stall the push until it timed out. So an SSH signer is
+// asked once, for the record, and the timings stay unsigned — said in the
+// output, never silently. Folding the timings into the record's one signature
+// is not an option: that changes the payload older verifiers sign over (ADR
+// 0009).
+//
+// Either way the cost is the timings' provenance, never the run or its note.
+func (r *Runner) signTimings(record *domain.RunRecord) (unsigned string) {
 	if r.Signer == nil || record.Timings == nil || !record.Signed() {
-		return
+		return ""
+	}
+	if r.Signer.Algorithm() != domain.AlgorithmEd25519 {
+		return "step timings in the note are unsigned: an SSH signer can need a touch or a confirmation for every signature, so warden asked it once, for the record (the record's signature is unaffected)"
 	}
 	payload, err := record.TimingsSigningPayload()
-	if err != nil {
+	if err == nil {
+		var sig string
+		if sig, err = r.Signer.Sign(payload); err == nil {
+			record.Timings.Signature = sig
+			return ""
+		}
+	}
+	return "step timings in the note are unsigned: " + err.Error() + " (the record's signature is unaffected)"
+}
+
+// withRunIdentity gives a result the run's identity and timings when the run
+// ended in an error that dropped them: an infrastructure error is the run
+// whose timings matter most, and it reaches no verdict to carry them.
+func withRunIdentity(res *RunResult, run *domain.Run) {
+	if run == nil {
 		return
 	}
-	sig, err := r.Signer.Sign(payload)
-	if err != nil {
-		return
+	if res.RunID == "" {
+		res.RunID = string(run.ID())
 	}
-	record.Timings.Signature = sig
+	if res.Hook == "" {
+		res.Hook = run.Hook()
+	}
+	if res.Timings == nil {
+		res.Timings = run.Timings()
+	}
 }

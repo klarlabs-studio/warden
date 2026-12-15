@@ -866,7 +866,11 @@ warden run pre-push --attest-only --timings-json timings.json
 The provenance note carries the same figures under `timings`. They are kept
 **outside** the payload the record's signature covers, so verifiers older than
 this field still verify the note. They carry their own signature by the same
-key instead, and `warden verify --json` reports it as `timings_signed`.
+key instead, and `warden verify --json` reports it as `timings_signed`. An SSH
+signer is asked for one signature only, for the record, because a hardware key
+or a confirming agent would otherwise prompt twice on every push. Its timings
+are then written unsigned, and the run says so. A run that ends in an
+infrastructure error still writes its timings, with the outcome `error`.
 Timings are metadata and never change whether a commit verifies (ADR 0009).
 
 ### Step cache

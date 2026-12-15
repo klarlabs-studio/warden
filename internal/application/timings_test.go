@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -242,5 +244,149 @@ func TestRunner_TimingsNeverChangeTheVerdict(t *testing.T) {
 	wantDuration(t, stepTiming(t, res.Timings, "test"), 0)
 	if res.Timings.DurationMS != 0 {
 		t.Errorf("validation duration = %d, want 0 for a backwards clock", res.Timings.DurationMS)
+	}
+}
+
+// countingSigner records how often it is asked to sign, under a chosen scheme.
+type countingSigner struct {
+	*fakeSigner
+	algorithm string
+	calls     int
+	failAfter int // fail every call after this many; 0 never fails
+}
+
+func (s *countingSigner) Algorithm() string { return s.algorithm }
+
+func (s *countingSigner) Sign(payload []byte) (string, error) {
+	s.calls++
+	if s.failAfter > 0 && s.calls > s.failAfter {
+		return "", errors.New("signer refused")
+	}
+	return s.fakeSigner.Sign(payload)
+}
+
+// An SSH signer can need a touch or a confirmation per signature (an sk-* key,
+// a confirming agent). A push must ask it once, for the record, and say that
+// the timings went unsigned rather than leave them unsigned in silence.
+func TestRunner_SSHSignerIsAskedToSignOnce(t *testing.T) {
+	r, git := timedRunner(t, sequentialCfg("test", "lint"), &fakeKernel{}, newSteppingClock(nil))
+	signer := &countingSigner{fakeSigner: newFakeSigner(t), algorithm: domain.AlgorithmSSH}
+	r.Signer = signer
+
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signer.calls != 1 {
+		t.Fatalf("the SSH signer was asked %d times, want exactly 1", signer.calls)
+	}
+	if git.note.Timings == nil || git.note.Timings.Signature != "" {
+		t.Errorf("the note keeps its timings, unsigned: %+v", git.note.Timings)
+	}
+	if !strings.Contains(res.TimingsUnsigned, "unsigned") || !strings.Contains(res.TimingsUnsigned, "SSH") {
+		t.Errorf("the run must say why its timings are unsigned, got %q", res.TimingsUnsigned)
+	}
+}
+
+func TestRunner_LocalKeySignsTimingsWithoutANotice(t *testing.T) {
+	r, git := timedRunner(t, sequentialCfg("test", "lint"), &fakeKernel{}, newSteppingClock(nil))
+	r.Signer = newFakeSigner(t)
+
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !git.note.TimingsSigned() || res.TimingsUnsigned != "" {
+		t.Errorf("signed: %v, notice: %q; want signed timings and no notice", git.note.TimingsSigned(), res.TimingsUnsigned)
+	}
+}
+
+// A timings signature that fails is reported, and costs nothing else: the
+// record stays signed and the run passes.
+func TestRunner_TimingsSigningFailureIsReported(t *testing.T) {
+	r, git := timedRunner(t, sequentialCfg("test", "lint"), &fakeKernel{}, newSteppingClock(nil))
+	r.Signer = &countingSigner{fakeSigner: newFakeSigner(t), algorithm: domain.AlgorithmEd25519, failAfter: 1}
+
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != domain.OutcomePassed || !git.note.VerifySignature() {
+		t.Fatalf("outcome %s, record verifies %v: a timings signature must cost nothing else", res.Outcome, git.note.VerifySignature())
+	}
+	if !strings.Contains(res.TimingsUnsigned, "signer refused") {
+		t.Errorf("want the signer's reason, got %q", res.TimingsUnsigned)
+	}
+}
+
+// A run that ends in an infrastructure error still reports where its time
+// went: the step it was in is marked error with the time it took, the rest
+// not_run.
+func TestRunner_TimingsSurviveAnInfrastructureError(t *testing.T) {
+	for _, parallel := range []bool{false, true} {
+		cfg := sequentialCfg("test", "lint", "credentials")
+		cfg.Parallel = boolPtr(parallel)
+		clock := newSteppingClock(nil)
+		kernel := &fakeKernel{execErr: errors.New("engine went away")}
+		r, _ := timedRunner(t, cfg, kernel, clock)
+
+		res, err := r.Run(context.Background(), domain.PrePush)
+		if err == nil {
+			t.Fatalf("parallel=%v: want the kernel error", parallel)
+		}
+		if res.Timings == nil || res.RunID == "" || res.Hook != domain.PrePush {
+			t.Fatalf("parallel=%v: an errored run must still carry its timings and identity, got %+v", parallel, res)
+		}
+		test := stepTiming(t, res.Timings, "test")
+		if test.Status != domain.TimingError || test.DurationMS == nil || test.FinishedAt == "" {
+			t.Errorf("parallel=%v: the step in progress must be timed as error, got %+v", parallel, test)
+		}
+		if !parallel {
+			if lint := stepTiming(t, res.Timings, "lint"); lint.Status != domain.TimingNotRun {
+				t.Errorf("a step after the error must be not_run, got %+v", lint)
+			}
+		}
+		if len(res.Timings.Batches) != 1 {
+			t.Errorf("parallel=%v: the interrupted batch is timed, got %+v", parallel, res.Timings.Batches)
+		}
+	}
+}
+
+// An agent step whose isolation clone failed is timed from the attempt, not
+// recorded as instantaneous.
+func TestRunner_IsolationFailureIsTimed(t *testing.T) {
+	clock := newSteppingClock(nil)
+	wt := &fakeWorktree{dir: "/wt", headSHA: "sha1", cloneErr: errors.New("disk full"),
+		onClone: func() { clock.now = clock.now.Add(700 * time.Millisecond) }}
+	policy := guardPolicy("strict@1", false, domain.StepReview)
+	run := domain.NewRun("t", domain.PrePush, policy, "main")
+	rec := newTimingRecorder(clock.Now, policy.Batches())
+	r := &Runner{}
+	if err := r.runBatch(context.Background(), run, &fakeKernel{}, policy.Steps, wt, newWorktreeRegistry(), policy, rec); err != nil {
+		t.Fatal(err)
+	}
+	review := stepTiming(t, rec.timings(), domain.StepReview)
+	wantDuration(t, review, 700)
+	if review.Status != domain.TimingFail {
+		t.Errorf("review = %+v, want a timed failure", review)
+	}
+}
+
+// In a parallel batch, a step that finished before a sibling's infrastructure
+// error keeps its own verdict; only the steps still in flight are errors.
+func TestRunner_FinishedSiblingKeepsItsVerdictOnABatchError(t *testing.T) {
+	clock := newSteppingClock(map[domain.StepName]time.Duration{"test": time.Second})
+	kernel := &fakeKernel{batchErr: map[domain.StepName]error{"lint": errors.New("engine went away")}}
+	r, _ := timedRunner(t, prePushCfg(), kernel, clock)
+
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err == nil {
+		t.Fatal("want the batch error")
+	}
+	if test := stepTiming(t, res.Timings, "test"); test.Status != domain.TimingPass {
+		t.Errorf("test finished before the error and must keep its verdict, got %+v", test)
+	}
+	if lint := stepTiming(t, res.Timings, "lint"); lint.Status != domain.TimingError || lint.DurationMS == nil {
+		t.Errorf("lint was in flight and must be a timed error, got %+v", lint)
 	}
 }

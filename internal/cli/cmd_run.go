@@ -218,11 +218,15 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 
 	res, err := svc.Run(ctx, hook)
 	if err != nil {
+		// An infrastructure error reaches no verdict, but the time up to it
+		// was spent: report it before failing.
+		renderTimings(stdout, res.Timings)
+		reportTimings(opts.timingsPath, res, err, stderr)
 		return fail(stderr, err)
 	}
 	server.PublishDone(res) // nil-safe; broadcasts the outcome to any watcher
 	printFindings(stdout, res.Findings)
-	reportTimings(opts.timingsPath, res, stderr)
+	reportTimings(opts.timingsPath, res, nil, stderr)
 
 	switch hook {
 	case domain.PreCommit:
@@ -570,6 +574,9 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
 	renderTimings(stdout, res.Timings)
+	if res.TimingsUnsigned != "" {
+		_, _ = fmt.Fprintf(stdout, "warden: %s\n", res.TimingsUnsigned)
+	}
 	printWarnings(stdout, res)
 	noteGitPushError(stdout, res)
 	return prePushExitCode(res)

@@ -28,7 +28,16 @@ const (
 	// earlier step having failed. Nothing was observed of it, so it carries no
 	// times at all rather than a zero that would read as "ran instantly".
 	TimingNotRun TimingStatus = "not_run"
+	// TimingError: the step was running when the run ended in an
+	// infrastructure error (a kernel failure, a lost engine). It is timed up
+	// to the error and claims no verdict.
+	TimingError TimingStatus = "error"
 )
+
+// TimingsOutcomeError is the outcome a timings report gives a run that ended
+// in an infrastructure error rather than a verdict. The Run aggregate never
+// takes this value; it exists only in the report.
+const TimingsOutcomeError Outcome = "error"
 
 // StepTiming is the wall-clock span of one step, from the moment warden
 // launched it to the moment its result came back. Any wait inside the step (a

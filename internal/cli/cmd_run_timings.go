@@ -95,14 +95,18 @@ func fmtMillis(ms int64) string {
 	}
 }
 
-// writeTimingsReport writes the run's timings as a domain.TimingsReport.
-func writeTimingsReport(path string, res application.RunResult) error {
+// writeTimingsReport writes the run's timings as a domain.TimingsReport. A
+// run that ended in runErr reached no verdict and is reported as "error".
+func writeTimingsReport(path string, res application.RunResult, runErr error) error {
 	report := domain.TimingsReport{
 		Schema:  domain.TimingsSchema,
 		RunID:   res.RunID,
 		Hook:    res.Hook,
 		Outcome: res.Outcome,
 		Timings: res.Timings,
+	}
+	if runErr != nil {
+		report.Outcome = domain.TimingsOutcomeError
 	}
 	if res.Record != nil {
 		report.CommitSHA = res.Record.CommitSHA
@@ -116,12 +120,13 @@ func writeTimingsReport(path string, res application.RunResult) error {
 
 // reportTimings writes the timings file when one was asked for. Timings are
 // reporting, never part of the verdict: a file that cannot be written is a
-// warning, and the run keeps its own exit code.
-func reportTimings(path string, res application.RunResult, stderr io.Writer) {
-	if path == "" {
+// warning, and the run keeps its own exit code. A run that errored before
+// validation started timed nothing and writes nothing.
+func reportTimings(path string, res application.RunResult, runErr error, stderr io.Writer) {
+	if path == "" || (runErr != nil && res.Timings == nil) {
 		return
 	}
-	if err := writeTimingsReport(path, res); err != nil {
+	if err := writeTimingsReport(path, res, runErr); err != nil {
 		_, _ = fmt.Fprintf(stderr, "warden: could not write step timings to %s: %v\n", path, err)
 	}
 }

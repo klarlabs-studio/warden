@@ -3,8 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -126,7 +128,7 @@ func TestWriteTimingsReport(t *testing.T) {
 		Record:  &domain.RunRecord{CommitSHA: "abc123"},
 		Timings: runTimingsFixture(),
 	}
-	if err := writeTimingsReport(path, res); err != nil {
+	if err := writeTimingsReport(path, res, nil); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -151,7 +153,7 @@ func TestWriteTimingsReport(t *testing.T) {
 func TestWriteTimingsReport_FailedRunHasNoCommit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "timings.json")
 	res := application.RunResult{RunID: "run_2", Hook: domain.PrePush, Outcome: domain.OutcomeFailed, Timings: runTimingsFixture()}
-	if err := writeTimingsReport(path, res); err != nil {
+	if err := writeTimingsReport(path, res, nil); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(path)
@@ -168,12 +170,12 @@ func TestWriteTimingsReport_FailedRunHasNoCommit(t *testing.T) {
 func TestReportTimings_WriteFailureIsOnlyAWarning(t *testing.T) {
 	var stderr bytes.Buffer
 	bad := filepath.Join(t.TempDir(), "missing-dir", "timings.json")
-	reportTimings(bad, application.RunResult{Timings: runTimingsFixture()}, &stderr)
+	reportTimings(bad, application.RunResult{Timings: runTimingsFixture()}, nil, &stderr)
 	if !strings.Contains(stderr.String(), "could not write step timings") {
 		t.Errorf("want a warning, got %q", stderr.String())
 	}
 	stderr.Reset()
-	reportTimings("", application.RunResult{Timings: runTimingsFixture()}, &stderr)
+	reportTimings("", application.RunResult{Timings: runTimingsFixture()}, nil, &stderr)
 	if stderr.Len() != 0 {
 		t.Errorf("no path, no output: %q", stderr.String())
 	}
@@ -192,5 +194,82 @@ func TestPrintVerifyJSON_IncludesTimings(t *testing.T) {
 	}
 	if string(got["timings_signed"]) != "false" {
 		t.Errorf("unsigned timings must report timings_signed false, got %s", got["timings_signed"])
+	}
+}
+
+// A run that ended in an infrastructure error has no verdict, but its timings
+// are still written, under the outcome "error".
+func TestWriteTimingsReport_InfrastructureError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "timings.json")
+	res := application.RunResult{RunID: "run_3", Hook: domain.PrePush, Timings: runTimingsFixture()}
+	reportTimings(path, res, errors.New("engine went away"), &bytes.Buffer{})
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("an errored run must still write its timings: %v", err)
+	}
+	var got domain.TimingsReport
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Outcome != domain.TimingsOutcomeError || got.RunID != "run_3" || got.Timings == nil {
+		t.Errorf("report = %+v, want outcome error with the run's timings", got)
+	}
+	// An errored run that never started validation has nothing to report.
+	empty := filepath.Join(t.TempDir(), "none.json")
+	reportTimings(empty, application.RunResult{}, errors.New("config"), &bytes.Buffer{})
+	if _, err := os.Stat(empty); err == nil {
+		t.Error("a run with no timings must not write an empty report")
+	}
+}
+
+func TestRunPrePushExit_SaysWhyTimingsAreUnsigned(t *testing.T) {
+	res := application.RunResult{Outcome: domain.OutcomePassed, Message: "gate passed", Timings: runTimingsFixture(),
+		TimingsUnsigned: "step timings in the note are unsigned: an SSH signer"}
+	var out bytes.Buffer
+	runPrePushExit(res, &out)
+	if !strings.Contains(out.String(), "warden: step timings in the note are unsigned") {
+		t.Errorf("the notice must be printed:\n%s", out.String())
+	}
+}
+
+// The whole command, on a real repository and without WARDEN_E2E: a passing
+// and a failing pre-commit both print their timings and write the file, and
+// the file never changes the exit code.
+func TestCmdRun_TimingsJSONOnARealRepository(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell check")
+	}
+	t.Setenv("WARDEN_CONFIG_DIR", t.TempDir())
+	for _, c := range []struct {
+		command string
+		code    int
+		status  domain.TimingStatus
+		outcome domain.Outcome
+	}{
+		{"true", 0, domain.TimingPass, domain.OutcomePassed},
+		{"false", 1, domain.TimingFail, domain.OutcomeFailed},
+	} {
+		dir := repoWithConfig(t, "steps: { pre_commit: [probe] }\ncommands: { probe: '"+c.command+"' }\nrules: []\nnotify: false\n")
+		stageFile(t, dir, "probe-input", "probe\n")
+		path := filepath.Join(t.TempDir(), "timings.json")
+		var out, errb bytes.Buffer
+		if code := cmdRun([]string{"pre-commit", "--timings-json", path}, &out, &errb); code != c.code {
+			t.Fatalf("probe %q: exit %d, want %d\n%s\n%s", c.command, code, c.code, out.String(), errb.String())
+		}
+		if !strings.Contains(out.String(), "step timings") {
+			t.Errorf("probe %q: no timings in the output:\n%s", c.command, out.String())
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("probe %q: no timings file: %v", c.command, err)
+		}
+		var rep domain.TimingsReport
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			t.Fatal(err)
+		}
+		if rep.Outcome != c.outcome || rep.Timings == nil || len(rep.Timings.Steps) != 1 ||
+			rep.Timings.Steps[0].Status != c.status || rep.Timings.Steps[0].DurationMS == nil {
+			t.Errorf("probe %q: report = %s", c.command, raw)
+		}
 	}
 }

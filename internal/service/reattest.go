@@ -76,6 +76,11 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 	// (#212 §7). Root() keeps this exactly one level deep however many times the
 	// content has been relocated.
 	rec.CarriedOriginal = srcRec.Root()
+	// A re-attestation runs nothing, so it has no timings of its own. The
+	// source run's timings are signed over the SOURCE commit and key; rebound
+	// to this commit they would read as edited. They stay, signed and intact,
+	// in the carried original (ADR 0009).
+	rec.Timings = nil
 
 	// Sign as ourselves ON TOP when we can. This is not what makes the
 	// re-attestation trustworthy any more — the carried original is — but it

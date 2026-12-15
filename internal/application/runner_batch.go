@@ -33,12 +33,18 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 	}
 	plan := resolved.Batches()
 	clock := newTimingRecorder(r.now, plan)
+	// Recorded on every exit, an error included: a run that died mid-batch
+	// still spent the time up to the error.
+	defer func() { run.RecordTimings(clock.timings()) }()
 	for i, batch := range plan {
 		start := clock.batchStarted()
-		if err := r.prepareWorkspaces(sels, sc.Hook, resolved, batch, wt); err != nil {
-			return nil, err
+		err := r.prepareWorkspaces(sels, sc.Hook, resolved, batch, wt)
+		if err == nil {
+			err = r.runBatch(ctx, run, kernel, batch, wt, reg, resolved, clock)
 		}
-		if err := r.runBatch(ctx, run, kernel, batch, wt, reg, resolved, clock); err != nil {
+		if err != nil {
+			clock.interrupt()
+			clock.batchFinished(i+1, batch, len(batch) > 1, start)
 			return nil, err
 		}
 		clock.batchFinished(i+1, batch, len(batch) > 1, start)
@@ -46,7 +52,6 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 			break
 		}
 	}
-	run.RecordTimings(clock.timings())
 	return kernel, nil
 }
 
@@ -58,6 +63,8 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, batch []domain.StepName, wt Worktree, reg *worktreeRegistry, resolved domain.ResolvedPolicy, clock *timingRecorder) error {
 	// Agent steps a compliance profile isolates get their own guarded clone in
 	// either path below; without a profile this clones and captures nothing.
+	// A step whose clone fails is timed from the attempt.
+	isoStart := clock.now()
 	iso, failed, err := isolateAgents(batch, wt, reg, resolved)
 	defer func() {
 		iso.cleanup()
@@ -68,7 +75,7 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 	}
 	if failed != nil {
 		r.notify(StepEvent{Step: failed.Step, Phase: StepStarted})
-		clock.started(failed.Step)
+		clock.startedAt(isoStart, failed.Step)
 		clock.settled(failed.Step, *failed)
 		if err := run.RecordStep(*failed); err != nil {
 			return err
@@ -146,7 +153,10 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 	// isolation clones above are batch setup, not any one step's cost.
 	clock.started(batch...)
 	onFinish := func(step domain.StepName, out StepOutcome) {
-		clock.ended(step)
+		// Settled now so a sibling's later infrastructure error cannot turn a
+		// step that finished into an interrupted one; an isolated step is
+		// settled again below with the verdict its tree checks give it.
+		clock.settled(step, out.Result)
 		if iso.isolated(step) {
 			// Reported below, once the validated worktree has been compared
 			// after the whole batch: until then its verdict is not known.

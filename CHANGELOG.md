@@ -17,7 +17,11 @@ All notable changes to warden are documented here. The format follows
   carries the same figures under `timings`. They sit outside the record's
   signed payload, so older verifiers keep verifying every note, and they carry
   their own signature by the same key, which `verify --json` reports as
-  `timings_signed`. Timings never change pass or fail (ADR 0009).
+  `timings_signed`. An SSH signer is asked for one signature only, so a
+  hardware key never prompts twice. Its timings stay unsigned, and the run
+  says so. A run that ends in an infrastructure error still reports its
+  timings, with the outcome `error`. A re-attestation carries no timings of
+  its own. Timings never change pass or fail (ADR 0009).
 
 ## [0.48.2] - 2026-12-11
 
