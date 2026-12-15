@@ -219,7 +219,12 @@ func TestGoldenFleet_ReattestationDoesNotCoverABypassOnMain(t *testing.T) {
 	if code == 0 || !strings.Contains(out, bypass[:12]) {
 		t.Errorf("verify --range: %d, want the ungated push named and the range refused\n%s", code, out)
 	}
-	if got := s.classify(); got.Bypassed != 1 || got.Covered != 0 || got.Verified != 2 {
-		t.Errorf("fleet = %+v, want the --no-verify push counted as the one bypass", got)
+	// The gap is not covered. Whether doctor calls it a bypass or
+	// unattributable depends on the warden_version the binary stamps on its
+	// notes (domain.PredatesSpanRecording): a release build says bypass, a
+	// CI build without a stamped version says unattributable. Either way it
+	// is an unproven gap, never covered.
+	if got := s.classify(); got.Covered != 0 || got.Bypassed+got.Unattributable != 1 || got.Verified != 2 {
+		t.Errorf("fleet = %+v, want the --no-verify push as the one unproven gap, not covered", got)
 	}
 }
