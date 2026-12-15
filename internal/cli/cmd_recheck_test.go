@@ -116,3 +116,33 @@ func TestDoctorRendersNotRechecked(t *testing.T) {
 		t.Errorf("audit json:\n%s", j.String())
 	}
 }
+
+// A commit published inside the span of a not-rechecked tip is not covered:
+// every surface must say what verify --range says.
+func TestCoveredByANotRecheckedTipRendersNotRechecked(t *testing.T) {
+	tip := domain.CommitStatus{SHA: "abcdef1234567890", HasNote: true, ChainIntact: true, NotRechecked: notRechecked}
+	mid := domain.CommitStatus{SHA: "1234567890abcdef", CoveredBy: tip.SHA, NotRechecked: notRechecked}
+	r := domain.AuditReport{Branch: "main", Adoption: domain.AdoptionRoot, Commits: []domain.CommitStatus{tip, mid}}
+
+	if tally := r.Counts(); tally.Covered != 0 || tally.NotRechecked != 2 {
+		t.Errorf("tally = %+v", tally)
+	}
+	var d bytes.Buffer
+	printDoctor(&d, r)
+	if strings.Contains(d.String(), "✓") || !strings.Contains(d.String(), "covered by abcdef123456, NOT RE-CHECKED: commit-msg, credentials") {
+		t.Errorf("doctor:\n%s", d.String())
+	}
+	var a bytes.Buffer
+	printAuditText(&a, r)
+	if strings.Contains(a.String(), "✓") || !strings.Contains(a.String(), "NOT RE-CHECKED") {
+		t.Errorf("audit text:\n%s", a.String())
+	}
+	var m bytes.Buffer
+	printAuditMarkdown(&m, r)
+	if !strings.Contains(m.String(), "covered by `abcdef123456`, not re-checked: commit-msg, credentials") {
+		t.Errorf("audit markdown:\n%s", m.String())
+	}
+	if got := stateOf(&mid); got != "reattested_not_rechecked" {
+		t.Errorf("evidence state = %q, want reattested_not_rechecked (not covered)", got)
+	}
+}

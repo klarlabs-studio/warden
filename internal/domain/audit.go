@@ -273,6 +273,8 @@ func (r AuditReport) Counts() Tally {
 		case c.HasNote:
 			t.Defective++
 			t.Unverified++
+		case c.Covered() && len(c.NotRechecked) > 0:
+			t.NotRechecked++
 		case c.Covered() && c.Affected:
 			t.Affected++
 		case c.Covered():

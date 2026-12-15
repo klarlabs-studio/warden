@@ -288,7 +288,7 @@ func newVerifyOutput(sha string, r ProvenanceRecord) VerifyOutput {
 		out.MatchedRules = r.Record.MatchedRules
 		out.WardenVersion = r.Record.WardenVersion
 		out.ReattestedFrom = r.Record.ReattestedFrom
-		out.CoversFrom = r.Record.CoversFrom
+		out.CoversFrom = r.Record.SpanBase()
 		out.Profile = r.Record.Profile
 		out.StepOutcomes = r.Record.StepOutcomes
 		out.Approval = r.Record.Approval

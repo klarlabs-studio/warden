@@ -79,11 +79,24 @@ All notable changes to warden are documented here. The format follows
     without `not_rechecked`, and the reduced `steps_run` fails its
     carried-original check. It still accepts re-attestations it wrote itself;
     upgrade the verifiers first.
+  - A re-attestation no longer copies the source run's push span
+    (`covers_from`, #439). On main that span named every commit landed since
+    the PR branched, so a `--no-verify` push inside it counted as covered.
+    `verify --range` and doctor/audit/evidence/fleet now ignore the span of any
+    re-attested note, old ones included. An older warden refuses a keyless
+    re-attestation written by this release (its carried-original check sees
+    the dropped span), so upgrade the verifiers first.
+  - Commits published in the push span of a note that is not re-checked are
+    counted as not re-checked, not as covered, as `verify --range` reports
+    them.
   - Expect existing squash-merge re-attestations in repos with commit-scoped
     gates to stop verifying. Kiln then re-runs the gate on such a commit
-    once, the next time it builds it. `kiln verify <image> --dir` reports the
-    source gate as failed for artifacts built on such a note; re-run the gate
-    on the source commit to restore it.
+    once, the next time it builds it. Commit-scoped steps can fail on the
+    squash commit (a changelog or release-notes check, a message lint), which
+    blocks delivery of that commit until a later one fixes it.
+    `kiln verify <image> --dir` reports the source gate as failed for
+    artifacts built on such a note; re-run the gate on the source commit to
+    restore it.
 
 ## [0.48.2] - 2026-12-11
 

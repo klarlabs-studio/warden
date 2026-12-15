@@ -279,7 +279,7 @@ func surveyRepo(path, branch string) fleetRepo {
 	// is what catches a state added to the domain and forgotten here.
 	for i := range report.Commits {
 		switch {
-		case report.Commits[i].Covered() && !report.Commits[i].Affected:
+		case report.Commits[i].Covered() && !report.Commits[i].Affected && len(report.Commits[i].NotRechecked) == 0:
 			r.Covered++
 		case report.Commits[i].Unpushed():
 			r.Unpushed++

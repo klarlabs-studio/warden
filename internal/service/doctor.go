@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"slices"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -128,10 +129,10 @@ func (s *Service) markCovered(report *domain.AuditReport) {
 			continue // a commit with no note cannot vouch for anything
 		}
 		rec, err := s.repo.ReadNote(c.SHA)
-		if err != nil || rec == nil || rec.CoversFrom == "" || !rec.Attests(c.SHA) {
+		if err != nil || rec == nil || rec.SpanBase() == "" || !rec.Attests(c.SHA) {
 			continue
 		}
-		covered, err := s.repo.CommitsInSpan(rec.CoversFrom, c.SHA)
+		covered, err := s.repo.CommitsInSpan(rec.SpanBase(), c.SHA)
 		if err != nil {
 			continue
 		}
@@ -141,6 +142,10 @@ func (s *Service) markCovered(report *domain.AuditReport) {
 				// A span inherits its tip's scope: the commits an affected
 				// run published were checked no more fully than its tip.
 				report.Commits[j].MarkAffected(rec)
+				// And its standing: a tip whose commit-scoped steps never
+				// ran on it proves its span no better than itself, so the
+				// span reads not-rechecked, as verify --range reads it.
+				report.Commits[j].NotRechecked = slices.Clone(c.NotRechecked)
 				delete(gaps, sha)
 			}
 		}

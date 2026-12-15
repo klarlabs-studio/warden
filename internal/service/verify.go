@@ -266,6 +266,11 @@ func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, tru
 		}
 		carried.StepsRun, carried.NotRechecked = orig.StepsRun, nil
 	}
+	// The span is dropped on relocation (#439), never changed: an absent
+	// one compares as the original's, any other must equal it.
+	if rec.CoversFrom == "" {
+		carried.CoversFrom = orig.CoversFrom
+	}
 	carried.CommitSHA = orig.CommitSHA
 	carried.ReattestedFrom = orig.ReattestedFrom
 	carried.PublicKey = orig.PublicKey

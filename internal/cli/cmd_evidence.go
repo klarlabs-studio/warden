@@ -597,7 +597,7 @@ func printEvidenceJSON(stdout, stderr io.Writer, e domain.Evidence) int {
 
 func stateOf(c *domain.CommitStatus) string {
 	switch {
-	case len(c.NotRechecked) > 0 && c.ChainIntact:
+	case len(c.NotRechecked) > 0 && (c.ChainIntact || c.CoveredBy != ""):
 		return "reattested_not_rechecked"
 	case c.Affected && (c.ChainIntact || c.CoveredBy != ""):
 		return "gated_affected_scope"
@@ -741,6 +741,11 @@ func printEvidenceOSCAL(stdout, stderr io.Writer, e domain.Evidence) int {
 			desc = fmt.Sprintf("Commit %s (%s) reproduces the tree of a gated commit, whose tree-scoped verdicts it carries. "+
 				"The gate's commit-scoped steps (%s) never ran on this commit; warden verify refuses the record.",
 				short(c.SHA), c.Subject, stepList(c.NotRechecked))
+			if !c.ChainIntact {
+				desc = fmt.Sprintf("Commit %s (%s) was published by a push whose tip record does not prove it: "+
+					"the gate's commit-scoped steps (%s) never ran on that tip; warden verify refuses the record.",
+					short(c.SHA), c.Subject, stepList(c.NotRechecked))
+			}
 		}
 		if len(steps) > 0 {
 			desc += " Steps: " + strings.Join(steps, ", ") + "."

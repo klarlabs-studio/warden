@@ -76,6 +76,11 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 			glyph, state := noteState(c)
 			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  (%s, %d steps, %s)\n",
 				glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), c.RunID, len(c.Steps), state)
+		case c.Covered() && len(c.NotRechecked) > 0:
+			// Its span tip is a re-attestation whose commit-scoped steps never
+			// ran on it; the span proves no more than its tip (ADR 0011).
+			_, _ = fmt.Fprintf(w, "  ~ %s  %s  %s  (covered by %s, NOT RE-CHECKED: %s never ran on it; run the gate on %s)\n",
+				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy), stepList(c.NotRechecked), short(c.CoveredBy))
 		case c.Covered() && c.Affected:
 			_, _ = fmt.Fprintf(w, "  ~ %s  %s  %s  (covered by the gated push %s, %s: partial check)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy), c.Scope)

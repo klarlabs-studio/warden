@@ -90,6 +90,9 @@ type RunRecord struct {
 	// span it pushed. Without the span, `verify --range` demands per-commit
 	// provenance the gate never produces, so a perfectly ordinary
 	// commit-commit-commit-push reads as two unverified commits forever (#86).
+	//
+	// Read it through SpanBase, never directly: a re-attestation's span is
+	// not its own (#439).
 	CoversFrom string              `json:"covers_from,omitempty"`
 	Agent      map[StepName]string `json:"agent"`
 	StepsRun   []StepName          `json:"steps_run"`
@@ -444,4 +447,20 @@ func (r RunRecord) Root() *RunRecord {
 		return r.CarriedOriginal.Root()
 	}
 	return &r
+}
+
+// SpanBase is the base of the push span this record vouches for, or "" when
+// it vouches for its own commit alone.
+//
+// A re-attestation has no span of its own (#439). Its run gated a push of the
+// SOURCE branch, so (CoversFrom, CommitSHA] read on the target branch names
+// whatever landed there since the source branched: on main, every commit
+// merged in the meantime, an unattested --no-verify push included. Older
+// wardens copied the source's CoversFrom onto the relocated note; it is
+// ignored here rather than trusted, whoever wrote it.
+func (r *RunRecord) SpanBase() string {
+	if r == nil || r.ReattestedFrom != "" {
+		return ""
+	}
+	return r.CoversFrom
 }

@@ -97,6 +97,12 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 	rec := *srcRec
 	rec.CommitSHA = target
 	rec.ReattestedFrom = source
+	// The source run's push span is the SOURCE branch's history, not this
+	// one's: on main (covers_from, target] would name every commit landed
+	// since the PR branched, a --no-verify push among them (#439). A
+	// relocation vouches for its target alone. The span stays, signed, in
+	// the carried original.
+	rec.CoversFrom = ""
 	if len(uncarried) > 0 {
 		rec.NotRechecked = uncarried
 		rec.StepsRun = withoutSteps(srcRec.Root().StepsRun, uncarried)

@@ -276,7 +276,7 @@ func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts 
 			continue // a commit with no note cannot vouch for anything
 		}
 		rec, err := s.repo.ReadNote(sha)
-		if err != nil || rec == nil || rec.CoversFrom == "" {
+		if err != nil || rec == nil || rec.SpanBase() == "" {
 			continue
 		}
 		// The covering note must clear the very same bar it is being used to
@@ -294,7 +294,7 @@ func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts 
 		if !v.OK() && !partial {
 			continue
 		}
-		covered, err := s.repo.CommitsInSpan(rec.CoversFrom, sha)
+		covered, err := s.repo.CommitsInSpan(rec.SpanBase(), sha)
 		if err != nil {
 			continue
 		}

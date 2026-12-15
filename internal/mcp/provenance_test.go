@@ -94,8 +94,16 @@ func TestHandleVerify_ProjectsTheRecord(t *testing.T) {
 	if out.ReattestedFrom != "cafe1234" {
 		t.Error("ReattestedFrom must survive; it distinguishes a carried-over record from a fresh run")
 	}
-	if out.CoversFrom != "base9999" {
-		t.Error("CoversFrom must survive; it is the signed push span")
+	// A re-attestation has no push span of its own (#439): the copied one
+	// names the source branch's push, not this commit's history.
+	if out.CoversFrom != "" {
+		t.Errorf("CoversFrom = %q on a re-attestation, want none: the span is the source branch's", out.CoversFrom)
+	}
+	gate := *f.verify.Record
+	gate.ReattestedFrom = ""
+	f.verify.Record = &gate
+	if out, _ := handleVerify(f, VerifyInput{Commit: "abc"}); out.CoversFrom != "base9999" {
+		t.Error("CoversFrom must survive on a gate run's record; it is the signed push span")
 	}
 	if !out.Trusted || !out.SignatureValid {
 		t.Error("signature verdict must carry through")

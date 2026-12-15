@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -33,6 +34,18 @@ func (s *squashRepo) run(args ...string) (string, int) {
 	return s.wardenEnv([]string{"WARDEN_CONFIG_DIR=" + s.keyDir}, args...)
 }
 
+// noteOf returns the raw provenance note on rev.
+func (s *squashRepo) noteOf(rev string) string {
+	s.t.Helper()
+	cmd := exec.Command("git", "notes", "--ref=warden", "show", rev)
+	cmd.Dir = s.dir
+	out, err := cmd.Output()
+	if err != nil {
+		s.t.Fatalf("read note of %s: %v", rev, err)
+	}
+	return string(out)
+}
+
 func (s *squashRepo) fingerprint() string {
 	s.t.Helper()
 	out, code := s.run("key", "show")
@@ -48,8 +61,9 @@ func (s *squashRepo) fingerprint() string {
 
 // newSquashRepo adopts with config, gates a "feat:" PR head on a feature
 // branch, squash-merges it onto main as "squashed", and returns the repo with
-// main checked out at the squash commit.
-func newSquashRepo(t *testing.T, config string) (s *squashRepo, head, squash string) {
+// main checked out at the squash commit. onMain, when set, runs on main after
+// the PR branched and before the squash.
+func newSquashRepo(t *testing.T, config string, onMain ...func(*squashRepo)) (s *squashRepo, head, squash string) {
 	t.Helper()
 	s = &squashRepo{goldenRepo: newGoldenRepo(t), keyDir: t.TempDir()}
 	if err := os.WriteFile(filepath.Join(s.dir, ".warden.yaml"), []byte(config), 0o644); err != nil {
@@ -75,12 +89,17 @@ func newSquashRepo(t *testing.T, config string) (s *squashRepo, head, squash str
 	}
 	s.git("add", "f.txt")
 	s.git("commit", "--no-verify", "-q", "-m", "feat: add f")
-	if out, code := s.run("run", "pre-push", "--attest-only"); code != 0 {
+	// A real gated push of the PR branch, so its note claims the span it
+	// published, (adoption, head], as a PR's note does.
+	if out, code := s.run("run", "pre-push"); code != 0 && code != 3 {
 		t.Fatalf("gate on the PR head: %d\n%s", code, out)
 	}
 	head = s.revParse("HEAD")
 
 	s.git("checkout", "-q", "main")
+	for _, f := range onMain {
+		f(s)
+	}
 	s.git("merge", "-q", "--squash", "feature")
 	s.git("commit", "--no-verify", "-q", "-m", "squashed")
 	s.git("push", "--no-verify", "-q", "origin", "main")
@@ -159,5 +178,48 @@ func TestGoldenFleet_SquashOfATreeOnlyGateIsUnchanged(t *testing.T) {
 	}
 	if got := s.classify(); got.Commits != 2 || got.NotRechecked != 0 || got.Verified != 2 {
 		t.Errorf("fleet = %+v", got)
+	}
+}
+
+// #439. The PR head's note spans (adoption, head]: what its gated push
+// published. A re-attestation must not carry that span to main, where
+// (adoption, squash] also holds every commit landed meanwhile. Here one of
+// them is a --no-verify push nobody gated, and it must stay a bypass.
+func TestGoldenFleet_ReattestationDoesNotCoverABypassOnMain(t *testing.T) {
+	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n"
+	var bypass string
+	s, head, squash := newSquashRepo(t, config, func(s *squashRepo) {
+		// Empty, so the squash still reproduces the PR head's tree.
+		s.git("commit", "--no-verify", "-q", "--allow-empty", "-m", "chore: pushed round the gate")
+		s.git("push", "--no-verify", "-q", "origin", "main")
+		bypass = s.revParse("HEAD")
+	})
+	fp := s.fingerprint()
+	adoption := s.revParse(bypass + "^")
+	src := s.noteOf(head)
+	if !strings.Contains(src, `"covers_from"`) {
+		t.Fatalf("fixture: the PR head's note must claim a span to carry:\n%s", src)
+	}
+
+	if out, code := s.run("reattest", "--commit", squash); code != 0 || !strings.Contains(out, "warden: re-attested ") {
+		t.Fatalf("reattest: %d\n%s", code, out)
+	}
+	var note domain.RunRecord
+	if err := json.Unmarshal([]byte(s.noteOf(squash)), &note); err != nil {
+		t.Fatal(err)
+	}
+	if note.CoversFrom != "" || note.CarriedOriginal == nil || note.CarriedOriginal.CoversFrom == "" {
+		t.Errorf("want the span dropped from the re-attestation and kept, signed, in the carried original: outer %q, carried %+v",
+			note.CoversFrom, note.CarriedOriginal)
+	}
+	if out, code := s.run("verify", "--commit", squash, "--key", fp); code != 0 {
+		t.Fatalf("verify of the squash: %d\n%s", code, out)
+	}
+	out, code := s.run("verify", "--range", adoption+".."+squash, "--key", fp)
+	if code == 0 || !strings.Contains(out, bypass[:12]) {
+		t.Errorf("verify --range: %d, want the ungated push named and the range refused\n%s", code, out)
+	}
+	if got := s.classify(); got.Bypassed != 1 || got.Covered != 0 || got.Verified != 2 {
+		t.Errorf("fleet = %+v, want the --no-verify push counted as the one bypass", got)
 	}
 }

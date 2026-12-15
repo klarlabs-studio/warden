@@ -169,7 +169,9 @@ func printAuditText(w io.Writer, r domain.AuditReport) {
 		case c.Covered():
 			label := "covered by the gated push " + short(c.CoveredBy)
 			glyph := "✓"
-			if c.Affected {
+			if len(c.NotRechecked) > 0 {
+				glyph, label = "~", label+", NOT RE-CHECKED: "+stepList(c.NotRechecked)+" (not verified; run the gate on "+short(c.CoveredBy)+")"
+			} else if c.Affected {
 				glyph, label = "~", label+", "+c.Scope+": partial check"
 			}
 			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  (%s)\n", glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), label)
@@ -204,6 +206,8 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 			// "verified (TAMPERED)" was doubly wrong: it called an unattested commit
 			// verified, and named the innocent cases tampering.
 			status, run = "unverified ("+c.NoteDefect+")", c.RunID
+		case c.Covered() && len(c.NotRechecked) > 0:
+			status, run = "covered by `"+short(c.CoveredBy)+"`, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate on it)", "—"
 		case c.Reattestable():
 			status, run = "unverified (reattestable)", "`"+short(c.ReattestableFrom)+"`"
 		}

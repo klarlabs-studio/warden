@@ -2,7 +2,7 @@
 
 - Status: **Accepted**
 - Date: 2026-12-15
-- Issue: #436 (folds in #435). Throughput milestone.
+- Issue: #436 (folds in #435), #439. Throughput milestone.
 
 ## Context
 
@@ -88,9 +88,47 @@ verdict holds for exactly what it checked.
    accepts them itself. A newer verifier refuses them (§3). Upgrade the
    verifiers (Kiln boxes, CI) before relying on this.
 
-5. **No change for tree-only gates.** If the source gate has no commit-scoped
-   step, the note is byte-identical to before (no `not_rechecked` key, same
-   `steps_run`), and every verifier accepts it as before.
+5. **No commit-scoped change for tree-only gates.** If the source gate has no
+   commit-scoped step, the note has no `not_rechecked` key and the same
+   `steps_run`, and verify accepts it as before. Its one change is §6.
+
+6. **A re-attestation has no push span (#439).** A gated push signs
+   `covers_from`: everything in `(covers_from, tip]` went out in that push.
+   Older wardens copied the source's `covers_from` onto the relocated note.
+   Read on the target branch, `(covers_from, C]` is not what the PR pushed:
+   on main it holds every commit landed since the PR branched. A
+   `--no-verify` push among them then counted as covered, in `verify
+   --range` and in doctor/audit/evidence/fleet alike.
+   - `reattest` drops `covers_from`. The span stays, signed, in the carried
+     original. The carried-trust comparison accepts an absent span, and
+     only an absent one: any other value must still equal the original's.
+   - Both span readers (`verify --range` coverage and doctor's
+     `markCovered`) read `RunRecord.SpanBase()`, which is empty for any note
+     with `reattested_from`. Notes an older warden wrote, span and all, cover
+     nothing either.
+   - Older verifiers and the dropped span:
+
+     | Older warden's path | Result |
+     |---|---|
+     | Pinned, own signature (re-attester's key on the roster) | signature covers the payload as written → accepted, as before |
+     | Carried trust (keyless or unlisted re-attester) | `covers_from` differs from the original → refused |
+     | `verify --range`, doctor | no span on the note → covers nothing |
+
+     So an older verifier accepts no more than before, and refuses keyless
+     re-attestations of tree-only gates too. Those were what the
+     `warden-reattest` action writes on a CI runner. Kiln then re-runs the
+     gate on such a commit. Upgrade the verifiers first. An older verifier
+     still reads the copied span of notes written before this change; only an
+     upgrade fixes that.
+
+7. **A span proves no more than its tip.** When the note at a push tip is
+   not proven for want of commit-scoped steps, the commits its span
+   published are not proven either. `verify --range` already said so
+   (`not-rechecked`, `covered_by` the tip). Doctor now carries the tip's
+   `not_rechecked` steps onto each covered commit. Audit, evidence and fleet
+   count them as not re-checked, not covered, so they agree with
+   `verify --range`. Since §6, only a gate note that names `not_rechecked`
+   itself can reach this. Warden never writes one, so §7 is defence in depth.
 
 ## Consequences
 
@@ -98,8 +136,16 @@ verdict holds for exactly what it checked.
   commit-scoped steps.** That is most repos, because opaque steps count until
   declared `tree_safe:`. Measured on 2026-12-15 from the local notes refs:
   warden 102, kraftsport-coach 136, devatlas 33, netrun 11, rollops 5,
-  nexa 2, armada 1. The cost is a gate run per affected commit when it is
+  nexa 2, armada 1. These counts are approximate: they come from local notes
+  refs that were not fetched first. The cost is a gate run per affected commit when it is
   next built or checked; nothing unverified passes.
+- Kiln's re-prove is the real gate on the squash commit. Commit-scoped steps
+  can fail there: kraftsport-coach's `changelog-current` reads the shipped
+  tags, and its `release-notes` is a script that counts as commit-scoped
+  until declared `tree_safe:`. A squash commit's history, tags, diff and
+  message differ from the PR head's. That is the correct verdict, but it is a
+  delivery risk, not only time: such a commit is not deliverable until fixed
+  on a later commit.
 - `kiln verify <image> --dir` reports the source gate as failed for an
   artifact built on such a note. Re-run the gate on the source commit to fix
   that. RollOps admission is unaffected: it checks the signed verification
