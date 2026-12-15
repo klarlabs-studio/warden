@@ -1,0 +1,159 @@
+package e2e
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"go.klarlabs.de/warden/internal/domain"
+)
+
+// Golden fleet, ADR 0011 (#436): the squash-merge path through the real
+// binary. A PR head is gated on its branch; the forge squash-merges it onto
+// main under a new commit id and a new message; `warden reattest` relocates
+// the proof. The constructed truth: the commit-message lint never ran on the
+// squash commit, and run there it FAILS. So the squash commit is not proven,
+// whatever any note says, and the gate run on it must be red.
+
+const recheckLint = `git log -1 --format=%s | grep -qE '^(feat|fix|chore)(\(.+\))?: '`
+
+// squashRepo is a golden repo whose warden invocations share one signing key,
+// so the source note is signed by a key on the roster.
+type squashRepo struct {
+	*goldenRepo
+	keyDir string
+}
+
+func (s *squashRepo) run(args ...string) (string, int) {
+	s.t.Helper()
+	return s.wardenEnv([]string{"WARDEN_CONFIG_DIR=" + s.keyDir}, args...)
+}
+
+func (s *squashRepo) fingerprint() string {
+	s.t.Helper()
+	out, code := s.run("key", "show")
+	if code != 0 {
+		s.t.Fatalf("key show: %d %s", code, out)
+	}
+	m := regexp.MustCompile(`fingerprint:\s*([0-9a-f]+)`).FindStringSubmatch(out)
+	if m == nil {
+		s.t.Fatalf("no fingerprint in: %s", out)
+	}
+	return m[1]
+}
+
+// newSquashRepo adopts with config, gates a "feat:" PR head on a feature
+// branch, squash-merges it onto main as "squashed", and returns the repo with
+// main checked out at the squash commit.
+func newSquashRepo(t *testing.T, config string) (s *squashRepo, head, squash string) {
+	t.Helper()
+	s = &squashRepo{goldenRepo: newGoldenRepo(t), keyDir: t.TempDir()}
+	if err := os.WriteFile(filepath.Join(s.dir, ".warden.yaml"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init"}, {"trust", "add"}} {
+		if out, code := s.run(args...); code != 0 {
+			t.Fatalf("%v: %d %s", args, code, out)
+		}
+	}
+	s.git("add", "-A")
+	s.git("commit", "--no-verify", "-q", "-m", "chore: adopt warden")
+	s.git("push", "--no-verify", "-q", "origin", "main")
+
+	s.git("checkout", "-q", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(s.dir, "f.txt"), []byte("feature\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.git("add", "f.txt")
+	s.git("commit", "--no-verify", "-q", "-m", "feat: add f")
+	if out, code := s.run("run", "pre-push", "--attest-only"); code != 0 {
+		t.Fatalf("gate on the PR head: %d\n%s", code, out)
+	}
+	head = s.revParse("HEAD")
+
+	s.git("checkout", "-q", "main")
+	s.git("merge", "-q", "--squash", "feature")
+	s.git("commit", "--no-verify", "-q", "-m", "squashed")
+	s.git("push", "--no-verify", "-q", "origin", "main")
+	squash = s.revParse("HEAD")
+	if s.revParse(head+"^{tree}") != s.revParse(squash+"^{tree}") {
+		t.Fatal("fixture: the squash commit must reproduce the PR head's tree")
+	}
+	return s, head, squash
+}
+
+func TestGoldenFleet_SquashOfACommitScopedGateIsNotProven(t *testing.T) {
+	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, msg] }\n" +
+		"commands:\n  lint: \"true\"\n  msg: \"" + strings.ReplaceAll(recheckLint, `\`, `\\`) + "\"\nrules: []\n"
+	s, head, squash := newSquashRepo(t, config)
+	fp := s.fingerprint()
+
+	// The proof of the PR head stands on its own.
+	if out, code := s.run("verify", "--commit", head, "--key", fp); code != 0 {
+		t.Fatalf("verify of the PR head: %d\n%s", code, out)
+	}
+
+	out, code := s.run("reattest", "--commit", squash)
+	if code != 1 || !strings.Contains(out, "PARTIAL") || !strings.Contains(out, "msg") {
+		t.Fatalf("reattest: %d, want 1 naming the partial relocation and msg\n%s", code, out)
+	}
+	if strings.Contains(out, "warden: re-attested ") {
+		t.Errorf("a partial relocation must not read as a repair:\n%s", out)
+	}
+
+	out, code = s.run("verify", "--commit", squash, "--key", fp)
+	if code == 0 || !strings.Contains(out, string(domain.ReasonNotRechecked)) || !strings.Contains(out, "run the gate on this commit") {
+		t.Fatalf("verify of the squash: %d, want refused with the reason and the fix\n%s", code, out)
+	}
+	out, _ = s.run("verify", "--commit", squash, "--key", fp, "--json")
+	var v struct {
+		Validated    bool              `json:"validated"`
+		NotRechecked []domain.StepName `json:"not_rechecked"`
+	}
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatalf("verify --json: %v\n%s", err, out)
+	}
+	if v.Validated || !slices.Equal(v.NotRechecked, []domain.StepName{"msg"}) {
+		t.Errorf("verify --json = %+v, want refused naming [msg]", v)
+	}
+	if out, code := s.run("verify", "--range", head+"^.."+squash, "--key", fp); code == 0 || !strings.Contains(out, "never run on") {
+		t.Errorf("verify --range: %d, want the squash refused\n%s", code, out)
+	}
+
+	// doctor/fleet: gated content, neither verified nor a bypass. The one
+	// bypass is real by construction: the adoption commit was pushed with
+	// --no-verify.
+	got := s.classify()
+	if got.Commits != 2 || got.NotRechecked != 1 || got.Verified != 0 || got.Bypassed != 1 {
+		t.Errorf("fleet = %+v: want the squash counted as not re-checked, the adoption commit as the one bypass", got)
+	}
+
+	// The fix the refusal names: run the gate on the squash commit. Its
+	// commit-message lint fails there, which is exactly the verdict the
+	// relocated note would have hidden.
+	if out, code := s.run("run", "pre-push", "--attest-only"); code == 0 {
+		t.Fatalf("the gate on the squash commit passed; its message must fail the lint\n%s", out)
+	}
+	if _, code := s.run("verify", "--commit", squash, "--key", fp); code == 0 {
+		t.Error("the squash commit verified after its own gate failed")
+	}
+}
+
+func TestGoldenFleet_SquashOfATreeOnlyGateIsUnchanged(t *testing.T) {
+	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n"
+	s, _, squash := newSquashRepo(t, config)
+	fp := s.fingerprint()
+	if out, code := s.run("reattest", "--commit", squash); code != 0 || !strings.Contains(out, "warden: re-attested ") {
+		t.Fatalf("reattest: %d\n%s", code, out)
+	}
+	if out, code := s.run("verify", "--commit", squash, "--key", fp); code != 0 {
+		t.Fatalf("verify of a tree-only squash: %d\n%s", code, out)
+	}
+	if got := s.classify(); got.NotRechecked != 0 || got.Verified == 0 {
+		t.Errorf("fleet = %+v", got)
+	}
+}

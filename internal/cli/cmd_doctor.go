@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -135,6 +136,9 @@ func summaryLine(prefix string, t domain.Tally) string {
 	if t.Covered > 0 {
 		s += fmt.Sprintf("; %d covered by a gated push span", t.Covered)
 	}
+	if t.NotRechecked > 0 {
+		s += fmt.Sprintf("; %d re-attested with commit-scoped steps never run on them (not verified, not a bypass: run the gate on each)", t.NotRechecked)
+	}
 	if t.Affected > 0 {
 		s += fmt.Sprintf("; %d gated by an affected-scope run (a partial check: not verified, not a bypass)", t.Affected)
 	}
@@ -151,6 +155,8 @@ func noteState(c *domain.CommitStatus) (glyph, state string) {
 	switch {
 	case !c.ChainIntact:
 		return "⚠", noteDefectLabel(c.NoteDefect)
+	case len(c.NotRechecked) > 0:
+		return "~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + " never ran on this commit; run the gate on it"
 	case c.Affected:
 		return "~", "chain-intact, " + c.Scope + ": partial check, not verified"
 	default:
@@ -212,4 +218,13 @@ func truncate(s string, n int) string {
 		return s[:n-1] + "…"
 	}
 	return s
+}
+
+// stepList renders step names comma-separated.
+func stepList(steps []domain.StepName) string {
+	names := make([]string, len(steps))
+	for i, s := range steps {
+		names[i] = string(s)
+	}
+	return strings.Join(names, ", ")
 }

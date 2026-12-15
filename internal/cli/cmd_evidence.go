@@ -304,6 +304,9 @@ func printEvidenceMarkdown(w io.Writer, e domain.Evidence) {
 	p("| Classification | Count | Meaning |\n|---|---:|---|\n")
 	p("| Gated and verified | %d | Checks ran and passed against this exact tree; record signed and bound to the commit |\n", t.Verified)
 	p("| Covered by a gated push | %d | Published inside a signed push span — gated as a unit with the span's tip |\n", t.Covered)
+	if t.NotRechecked > 0 {
+		p("| Re-attested, not re-checked | %d | Content gated under a tree-identical commit, but the gate's commit-scoped steps (commit message, diff, branch, history) never ran on this commit. Not verified: `warden verify` refuses these records; the fix is to run the gate on the commit |\n", t.NotRechecked)
+	}
 	if t.Affected > 0 {
 		p("| Gated, affected scope | %d | Gated by a partial check: per-workspace checks ran only for the workspaces the change affected (or its push span's tip did). Not verified: `warden verify` refuses these records by default |\n", t.Affected)
 	}
@@ -468,6 +471,10 @@ type summaryJSON struct {
 	// Affected counts commits gated by an affected-scope run: a partial
 	// check, neither verified nor an exception.
 	Affected int `json:"gated_affected_scope"`
+	// NotRechecked counts commits whose note re-attests a run with
+	// commit-scoped steps never run on them (ADR 0011): neither verified nor
+	// an exception.
+	NotRechecked int `json:"reattested_not_rechecked"`
 }
 
 type populationJSON struct {
@@ -525,6 +532,7 @@ func printEvidenceJSON(stdout, stderr io.Writer, e domain.Evidence) int {
 		Summary: summaryJSON{
 			Total: e.Tally.Total(), Verified: e.Tally.Verified, Covered: e.Tally.Covered,
 			Exceptions: e.Tally.Unverified, Outside: e.Tally.Unknown, Affected: e.Tally.Affected,
+			NotRechecked: e.Tally.NotRechecked,
 		},
 		Population: make([]populationJSON, 0, len(e.Population)),
 		Exceptions: []exceptionJSON{},
@@ -589,6 +597,8 @@ func printEvidenceJSON(stdout, stderr io.Writer, e domain.Evidence) int {
 
 func stateOf(c *domain.CommitStatus) string {
 	switch {
+	case len(c.NotRechecked) > 0 && c.ChainIntact:
+		return "reattested_not_rechecked"
 	case c.Affected && (c.ChainIntact || c.CoveredBy != ""):
 		return "gated_affected_scope"
 	case c.ChainIntact:
@@ -704,9 +714,10 @@ func printEvidenceOSCAL(stdout, stderr io.Writer, e domain.Evidence) int {
 		Title: "Source change-gate evidence",
 		Description: fmt.Sprintf(
 			"Population of %d source changes on branch %s of %s for the period %s. "+
-				"%d gated and verified, %d covered by a gated push, %d gated by an affected-scope (partial) check, %d exceptions, %d outside the control.",
+				"%d gated and verified, %d covered by a gated push, %d gated by an affected-scope (partial) check, "+
+				"%d re-attested without their commit-scoped steps re-run, %d exceptions, %d outside the control.",
 			e.Tally.Total(), e.Branch, e.Repository, periodLabel(e),
-			e.Tally.Verified, e.Tally.Covered, e.Tally.Affected, e.Tally.Unverified, e.Tally.Unknown),
+			e.Tally.Verified, e.Tally.Covered, e.Tally.Affected, e.Tally.NotRechecked, e.Tally.Unverified, e.Tally.Unknown),
 		Start:            start.Format(time.RFC3339),
 		ReviewedControls: oscalReviewed{ControlSelections: []oscalSelection{sel}},
 		Remarks:          oscalRemarks(e),
@@ -725,6 +736,12 @@ func printEvidenceOSCAL(stdout, stderr io.Writer, e domain.Evidence) int {
 			steps = append(steps, string(s))
 		}
 		desc := fmt.Sprintf("Commit %s (%s) passed the configured gate before publication.", short(c.SHA), c.Subject)
+		if len(c.NotRechecked) > 0 {
+			// Not "passed the gate": its commit-scoped steps never ran on it.
+			desc = fmt.Sprintf("Commit %s (%s) reproduces the tree of a gated commit, whose tree-scoped verdicts it carries. "+
+				"The gate's commit-scoped steps (%s) never ran on this commit; warden verify refuses the record.",
+				short(c.SHA), c.Subject, stepList(c.NotRechecked))
+		}
 		if len(steps) > 0 {
 			desc += " Steps: " + strings.Join(steps, ", ") + "."
 		}

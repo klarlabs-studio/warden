@@ -78,6 +78,10 @@ type auditSummary struct {
 	// Affected counts commits gated by an affected-scope run: a partial check
 	// that is neither verified nor a gap.
 	Affected int `json:"affected"`
+	// NotRechecked counts commits whose note re-attests a run with
+	// commit-scoped steps never run on them (ADR 0011): neither verified nor
+	// a gap.
+	NotRechecked int `json:"not_rechecked"`
 }
 
 type auditCommit struct {
@@ -97,6 +101,10 @@ type auditCommit struct {
 	// Scope labels a commit gated by an affected-scope run ("affected 3/12").
 	// Such a commit exports validated=false: verify refuses its note.
 	Scope string `json:"scope,omitempty"`
+	// NotRechecked names the commit-scoped steps a re-attestation carries
+	// without their having run on this commit (ADR 0011). Such a commit
+	// exports validated=false: verify refuses its note.
+	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
 }
 
 // printAuditJSON marshals the report into the export shape. generated_at is a
@@ -110,6 +118,7 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 		Summary: auditSummary{
 			Verified: t.Verified, Defective: t.Defective, Unverified: t.Unverified,
 			Covered: t.Covered, Unknown: t.Unknown, Affected: t.Affected,
+			NotRechecked: t.NotRechecked,
 		},
 		Commits: make([]auditCommit, 0, len(r.Commits)),
 	}
@@ -125,12 +134,13 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 			// exported validated=true — in the compliance artifact, of all places.
 			// An affected-scope note attests a partial check, which verify
 			// refuses by default: not validated.
-			Validated:        c.ChainIntact && !c.Affected,
+			Validated:        c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0,
 			ChainIntact:      c.ChainIntact,
 			RunID:            c.RunID,
 			Steps:            c.Steps,
 			ReattestableFrom: c.ReattestableFrom,
 			Scope:            c.Scope,
+			NotRechecked:     c.NotRechecked,
 		})
 	}
 	enc := json.NewEncoder(stdout)
@@ -184,6 +194,8 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 		c := &r.Commits[i]
 		status, run := "unverified", "—"
 		switch {
+		case c.HasNote && c.ChainIntact && len(c.NotRechecked) > 0:
+			status, run = "re-attested, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate)", c.RunID
 		case c.HasNote && c.ChainIntact && c.Affected:
 			status, run = "gated, "+c.Scope+" (partial check, not verified)", c.RunID
 		case c.HasNote && c.ChainIntact:

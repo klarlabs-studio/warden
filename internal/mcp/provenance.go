@@ -74,6 +74,10 @@ type VerifyOutput struct {
 	FullScope    bool             `json:"full_scope"`
 	ScopeRefused bool             `json:"scope_refused,omitempty"`
 	Scope        *domain.RunScope `json:"scope,omitempty"`
+	// NotRechecked names, on a refused re-attestation, the commit-scoped
+	// steps that never ran on this commit (ADR 0011). The fix is to run the
+	// gate on the commit.
+	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
 }
 
 // RangeVerifyOutput gates a whole base..head span — the shape a PR check needs.
@@ -137,6 +141,9 @@ type AuditOutput struct {
 	// Affected counts commits gated by an affected-scope run: a partial
 	// check, neither verified nor a gap.
 	Affected int `json:"affected"`
+	// NotRechecked counts commits whose note re-attests a run with
+	// commit-scoped steps never run on them (ADR 0011).
+	NotRechecked int `json:"not_rechecked"`
 	// Reattestable counts the unverified commits a tree-identical validated
 	// commit can vouch for — the recoverable share of the gap (the squash-merge
 	// signature), as opposed to commits that were genuinely never gated.
@@ -165,6 +172,9 @@ type AuditCommit struct {
 	// Scope labels a commit gated by an affected-scope run ("affected 3/12"):
 	// a partial check, which verify refuses by default.
 	Scope string `json:"scope,omitempty"`
+	// NotRechecked names the commit-scoped steps a re-attestation carries
+	// without their having run on this commit (ADR 0011).
+	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
 }
 
 // StatusOutput describes the gate's installed state — what an agent needs to
@@ -268,6 +278,7 @@ func newVerifyOutput(sha string, r ProvenanceRecord) VerifyOutput {
 		Signer:         r.Signer,
 		Trusted:        r.Trusted,
 		ScopeRefused:   r.ScopeRefused,
+		NotRechecked:   r.NotRechecked,
 	}
 	if r.Record != nil {
 		out.FullScope = r.Record.FullScope()
@@ -300,6 +311,7 @@ func newAuditOutput(rep domain.AuditReport) AuditOutput {
 		Covered:      t.Covered,
 		Unknown:      t.Unknown,
 		Affected:     t.Affected,
+		NotRechecked: t.NotRechecked,
 		Reattestable: len(rep.Reattestable()),
 		Commits:      make([]AuditCommit, 0, len(rep.Commits)),
 	}
@@ -318,6 +330,7 @@ func newAuditOutput(rep domain.AuditReport) AuditOutput {
 			Steps:            c.Steps,
 			ReattestableFrom: c.ReattestableFrom,
 			Scope:            c.Scope,
+			NotRechecked:     c.NotRechecked,
 		})
 	}
 	return out

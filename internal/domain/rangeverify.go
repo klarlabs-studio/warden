@@ -56,6 +56,11 @@ const (
 	// commit covered only by such a note's push span inherits the refusal:
 	// a covering note must pass the gate itself.
 	ReasonAffectedScope VerifyReason = "affected-scope"
+	// ReasonNotRechecked: the note re-attests a tree-identical commit's run
+	// whose gate had commit-scoped steps (ADR 0011). Those verdicts were never
+	// reached for this commit, so the note proves nothing about it. The fix is
+	// to run the gate on this commit.
+	ReasonNotRechecked VerifyReason = "not-rechecked"
 )
 
 // CommitVerdict is one commit's provenance outcome in a range gate. Reason is
@@ -78,6 +83,9 @@ type CommitVerdict struct {
 	// one where every commit was gated, and an auditor must be able to see the
 	// difference rather than reading an undifferentiated pass.
 	ForgeSigner string `json:"forge_signer,omitempty"`
+	// NotRechecked names, with ReasonNotRechecked, the commit-scoped steps the
+	// re-attestation did not re-run on this commit.
+	NotRechecked []StepName `json:"not_rechecked,omitempty"`
 	// ProfileFailures lists, for ReasonProfile, each profile clause the note
 	// failed, as "profile <name@version>: <clause>: <reason>".
 	ProfileFailures []string `json:"profile_failures,omitempty"`

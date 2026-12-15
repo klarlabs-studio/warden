@@ -102,6 +102,7 @@ func (f facade) Verify(commitish string, trustedKeys []string) (mcpserver.Proven
 		Signer:         res.Signer,
 		Trusted:        res.Trusted,
 		ScopeRefused:   res.ScopeRefused,
+		NotRechecked:   res.NotRechecked,
 		Record:         res.Record,
 	}, nil
 }

@@ -188,7 +188,13 @@ func (s *Service) classify(sha string) domain.CommitStatus {
 	if err != nil {
 		note = nil
 	}
-	return domain.NewCommitStatus(sha, author, date, subject, note)
+	st := domain.NewCommitStatus(sha, author, date, subject, note)
+	if st.ChainIntact {
+		// Same rule verify applies (ADR 0011), so doctor and verify cannot
+		// tell two stories about one note.
+		st.NotRechecked = s.notRechecked(sha, note)
+	}
+	return st
 }
 
 // markReattestable annotates each unverified commit with a validated,

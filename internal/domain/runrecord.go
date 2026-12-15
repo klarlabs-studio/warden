@@ -67,6 +67,18 @@ type RunRecord struct {
 	// that actually did the validating, never a chain of wrappers. See
 	// RunRecord.Root.
 	CarriedOriginal *RunRecord `json:"carried_original,omitempty"`
+	// NotRechecked lists the commit-scoped steps of the relocated run that were
+	// NOT re-run on this commit (ADR 0011). Set only on a re-attestation, whose
+	// StepsRun then lists only the verdicts it does carry. A record with any
+	// entry here is not a proof of CommitSHA: verify refuses it.
+	//
+	// Inside the signed payload deliberately. An older warden drops the field,
+	// recomputes a different payload and fails the signature, and the reduced
+	// StepsRun fails its carried-original comparison, so no older verifier
+	// accepts a note a newer one refuses. verify does not trust this list to be
+	// complete either: it recomputes the commit-scoped steps of the carried run
+	// (Service.notRechecked), because a re-attester needs no trust.
+	NotRechecked []StepName `json:"not_rechecked,omitempty"`
 	// CoversFrom is the commit this push started from: everything in
 	// (CoversFrom, CommitSHA] was published by the same gated push. It is part of
 	// the signed payload, so the span cannot be widened after the fact.

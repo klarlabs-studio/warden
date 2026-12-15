@@ -270,6 +270,13 @@ func (e Evidence) Digest() string {
 		if c.Affected {
 			row += "|affected:" + c.Scope
 		}
+		if len(c.NotRechecked) > 0 {
+			names := make([]string, len(c.NotRechecked))
+			for i, st := range c.NotRechecked {
+				names[i] = string(st)
+			}
+			row += "|not-rechecked:" + strings.Join(names, ",")
+		}
 		rows = append(rows, row)
 	}
 	sort.Strings(rows)

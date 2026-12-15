@@ -44,6 +44,47 @@ All notable changes to warden are documented here. The format follows
   `.warden.yaml` cannot turn the mode on. The new `commit_scoped:` and
   `tree_safe:` keys are rejected by older wardens, so release first (ADR 0010).
 
+### Changed
+
+- **A re-attestation no longer carries commit-scoped verdicts (#436,
+  ADR 0011). Upgrade note: this refuses notes that verified before.**
+  `warden reattest` relocates a proof onto a tree-identical commit, such as a
+  squash merge. Some steps judge the commit, not the tree: `rebase`,
+  `credentials`, a delta `security-scan`, agent steps, a commit-message lint,
+  anything that reads `WARDEN_BRANCH`/`WARDEN_CHANGED_FILES` or git history,
+  and every opaque step (a script, a `make` target, an npm script) not
+  declared `tree_safe:`. Their verdicts were reached for the source commit
+  and say nothing about the squash commit.
+  - `reattest` still relocates. When the source gate had such steps, it
+    names them on the note (`not_rechecked`) and drops them from `steps_run`.
+    It prints that the note is NOT a proof and exits 1. `reattest --all` keeps
+    exiting 0 and lists these commits separately. A machine with no signing
+    key writes nothing in that case, because an unsigned note would pass an
+    older warden's unpinned verify.
+  - `warden verify`, `verify --range` and `doctor`/`audit`/`evidence`/
+    `fleet` refuse **every** re-attestation whose source gate had
+    commit-scoped steps. That includes notes written before this release or
+    by an older warden. They recompute the steps from the carried run's
+    signed `steps_run`/`agent` and the configuration at the commit's tree,
+    and do not trust the note's own list. The refusal names the steps and the
+    fix: run the gate on that commit, for example
+    `warden run pre-push --attest-only`. That is what Kiln and
+    `provenance-main.yml` already do when verify refuses. The gate's note
+    replaces the re-attestation.
+  - Doctor, audit, evidence and fleet count these commits in a new
+    `not_rechecked` bucket. They are neither verified nor bypasses.
+  - A gate with no commit-scoped steps sees no change. Its re-attestations
+    are byte-identical and verify as before.
+  - An older warden refuses a new partial note: its signature does not verify
+    without `not_rechecked`, and the reduced `steps_run` fails its
+    carried-original check. It still accepts re-attestations it wrote itself;
+    upgrade the verifiers first.
+  - Expect existing squash-merge re-attestations in repos with commit-scoped
+    gates to stop verifying. Kiln then re-runs the gate on such a commit
+    once, the next time it builds it. `kiln verify <image> --dir` reports the
+    source gate as failed for artifacts built on such a note; re-run the gate
+    on the source commit to restore it.
+
 ## [0.48.2] - 2026-12-11
 
 The pre-push gate no longer rewrites a branch you did not ask it to rewrite,

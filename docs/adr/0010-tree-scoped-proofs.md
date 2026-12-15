@@ -217,5 +217,6 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
 - `commit_scoped:` and `tree_safe:` are new `.warden.yaml` keys. An older
   warden rejects a config that uses either, as with any new key: release
   first, then adopt them.
-- `reattest` keeps its existing behaviour. It does not consult
-  commit-scoped steps, which is now an inconsistency; see #436.
+- `reattest` did not consult commit-scoped steps when this was written.
+  ADR 0011 (#436) closes that: a re-attestation carries only tree-scoped
+  verdicts.
