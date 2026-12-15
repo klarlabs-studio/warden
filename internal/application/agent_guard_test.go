@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -43,7 +44,7 @@ func runGuardBatch(t *testing.T, policy domain.ResolvedPolicy, wt *fakeWorktree,
 	obs := recordingObserver{finished: map[domain.StepName]domain.StepResult{}}
 	r := &Runner{Observer: obs}
 	for _, batch := range policy.Batches() {
-		if err := r.runBatch(context.Background(), run, kernel, batch, wt, reg, policy); err != nil {
+		if err := r.runBatch(context.Background(), run, kernel, batch, wt, reg, policy, newTimingRecorder(time.Now, nil)); err != nil {
 			t.Fatal(err)
 		}
 		if run.IsTerminal() {

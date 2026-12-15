@@ -1680,7 +1680,7 @@ func TestRunner_ContainerBatchIsolatesDependencyInstalls(t *testing.T) {
 	runner := &Runner{}
 	run := domain.NewRun("container-test", domain.PrePush, policy, "main")
 	kernel := &fakeKernel{outcomes: map[domain.StepName]domain.StepStatus{}}
-	if err := runner.runBatch(context.Background(), run, kernel, policy.Steps, wt, newWorktreeRegistry(), policy); err != nil {
+	if err := runner.runBatch(context.Background(), run, kernel, policy.Steps, wt, newWorktreeRegistry(), policy, newTimingRecorder(time.Now, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if len(wt.clones) != 2 {
@@ -1699,7 +1699,7 @@ func TestRunner_ContainerIsolationFailureCannotShareTree(t *testing.T) {
 	runner := &Runner{}
 	run := domain.NewRun("container-test", domain.PrePush, policy, "main")
 	kernel := &fakeKernel{outcomes: map[domain.StepName]domain.StepStatus{}}
-	if err := runner.runBatch(context.Background(), run, kernel, policy.Steps, wt, newWorktreeRegistry(), policy); err == nil {
+	if err := runner.runBatch(context.Background(), run, kernel, policy.Steps, wt, newWorktreeRegistry(), policy, newTimingRecorder(time.Now, nil)); err == nil {
 		t.Fatal("failed container isolation fell back to shared tree")
 	}
 }

@@ -1,0 +1,127 @@
+package cli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"go.klarlabs.de/warden/internal/application"
+	"go.klarlabs.de/warden/internal/domain"
+)
+
+const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH]"
+
+// runOptions are the flags `warden run` takes after the hook name.
+type runOptions struct {
+	attestOnly bool
+	// timingsPath, when set, receives the run's step timings as a
+	// domain.TimingsReport, on a pass and a failure alike (#432).
+	timingsPath string
+}
+
+// parseRunArgs reads the flags after the hook name. It is parsed by hand
+// rather than through a FlagSet because the hook name is positional and git
+// invokes this with its own argv.
+func parseRunArgs(args []string) (runOptions, error) {
+	var opts runOptions
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--attest-only":
+			opts.attestOnly = true
+		case a == "--timings-json":
+			if i+1 >= len(args) {
+				return opts, errors.New("--timings-json needs a file path")
+			}
+			i++
+			opts.timingsPath = args[i]
+		case strings.HasPrefix(a, "--timings-json="):
+			opts.timingsPath = strings.TrimPrefix(a, "--timings-json=")
+			if opts.timingsPath == "" {
+				return opts, errors.New("--timings-json needs a file path")
+			}
+		default:
+			return opts, fmt.Errorf("unknown argument %q", a)
+		}
+	}
+	return opts, nil
+}
+
+// renderTimings prints how long each step took, then each parallel batch. A
+// single-step batch is the step itself and is not repeated. Nothing is printed
+// for a run that timed nothing.
+func renderTimings(w io.Writer, tm *domain.RunTimings) {
+	if tm == nil || len(tm.Steps) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "warden: step timings (validation %s)\n", fmtMillis(tm.DurationMS))
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, s := range tm.Steps {
+		if s.DurationMS == nil {
+			_, _ = fmt.Fprintf(tw, "  %s\t-\tnot run\n", s.Step)
+			continue
+		}
+		state := string(s.Status)
+		if s.Outcome != "" && s.Outcome != domain.StepExecuted {
+			state += ", " + string(s.Outcome)
+		}
+		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\n", s.Step, fmtMillis(*s.DurationMS), state)
+	}
+	_ = tw.Flush()
+	for _, b := range tm.Batches {
+		if !b.Parallel {
+			continue
+		}
+		_, _ = fmt.Fprintf(w, "  batch %d (parallel: %s): %s\n", b.Index, domain.JoinSteps(b.Steps), fmtMillis(b.DurationMS))
+	}
+}
+
+// fmtMillis renders a duration at a precision that suits its size: whole
+// milliseconds under a second, tenths under a minute, seconds above.
+func fmtMillis(ms int64) string {
+	d := time.Duration(ms) * time.Millisecond
+	switch {
+	case d < time.Second:
+		return d.String()
+	case d < time.Minute:
+		return d.Round(100 * time.Millisecond).String()
+	default:
+		return d.Round(time.Second).String()
+	}
+}
+
+// writeTimingsReport writes the run's timings as a domain.TimingsReport.
+func writeTimingsReport(path string, res application.RunResult) error {
+	report := domain.TimingsReport{
+		Schema:  domain.TimingsSchema,
+		RunID:   res.RunID,
+		Hook:    res.Hook,
+		Outcome: res.Outcome,
+		Timings: res.Timings,
+	}
+	if res.Record != nil {
+		report.CommitSHA = res.Record.CommitSHA
+	}
+	b, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+// reportTimings writes the timings file when one was asked for. Timings are
+// reporting, never part of the verdict: a file that cannot be written is a
+// warning, and the run keeps its own exit code.
+func reportTimings(path string, res application.RunResult, stderr io.Writer) {
+	if path == "" {
+		return
+	}
+	if err := writeTimingsReport(path, res); err != nil {
+		_, _ = fmt.Fprintf(stderr, "warden: could not write step timings to %s: %v\n", path, err)
+	}
+}

@@ -158,6 +158,7 @@ func (r *Runner) buildRecord(kernel Kernel, run *domain.Run, approval domain.App
 		MatchedRules:      run.Policy().MatchedRules,
 		EvidenceChainRoot: root,
 		Evidence:          entries,
+		Timings:           copyTimings(run.Timings()),
 	}
 	if enabled := run.Policy().Execution.AttestObservations; enabled != nil && *enabled {
 		rec.Observations = run.ExecutionObservations()
@@ -199,4 +200,14 @@ func attachProfileObservations(rec *domain.RunRecord, run *domain.Run, approval 
 	}
 	rec.Approval = &approval
 	return nil
+}
+
+// copyTimings gives the record its own copy of the run's timings, so signing
+// the record's copy does not write a signature into the run's.
+func copyTimings(t *domain.RunTimings) *domain.RunTimings {
+	if t == nil {
+		return nil
+	}
+	c := *t
+	return &c
 }

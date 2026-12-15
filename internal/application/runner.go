@@ -90,6 +90,12 @@ type RunResult struct {
 	// PushPerformed distinguishes an already completed push from a pending git
 	// push when provenance publication degrades an otherwise passing run.
 	PushPerformed bool
+	// RunID is the run's identity, the same one its note records.
+	RunID string
+	// Timings is how long each step and batch of the validation took (#432).
+	// Metadata only: set on passing and failing runs alike, it never feeds the
+	// verdict. Nil when validation did not start.
+	Timings *domain.RunTimings
 	// Blocker names the environmental obstacle that ended a failed run (a tool's
 	// lock, a missing toolchain) rather than the change itself. BlockerNone means
 	// the verdict is about the change. Delivery maps it to a distinct exit code.
@@ -600,7 +606,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// captured and surfaced rather than discarded. A repo that never learns its
 	// notes stopped being signed discovers it only when a CI --require-signed
 	// starts failing, by which point the commits are already in history.
-	if reason := r.sign(record); reason != "" {
+	reason := r.sign(record)
+	// Timings are signed after, and apart from, the record: they sit outside
+	// its payload so older verifiers keep verifying it (see RunTimings).
+	r.signTimings(record)
+	if reason != "" {
 		// An affected scope was only selected because a signer was available
 		// (see selectAtPrePush). If signing failed after all, the partial
 		// claim cannot be told from a hand-edited one: refuse it whatever
@@ -839,6 +849,8 @@ func (r *Runner) newRun(hook domain.Hook, resolved domain.ResolvedPolicy, branch
 // result projects the aggregate into the application's output DTO.
 func (r *Runner) result(run *domain.Run, patch string) RunResult {
 	return RunResult{
+		RunID:       string(run.ID()),
+		Timings:     run.Timings(),
 		ReusedSteps: run.ExecutionReuses(),
 		StepNotes:   run.StepNotes(),
 		Outcome:     run.Outcome(),

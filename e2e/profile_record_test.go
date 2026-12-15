@@ -53,7 +53,11 @@ func TestGoldenFleet_UnprofiledNoteWithNoOpStepsIsUnchanged(t *testing.T) {
 	if out, code := g.wardenEnv([]string{"CLAUDE_CODE_CHILD_SESSION=1", "GEMINI_CLI=1"}, "run", "pre-push"); code != 0 && code != 3 {
 		t.Fatalf("an unprofiled gate must pass as before, got %d: %s", code, out)
 	}
-	note := g.readNote()
+	full := g.readNote()
+	// Step timings (#432) are in every note now, deliberately OUTSIDE the
+	// signed payload: an older verifier drops them and verifies the bytes it
+	// always did. Everything else must still be exactly the golden.
+	note := withoutTimings(t, full)
 	got := maskNote(note)
 	if os.Getenv("WARDEN_E2E_UPDATE") != "" {
 		if err := os.WriteFile(noOpStepsNoteGolden, []byte(got), 0o644); err != nil {
@@ -75,6 +79,25 @@ func TestGoldenFleet_UnprofiledNoteWithNoOpStepsIsUnchanged(t *testing.T) {
 	if vout, vcode := g.warden("verify", "--commit", "HEAD"); vcode != 0 {
 		t.Errorf("the note no longer verifies (%d): %s", vcode, vout)
 	}
+	if !strings.Contains(full, `"timings"`) {
+		t.Errorf("the note must carry its step timings: %s", full)
+	}
+}
+
+// withoutTimings re-serializes a note with its timings removed, exactly as
+// warden serializes a record, so the rest compares byte for byte.
+func withoutTimings(t *testing.T, note string) string {
+	t.Helper()
+	var rec domain.RunRecord
+	if err := json.Unmarshal([]byte(note), &rec); err != nil {
+		t.Fatalf("parse note: %v\n%s", err, note)
+	}
+	rec.Timings = nil
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 // A profiled gate writes the profile, what happened to each step, and how the
