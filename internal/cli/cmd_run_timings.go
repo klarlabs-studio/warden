@@ -14,7 +14,7 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 )
 
-const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH]"
+const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key tree --runner ID]"
 
 // runOptions are the flags `warden run` takes after the hook name.
 type runOptions struct {
@@ -22,15 +22,58 @@ type runOptions struct {
 	// timingsPath, when set, receives the run's step timings as a
 	// domain.TimingsReport, on a pass and a failure alike (#432).
 	timingsPath string
+	// proofKey is the proof key the caller chose (ADR 0010); tree adds a
+	// signed tree scope to a passing pre-push note. runner is the runner
+	// identity that scope binds, and means nothing without it.
+	proofKey domain.ProofKey
+	runner   string
+}
+
+// flagValue reads a "--name VALUE" or "--name=VALUE" flag at args[*i],
+// advancing *i past a separate value. ok is false when args[*i] is not name.
+func flagValue(args []string, i *int, name string) (value string, ok bool, err error) {
+	a := args[*i]
+	switch {
+	case a == name:
+		if *i+1 >= len(args) {
+			return "", true, fmt.Errorf("%s needs a value", name)
+		}
+		*i++
+		value = args[*i]
+	case strings.HasPrefix(a, name+"="):
+		value = strings.TrimPrefix(a, name+"=")
+	default:
+		return "", false, nil
+	}
+	if value == "" {
+		return "", true, fmt.Errorf("%s needs a value", name)
+	}
+	return value, true, nil
 }
 
 // parseRunArgs reads the flags after the hook name. It is parsed by hand
 // rather than through a FlagSet because the hook name is positional and git
 // invokes this with its own argv.
 func parseRunArgs(args []string) (runOptions, error) {
-	var opts runOptions
+	opts := runOptions{proofKey: domain.ProofKeyCommit}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if v, ok, err := flagValue(args, &i, "--proof-key"); ok {
+			if err != nil {
+				return opts, err
+			}
+			if opts.proofKey, err = domain.ParseProofKey(v); err != nil {
+				return opts, err
+			}
+			continue
+		}
+		if v, ok, err := flagValue(args, &i, "--runner"); ok {
+			if err != nil {
+				return opts, err
+			}
+			opts.runner = v
+			continue
+		}
 		switch {
 		case a == "--attest-only":
 			opts.attestOnly = true
@@ -48,6 +91,12 @@ func parseRunArgs(args []string) (runOptions, error) {
 		default:
 			return opts, fmt.Errorf("unknown argument %q", a)
 		}
+	}
+	if opts.runner != "" && opts.proofKey != domain.ProofKeyTree {
+		return opts, errors.New("--runner binds a tree-scoped proof; it needs --proof-key tree")
+	}
+	if opts.proofKey == domain.ProofKeyTree && strings.TrimSpace(opts.runner) == "" {
+		return opts, errors.New("--proof-key tree needs --runner ID: the runner identity covers the toolchain and environment the probe cannot see")
 	}
 	return opts, nil
 }

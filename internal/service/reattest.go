@@ -81,6 +81,10 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 	// to this commit they would read as edited. They stay, signed and intact,
 	// in the carried original (ADR 0009).
 	rec.Timings = nil
+	// Likewise the tree scope: its signature binds the source record's
+	// digest, and a re-attestation is never a tree proof (ADR 0010 §7). The
+	// source's scope stays, signed and intact, in the carried original.
+	rec.TreeScope = nil
 
 	// Sign as ourselves ON TOP when we can. This is not what makes the
 	// re-attestation trustworthy any more — the carried original is — but it

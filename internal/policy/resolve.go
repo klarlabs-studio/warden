@@ -95,6 +95,8 @@ func Resolve(cfg domain.Config, in Input) domain.ResolvedPolicy {
 	// Materialize gitignored deps by default; symlink_deps: true opts out.
 	res.MaterializeDeps = cfg.SymlinkDeps == nil || !*cfg.SymlinkDeps
 	res.WriteSteps = stepSet(cfg.Writes)
+	res.CommitScopedSteps = stepSet(cfg.CommitScoped)
+	res.TreeSafeSteps = stepSet(cfg.TreeSafe)
 	resolveOverlays(&res, matches)
 	resolveProfile(&res, cfg)
 	res.Workspaces = resolveWorkspaces(cfg, in.Hook)

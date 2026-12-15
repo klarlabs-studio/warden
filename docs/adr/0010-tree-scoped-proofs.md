@@ -1,0 +1,221 @@
+# ADR 0010 — Tree-scoped proofs: a signed claim beside the record
+
+- Status: **Accepted**
+- Date: 2026-12-15
+- Issue: #431 (Throughput milestone; the warden half of klarlabs-studio/kiln#191, part of kiln#190)
+
+## Context
+
+A proof is a signed `RunRecord` in `refs/notes/warden`, bound to one commit by
+`commit_sha`, which sits inside the signed payload. That binding is the core
+invariant: `verify` accepts a record for commit C only when `rec.Attests(C)`.
+
+Commit binding costs Kiln a full gate run whenever a new commit has a tree
+byte-identical to one it has just proved. The common case is the push to
+`main` after an up-to-date merge: the merge commit's tree is the PR head's
+tree. On netrun that is about 20 minutes per merge.
+
+`reattest` already relocates a proof to a tree-identical commit, but it is a
+repair tool. It does not look at the environment the proof was made in, it
+does not know which steps read commit metadata, and it writes a note. Kiln
+needs a read-only question that it can ask before admitting a run: "does an
+existing proof cover C?"
+
+Two facts make a tree-identical proof unsafe to reuse without more checks:
+
+1. **The verdict depends on more than the tree.** It also depends on the
+   effective policy (which can differ between branches through `rules:`), on
+   the toolchain and platform that ran the steps, and on who ran them.
+2. **Some steps read the commit, not the tree.** `rebase` reads the remote
+   branch. `credentials` reads the change's diff. A `delta` security scan
+   reads a base. An agent step reviews the diff. Every shell step is handed
+   `WARDEN_BRANCH` and `WARDEN_CHANGED_FILES`, and can run `git log` or
+   `git describe`. A pass on P says nothing about what these would say for C.
+
+## Decision
+
+1. **Opt-in, and only by the caller.** The proof key is `commit` (the default)
+   or `tree`. It comes only from a command-line flag: `warden run --proof-key
+   tree` records a tree scope, and `warden verify --proof-key tree` accepts
+   one. Nothing in `.warden.yaml` turns tree mode on, so the commit under test
+   cannot enable reuse for itself. Kiln passes the flag from its own trusted
+   box config. Without the flag, nothing changes: no new field in the note, no
+   new check, the same verify result.
+
+2. **The note carries `tree_scope`, outside `SigningPayload`.** This follows
+   ADR 0009. An older warden drops the field and verifies the same bytes it
+   always did, so the note stays a valid commit-bound proof of P for every
+   verifier. Because an older warden ignores the field, it never reuses the
+   proof for C. It reports C as having no note, which fails closed. We did not
+   put the scope inside the payload: that would make every tree-scoped note
+   fail signature verification for any warden older than this one, including
+   when the note is verified only as a proof of P.
+
+3. **The tree scope has its own signature**, by the record's key, over
+   `"warden-tree-scope-v1\n" + JSON{record_digest, tree_scope}`.
+   `record_digest` is the SHA-256 of the record's `SigningPayload`, so the
+   scope is bound to every signed byte of exactly one record. It cannot be
+   moved onto another note, and editing any signed field voids it. The context
+   prefix keeps this signature in its own domain, apart from the record and
+   timings signatures. Only warden's in-process ed25519 key signs a scope. An
+   SSH signer can need a touch per signature (ADR 0009 §3), so with one the run
+   writes no scope and says so. Tree reuse is then unavailable for that repo.
+
+4. **What the scope binds.** `tree` is the commit's tree as git reports it.
+   `fingerprint` has these parts:
+   - `warden_version`: a different warden may judge the same policy
+     differently.
+   - `policy_digest`: the digest of the *resolved* policy (steps, commands,
+     agents, auto-fix budgets, approval, timeouts, caches, writes, profile,
+     execution and security-scan settings, matched rules, and the digest of the
+     whole merged configuration), with the risk class removed. The risk only
+     acts through the rules it matches, and those are bound. Every in-tree
+     script and config file is covered by `tree`.
+   - `tools`: for each executable a step's command starts, the name, the path
+     it resolved to on `PATH`, and the SHA-256 of that binary, as observed by
+     the run. A command word that is not a literal name (`$GIT`, `$(…)`) is
+     not probed: it is opaque (decision 5). Shell builtins (`read`, `printf`,
+     …) are not executables and are not probed. The probe reads past shell keywords (`exec`, `if`, `then`,
+     `while`, `!`, `time`, `command`) and assignments. It also reads past
+     executable wrappers (`env`, `timeout`, `nice`, `nohup`, `xargs`,
+     `stdbuf`, `ionice`) and their options: each wrapper is recorded together
+     with the command behind it. The shell that runs the commands is included.
+   - `platform`: `GOOS/GOARCH` of the warden that ran the gate.
+   - `runner`: the runner identity the caller declared with `--runner`. It is
+     **required and must not be empty**, on `run` and on `verify`. It is the
+     only cover for what the probe cannot see: tools a tool starts (`make` →
+     `go`), environment such as `GOFLAGS`, and a toolchain fetched at run time.
+     An empty identity would match any other empty one, so warden refuses it.
+     The signer is bound as well, through `record_digest`.
+
+   **Kiln precondition.** The runner ID Kiln passes must be a hash of the box
+   config, the toolchain pins and the relevant environment, so that any change
+   to them changes the ID and voids reuse. A hand-picked stable name such as
+   `kiln/netrun` does not meet this. kiln#191 implements it.
+
+   `commit_scoped` lists the run's steps that read commit metadata (decision
+   5). It is recorded for transparency, and verify recomputes it.
+
+5. **Commit-scoped steps never yield a reusable proof, and detection fails
+   closed.** Every shell step is handed `WARDEN_BRANCH` and
+   `WARDEN_CHANGED_FILES`, and can read git history. A step whose command
+   warden cannot see into could therefore pass on a feature branch and fail
+   on `main` with no visible sign. A script that runs stricter checks only on
+   `main` is the example. So a step is commit-scoped when:
+   - it is `rebase` or `credentials`;
+   - it is an agent step;
+   - it is `security-scan` in `delta` mode;
+   - `.warden.yaml` lists it under `commit_scoped:`;
+   - its command names `WARDEN_BRANCH`, `WARDEN_CHANGED_FILES`,
+     `WARDEN_FILES_TOUCHED` or `WARDEN_LINES_CHANGED`;
+   - its command runs any git subcommand outside a short list that reads only
+     the worktree, the index or HEAD's tree (`diff`, `status`, `ls-files`,
+     `ls-tree`, `grep` and the like). An alias, or `git` with no subcommand,
+     counts. Global options and their arguments (`-C dir`, `-c k=v`,
+     `--git-dir x`, …) are skipped to find the subcommand. Keywords and
+     wrappers are skipped as for the probe, so `exec git log` and
+     `env X=y git log` count;
+   - **unless declared `tree_safe:`**, its command is opaque, anywhere in the
+     line. Opaque means:
+     - a path (a script in the tree);
+     - a task or build runner (`make`, `just`, `task`, `mage`);
+     - a package-manager script (`npm`, `pnpm`, `yarn`, `npx`, `bun`,
+       `deno`);
+     - a shell or interpreter (`sh`, `bash`, `python`, `node`, …);
+     - `.`, `source`, `eval` or `trap`;
+     - `go run` or `cargo run`;
+     - a command word that is not a literal name: `$GIT`, `${GIT:-git}`,
+       `$(…)` or backticks.
+
+     Command substitutions are also read as commands of their own, as is the
+     target of `find -exec`/`-execdir`/`-ok`. `xargs` is read through as a
+     wrapper.
+   - **unless declared `tree_safe:`**, it is a custom step with no command,
+     which runs an external `warden-step-*` binary that is handed the branch
+     and the diff.
+
+   **Test and build runners are trusted, not inspected.** `go test`,
+   `cargo test` (including any `build.rs`), `pytest`, `uv run`,
+   `poetry run`, `bundle exec` and their like count as direct executables,
+   yet they run code from the tree. That code can read git history or the
+   `WARDEN_*` context like any script. warden does not look inside it. It
+   trusts these steps to depend only on the tree, and the tree hash binds
+   exactly that code. A test or build that reads git history (a version
+   stamp from `git describe`, a changelog check) or reads `WARDEN_BRANCH` /
+   `WARDEN_CHANGED_FILES` **must be listed under `commit_scoped:`**. This is
+   the repo author's responsibility, exactly as it is for a step's command.
+
+   `tree_safe:` is the repo author's assertion that an opaque step reads only
+   the tree. It lifts only the opaque default. It never overrides
+   `commit_scoped:`, a built-in classification, or a command that visibly
+   reads the commit. A step cannot be in both lists. In an `extends` chain the
+   child's list replaces the base's rather than accumulating, so no file
+   inherits assertions made about commands it may have redefined. The key
+   sits in the tree that P and C share, and its effect is in the policy
+   digest. It cannot turn reuse on: only the caller's flags do that.
+
+   Every step in the gate counts as required. The issue offers a second option,
+   rerunning those steps for C; that is left for later (#435). Refusal is the
+   safe subset. Listing a step under `commit_scoped:` can only narrow reuse.
+
+6. **Verify.** `warden verify --commit C --proof-key tree --branch B --key K` first verifies C as usual.
+   If C's own note verifies, that is the answer. Otherwise warden looks for a
+   noted commit P with `tree(P) == tree(C)` and accepts its record only if
+   *all* of these hold. Each failure is reported by name:
+   - P's record attests P (evidence chain intact and bound to P), its
+     signature verifies, and its signer is pinned with an explicit `--key`.
+     The `trusted_keys` roster of the checkout under test is not accepted.
+     Tree reuse without a pinned signer is refused outright.
+
+     **The fork exclusion rests on the key, and only on the key.** The record
+     carries no trust or fork marker. "A fork's run is never eligible" holds
+     only if a run of untrusted code (a fork PR, or any job without a
+     trusted base) is never signed with a key the verifier pins. The
+     consumer has to guarantee this. Kiln must sign untrusted runs with a key
+     that is not pinned for reuse, or not sign them at all. Recorded on
+     kiln#191.
+   - The record is local (not an external-run attestation), full-scope, and
+     not itself a re-attestation.
+   - The tree scope is present, its version is known, and its signature
+     verifies under the record's key.
+   - `tree_scope.tree` equals tree(C) and tree(P), as read from git.
+   - The scope lists no commit-scoped step, and none of the steps in C's
+     recomputed policy is commit-scoped.
+   - The fingerprint equals the one warden computes for C on this machine.
+     C's policy is resolved from the configuration committed at C, for the
+     branch named by `--branch`, with the diff and risk the pre-push gate would
+     compute for C against `<remote>/<branch>`. `--branch` and `--runner` are
+     required. The tools are probed on this machine, the platform is this
+     warden's, and the runner is the `--runner` passed to verify.
+
+   The result names P as the proven commit (`proven_commit` in `--json`) and
+   reports how the proof was reached (`proof_key: tree`). A rejected candidate
+   is reported with its reasons, so that "refused" and "no proof" read as
+   different outcomes.
+
+7. **Re-attestation drops the tree scope.** The scope's signature binds the
+   record digest, which re-attestation changes. A copied scope would read as
+   tampered, and tree reuse of a re-attestation is refused anyway.
+
+## Consequences
+
+- A repo whose pre-push gate contains `rebase`, `credentials`, a delta
+  `security-scan` or an agent step gets no reuse. warden's own gate is one of
+  these. This is deliberate: those verdicts depend on the commit's history or
+  diff. The run says why the scope is not reusable.
+- The tool probe sees the executables a command line starts, wrappers
+  included. It does not see what they start in turn, environment variables
+  such as `GOFLAGS`, or a toolchain fetched at run time. The required `runner`
+  identity covers these, which is why §4 makes its derivation a Kiln
+  precondition.
+- Failing closed costs reuse in repos whose steps are `make` targets or
+  scripts until they declare `tree_safe:`. That is the intended trade: a
+  wrong `tree_safe:` is an explicit statement somebody committed, while a
+  wrong guess by warden would be silent.
+- A proof is reusable only by a verifier on a matching platform with matching
+  tools. In practice that is the box that made it. That is the intended use.
+- `commit_scoped:` and `tree_safe:` are new `.warden.yaml` keys. An older
+  warden rejects a config that uses either, as with any new key: release
+  first, then adopt them.
+- `reattest` keeps its existing behaviour. It does not consult
+  commit-scoped steps, which is now an inconsistency; see #436.

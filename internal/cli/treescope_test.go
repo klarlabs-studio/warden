@@ -1,0 +1,149 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"runtime"
+	"strings"
+	"testing"
+
+	"go.klarlabs.de/warden/internal/domain"
+)
+
+func TestParseRunArgs_ProofKey(t *testing.T) {
+	cases := []struct {
+		args   []string
+		key    domain.ProofKey
+		runner string
+		bad    bool
+	}{
+		{args: nil, key: domain.ProofKeyCommit},
+		{args: []string{"--proof-key", "tree"}, bad: true}, // a tree scope needs a runner identity
+		{args: []string{"--proof-key=commit"}, key: domain.ProofKeyCommit},
+		{args: []string{"--proof-key", "tree", "--runner", "kiln/netrun"}, key: domain.ProofKeyTree, runner: "kiln/netrun"},
+		{args: []string{"--proof-key=tree", "--runner=kiln/netrun"}, key: domain.ProofKeyTree, runner: "kiln/netrun"},
+		{args: []string{"--proof-key"}, bad: true},
+		{args: []string{"--proof-key", "branch"}, bad: true},
+		{args: []string{"--runner"}, bad: true},
+		{args: []string{"--runner", "kiln"}, bad: true}, // a runner identity binds only a tree scope
+	}
+	for _, c := range cases {
+		opts, err := parseRunArgs(c.args)
+		if c.bad {
+			if err == nil {
+				t.Errorf("%v: want an error", c.args)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%v: %v", c.args, err)
+			continue
+		}
+		if opts.proofKey != c.key || opts.runner != c.runner {
+			t.Errorf("%v: got %+v", c.args, opts)
+		}
+	}
+}
+
+func TestCmdRun_ProofKeyIsForPrePush(t *testing.T) {
+	repoWithConfig(t, "")
+	var out, errb bytes.Buffer
+	if code := cmdRun([]string{"pre-commit", "--proof-key", "tree", "--runner", "r"}, &out, &errb); code != 2 {
+		t.Fatalf("exit %d, want 2\n%s", code, errb.String())
+	}
+}
+
+func TestCmdVerify_TreeKeyInvocations(t *testing.T) {
+	repoWithConfig(t, "")
+	for _, args := range [][]string{
+		{"--proof-key", "bogus"},
+		{"--proof-key", "tree", "--key", "abc"},                                        // no --branch
+		{"--proof-key", "tree", "--branch", "main"},                                    // no pinned key: the roster is the checkout's
+		{"--proof-key", "tree", "--branch", "main", "--key", "abc", "--range", "a..b"}, // single commit only
+		{"--proof-key", "tree", "--branch", "main", "--key", "abc", "--allow-external"},
+		{"--proof-key", "tree", "--branch", "main", "--key", "abc", "--min-profile", "strict"},
+		{"--branch", "main"}, // only means something under the tree key
+		{"--runner", "kiln"}, // likewise
+	} {
+		var out, errb bytes.Buffer
+		if code := cmdVerify(args, &out, &errb); code != 2 {
+			t.Errorf("%v: exit %d, want 2\n%s%s", args, code, out.String(), errb.String())
+		}
+	}
+}
+
+// End to end on a real repository, without WARDEN_E2E: a gate run asked for
+// the tree key proves P; C, a new commit with P's tree, verifies through P's
+// proof under the tree key, and only under it.
+func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell check")
+	}
+	t.Setenv("WARDEN_CONFIG_DIR", t.TempDir())
+	dir := repoWithConfig(t, "steps: { pre_push: [probe] }\ncommands: { probe: 'true' }\nrules: []\nnotify: false\n")
+	gitIn(t, dir, "add", ".warden.yaml")
+	gitIn(t, dir, "commit", "--no-verify", "-m", "P")
+	p := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	branch := strings.TrimSpace(gitOut(t, dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	remote := t.TempDir()
+	gitIn(t, remote, "init", "--bare")
+	gitIn(t, dir, "remote", "add", "origin", remote)
+	gitIn(t, dir, "push", "--no-verify", "origin", branch)
+
+	var out, errb bytes.Buffer
+	if code := cmdRun([]string{"pre-push", "--attest-only", "--proof-key", "tree", "--runner", "test-runner"}, &out, &errb); code != 0 {
+		t.Fatalf("prove P: exit %d\n%s\n%s", code, out.String(), errb.String())
+	}
+	if strings.Contains(out.String(), "tree-scoped proof not recorded") {
+		t.Fatalf("no tree scope written:\n%s", out.String())
+	}
+	gitIn(t, dir, "commit", "--allow-empty", "--no-verify", "-m", "C: same tree")
+	c := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+
+	key := signerFingerprint(t)
+	verify := func(args ...string) (int, verifyExport) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		code := cmdVerify(append([]string{"--commit", c, "--json", "--key", key}, args...), &out, &errb)
+		var exp verifyExport
+		if err := json.Unmarshal(out.Bytes(), &exp); err != nil {
+			t.Fatalf("verify %v: %v\n%s\n%s", args, err, out.String(), errb.String())
+		}
+		return code, exp
+	}
+
+	// The default proof key: C is unverified, exactly as before.
+	if code, exp := verify(); code != 1 || exp.Validated || exp.ProvenCommit != "" {
+		t.Fatalf("commit key: exit %d, %+v", code, exp)
+	}
+	code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner")
+	if code != 0 || !exp.Validated || exp.ProofKey != "tree" || exp.ProvenCommit != p || exp.Commit != c {
+		t.Fatalf("tree key: exit %d, %+v", code, exp)
+	}
+	// Another runner identity is another fingerprint.
+	code, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "other")
+	if code != 1 || exp.Validated || len(exp.TreeRefusals) != 1 || exp.TreeRefusals[0].Commit != p ||
+		!strings.Contains(strings.Join(exp.TreeRefusals[0].Reasons, ";"), "runner") {
+		t.Fatalf("other runner: exit %d, %+v", code, exp)
+	}
+
+	// The human output names the proven commit.
+	var human, errh bytes.Buffer
+	if code := cmdVerify([]string{"--commit", c, "--key", key, "--proof-key", "tree", "--branch", branch, "--runner", "test-runner"}, &human, &errh); code != 0 ||
+		!strings.Contains(human.String(), "proven by "+p[:12]) {
+		t.Fatalf("exit %d, output:\n%s%s", code, human.String(), errh.String())
+	}
+}
+
+func signerFingerprint(t *testing.T) string {
+	t.Helper()
+	svc, err := newService(autoApprover{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, _ := svc.SigningKey()
+	if pub == "" {
+		t.Fatal("no signing key")
+	}
+	return domain.KeyFingerprint(pub)
+}

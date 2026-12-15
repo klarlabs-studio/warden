@@ -179,6 +179,13 @@ type RunRecord struct {
 	// instead (see RunTimings). Nil on every note written before it existed,
 	// and omitempty so such a note is unchanged.
 	Timings *RunTimings `json:"timings,omitempty"`
+	// TreeScope, when set, is the run's tree-scoped claim (ADR 0010): the
+	// commit's tree and the fingerprint its verdict depends on, signed apart
+	// from the record. Like Timings it is EXCLUDED from SigningPayload, so an
+	// older verifier reads a plain commit-bound proof and never reuses it for
+	// another commit. Written only when the caller asked for the tree proof
+	// key, and omitempty so every other note is unchanged.
+	TreeScope *TreeScope `json:"tree_scope,omitempty"`
 	// PublicKey is the signer's public key (§9). Its encoding follows Algorithm:
 	// a base64 ed25519 key for warden's own signer, or an authorized_keys-style
 	// "ssh-ed25519 AAAA…" line for an SSH signer. It is covered by Signature, so
@@ -235,6 +242,9 @@ func (r RunRecord) SigningPayload() ([]byte, error) {
 	// are metadata: nothing a verifier decides may depend on them. They are
 	// signed separately (see TimingsSigningPayload).
 	r.Timings = nil
+	// The tree scope is excluded for the same version-skew reason. It is
+	// signed separately, over a digest of this payload (TreeScopeSigningPayload).
+	r.TreeScope = nil
 	return json.Marshal(r)
 }
 

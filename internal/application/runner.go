@@ -102,6 +102,10 @@ type RunResult struct {
 	// unsigned under a signed record (see Runner.signTimings). A notice, not a
 	// warning: nothing about the run or its note is degraded.
 	TimingsUnsigned string
+	// TreeScopeNotice, when set, says why a run asked for the tree proof key
+	// wrote no tree scope, or why the scope it wrote is not reusable (ADR
+	// 0010). A notice: the verdict and the commit-bound proof are unaffected.
+	TreeScopeNotice string
 	// Blocker names the environmental obstacle that ended a failed run (a tool's
 	// lock, a missing toolchain) rather than the change itself. BlockerNone means
 	// the verdict is about the change. Delivery maps it to a distinct exit code.
@@ -128,6 +132,10 @@ type Runner struct {
 	// signed. A nil Signer (or a signing failure) leaves the note unsigned, and
 	// the run says so — see sign and Config.Signing.
 	Signer Signer
+	// Toolchain is optional: it observes the executables and platform a tree
+	// scope fingerprints. Without it a run asked for the tree proof key
+	// records no scope, and says so.
+	Toolchain Toolchain
 	// SBOM is optional: when set, a passing pre-push run records its dependency
 	// lockfile digests in the provenance note.
 	SBOM SBOM
@@ -174,6 +182,14 @@ type Settings struct {
 	// already published — it is what triggered the job — and a gate that pushed
 	// from CI would race the next human push and fail on a stale ref.
 	AttestOnly bool
+	// ProofKey is the proof key the CALLER chose (ADR 0010). ProofKeyTree
+	// adds a signed tree scope to a passing pre-push note so a commit with the
+	// same tree can reuse it. It comes from a flag, never from .warden.yaml:
+	// the commit under test must not be able to enable reuse for itself.
+	ProofKey domain.ProofKey
+	// RunnerID is the runner identity the caller declared, bound into the
+	// tree scope's fingerprint. Empty is allowed and must match empty.
+	RunnerID string
 }
 
 // Run executes the pipeline for hook against the repository.
@@ -295,11 +311,7 @@ func (r *Runner) run(ctx context.Context, hook domain.Hook, predictOnly bool) (R
 	if err != nil {
 		return RunResult{}, err
 	}
-	risk := cfg.Risk.Thresholds().Classify(diff)
-
-	resolved := policy.Resolve(cfg, policy.Input{Hook: hook, Branch: branch, Paths: diff.Paths, Risk: risk})
-	resolved.Commands = cfg.Commands
-	resolved.AgentCommands = cfg.AgentCommands
+	resolved := EffectivePolicy(cfg, hook, branch, diff)
 
 	if predictOnly {
 		var selected []domain.StepName
@@ -438,8 +450,9 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// run is declared here so the deferred projection below can give a result
 	// that an error emptied the run's identity and timings back.
 	var run *domain.Run
-	var timingsUnsigned string
+	var timingsUnsigned, treeScopeNotice string
 	defer func() {
+		res.TreeScopeNotice = treeScopeNotice
 		res.PushPerformed = pushPerformed
 		res.Provenance = provenance
 		res.AttestOnly = r.Settings.AttestOnly
@@ -626,6 +639,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// Timings are signed after, and apart from, the record: they sit outside
 	// its payload so older verifiers keep verifying it (see RunTimings).
 	timingsUnsigned = r.signTimings(record)
+	// The tree scope likewise, after the record is signed: it binds a digest
+	// of the record's payload, and it exists only when the caller asked.
+	if shaErr == nil {
+		treeScopeNotice = r.attachTreeScope(record, resolved, finalSHA)
+	}
 	if reason != "" {
 		// An affected scope was only selected because a signer was available
 		// (see selectAtPrePush). If signing failed after all, the partial
