@@ -22,6 +22,22 @@ All notable changes to warden are documented here. The format follows
   says so. A run that ends in an infrastructure error still reports its
   timings, with the outcome `error`. A re-attestation carries no timings of
   its own. Timings never change pass or fail (ADR 0009).
+- **Tree-scoped proofs (#431).** A caller can now reuse a proof for a new
+  commit with an identical tree, such as an up-to-date merge.
+  `warden run pre-push --proof-key tree [--runner ID]` adds a signed
+  `tree_scope` beside the note. It records the tree and a fingerprint of the
+  resolved policy, the warden version, the step commands' executables, the
+  platform and the runner identity.
+  `warden verify --proof-key tree --branch B --key K` accepts that proof for
+  the new commit, and names the proven commit (`proven_commit`), only when the
+  tree and the whole fingerprint match, the signer is pinned, the proof is a
+  local full-scope run, and no step is commit-scoped. Otherwise it lists every
+  reason the proof was refused. The scope sits outside the signed payload, so
+  older verifiers read the note as a plain proof of its own commit. Default
+  behaviour is unchanged: nothing is recorded or reused without the flags, and
+  `.warden.yaml` cannot turn the mode on. A new `commit_scoped:` key marks
+  steps whose verdict reads the commit. An older warden rejects a config that
+  uses it, so release first (ADR 0010).
 
 ## [0.48.2] - 2026-12-11
 

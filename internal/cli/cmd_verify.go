@@ -38,10 +38,20 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	// the checks" and upgrading must not quietly widen that.
 	allowExternal := fs.Bool("allow-external", false, "also accept an attestation of an EXTERNAL CI run, not just a local warden run")
 	requireExternal := fs.Bool("require-external", false, "accept ONLY an external CI-run attestation (for a branch where CI is the attester of record)")
+	// Tree-keyed reuse (ADR 0010) is the caller's choice alone: these flags,
+	// never .warden.yaml, so the commit under test cannot enable it.
+	proofKeyFlag := fs.String("proof-key", "commit", "commit: accept only the commit's own note; tree: also accept a trusted proof of another commit with the same tree and a matching fingerprint (needs --branch and --key)")
+	treeBranch := fs.String("branch", "", "with --proof-key tree: the branch the commit is gated for, which decides its effective policy")
+	treeRunner := fs.String("runner", "", "with --proof-key tree: the runner identity the proof must have recorded")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if rejectExtraArgs(fs, stderr, "verify", "commit") {
+		return 2
+	}
+	proofKey, err := domain.ParseProofKey(*proofKeyFlag)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "warden: %v\n", err)
 		return 2
 	}
 
@@ -88,6 +98,11 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
+	treeReq := treeVerifyRequest{key: proofKey, branch: *treeBranch, runner: *treeRunner}
+	if msg := treeReq.refuse(*keys, *rangeSpec, requirementsSet || containerStepsSet || len(mins) > 0, *allowExternal || *requireExternal); msg != "" {
+		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
+		return 2
+	}
 	svc, err := newService(autoApprover{})
 	if err != nil {
 		return fail(stderr, err)
@@ -109,6 +124,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	trusted, fromRoster := resolveTrustedKeys(svc, *keys)
 	var res service.VerifyResult
 	switch {
+	case proofKey == domain.ProofKeyTree:
+		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner}, trusted...)
 	case requirementsSet:
 		res, err = svc.VerifyRequirementsWithProfiles(*commit, policy, requirements, mins, trusted...)
 	case len(mins) > 0:
@@ -149,6 +166,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stdout, "unverified %s — required trusted container execution evidence is missing or does not match; run the checks\n", short(res.SHA))
 		case signatureMissing:
 			_, _ = fmt.Fprintf(stdout, "unverified %s — a valid signature is required\n", short(res.SHA))
+		case proofKey == domain.ProofKeyTree:
+			printVerifyTree(stdout, res, len(trusted) > 0)
 		default:
 			printVerify(stdout, res, len(trusted) > 0)
 			if res.Validated {
@@ -722,6 +741,19 @@ type verifyExport struct {
 	// affects validated, trusted or the exit code.
 	Timings       *domain.RunTimings `json:"timings,omitempty"`
 	TimingsSigned *bool              `json:"timings_signed,omitempty"`
+	// ProofKey and ProvenCommit are set only by --proof-key tree (ADR 0010):
+	// how a validated verdict was reached, and the commit whose proof it
+	// rests on — commit itself, or another commit with the same tree.
+	ProofKey     string `json:"proof_key,omitempty"`
+	ProvenCommit string `json:"proven_commit,omitempty"`
+	// TreeRefusals are the tree-identical proofs that were refused, with
+	// every reason, so "refused" reads apart from "no proof".
+	TreeRefusals []treeRefusalExport `json:"tree_refusals,omitempty"`
+}
+
+type treeRefusalExport struct {
+	Commit  string   `json:"commit"`
+	Reasons []string `json:"reasons"`
 }
 
 func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim service.ScopeClaim, containerMissing, signatureMissing bool) int {
@@ -741,6 +773,13 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	if res.Record != nil && res.Record.Timings != nil {
 		signed := res.Record.TimingsSigned()
 		out.Timings, out.TimingsSigned = res.Record.Timings, &signed
+	}
+	out.ProofKey, out.ProvenCommit = string(res.ProofKey), res.ProvenCommit
+	for _, c := range res.TreeCandidates {
+		out.TreeRefusals = append(out.TreeRefusals, treeRefusalExport{Commit: c.Commit, Reasons: c.Refusals})
+	}
+	if res.TreeRefusal != "" && !res.Validated {
+		out.Failures = append(out.Failures, res.TreeRefusal)
 	}
 	switch {
 	case res.Validated:

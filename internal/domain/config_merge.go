@@ -53,6 +53,9 @@ func (c Config) OverlayOnto(base Config) Config {
 	// a child must not be able to silently drop a base's writer marking and let a
 	// tree-mutating step race a concurrent check.
 	out.Writes = unionStrings(base.Writes, c.Writes)
+	// CommitScoped unions for the same reason: it only ever narrows proof
+	// reuse, so a child must not be able to drop a base's marking.
+	out.CommitScoped = unionStrings(base.CommitScoped, c.CommitScoped)
 
 	// Risk merges field-by-field: a child that sets only one threshold must not
 	// discard the base's other threshold (a whole-struct replace would zero the

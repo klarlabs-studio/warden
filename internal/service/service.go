@@ -23,6 +23,7 @@ import (
 	"go.klarlabs.de/warden/internal/infrastructure/sbom"
 	"go.klarlabs.de/warden/internal/infrastructure/signing"
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
+	"go.klarlabs.de/warden/internal/infrastructure/toolchain"
 	"go.klarlabs.de/warden/internal/infrastructure/workspace"
 	"go.klarlabs.de/warden/internal/policy"
 )
@@ -37,8 +38,11 @@ type Service struct {
 	forge   *forge.GH
 	runner  *application.Runner
 	signer  provenanceSigner
-	version string
-	remote  string
+	// toolchain observes this machine's executables and platform for a tree
+	// scope's fingerprint, at run and at verify (ADR 0010).
+	toolchain application.Toolchain
+	version   string
+	remote    string
 }
 
 // New opens the repository containing startDir and wires the full pipeline.
@@ -68,6 +72,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 		SBOM:       sbom.New(),
 		Workspaces: workspace.NewRunSource(repo),
 		BuildCache: buildcache.Manager{},
+		Toolchain:  toolchain.Prober{},
 		Settings:   application.Settings{Version: version, Remote: DefaultRemote},
 	}
 	// Provenance signing is best-effort: if the key can't be loaded (e.g. a
@@ -80,7 +85,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 			factory.WithPredictions(cache.OpenPredictions(gitDir, version, signer))
 		}
 	}
-	return &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, version: version, remote: DefaultRemote}, nil
+	return &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}, nil
 }
 
 // BuildCacheDir is the clone's build-cache directory, the one runs redirect
@@ -310,6 +315,13 @@ func (s *Service) SetObserver(o application.Observer) { s.runner.Observer = o }
 // SetAttestOnly makes the next run gate and attest WITHOUT moving or pushing the
 // branch — the CI post-merge mode. See application.Settings.AttestOnly.
 func (s *Service) SetAttestOnly(v bool) { s.runner.Settings.AttestOnly = v }
+
+// SetProofKey sets the proof key the next run records under, and the runner
+// identity a tree scope binds (ADR 0010). Both come from the caller's flags.
+func (s *Service) SetProofKey(key domain.ProofKey, runner string) {
+	s.runner.Settings.ProofKey = key
+	s.runner.Settings.RunnerID = runner
+}
 
 // StepsList returns the configured (or default) step subset for each hook.
 func (s *Service) StepsList() (preCommit, prePush []domain.StepName, err error) {

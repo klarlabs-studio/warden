@@ -45,6 +45,19 @@ type VerifyResult struct {
 	// rather than "unverified", which would send someone looking for a note
 	// that is sitting right there.
 	ScopeRefused bool
+	// ProofKey and ProvenCommit are set by a tree-keyed verify
+	// (VerifyTreeKeyed) on a validated result: how the proof was reached, and
+	// the commit it was made for — SHA itself under the commit key, another
+	// commit with the same tree under the tree key (ADR 0010). Empty from
+	// every other verify, which only ever accepts SHA's own note.
+	ProofKey     domain.ProofKey
+	ProvenCommit string
+	// TreeCandidates are the tree-identical proofs a tree-keyed verify
+	// refused, each with its reasons, and TreeRefusal a reason that refused
+	// tree reuse before any candidate was considered. Kept apart from "no
+	// proof", which has no candidates at all.
+	TreeCandidates []TreeCandidate
+	TreeRefusal    string
 	// Conformance holds one report per minimum compliance profile the caller
 	// demanded (--min-profile, or a version 2 requirements file). Empty when
 	// none was demanded.

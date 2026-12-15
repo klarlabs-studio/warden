@@ -739,6 +739,7 @@ steps:
   pre_push: [intent, rebase, review, test, document, lint, credentials]   # credentials: refuse a push carrying a secret (see below)
 parallel: true   # default — run independent checks concurrently (see below)
 writes: [codegen]   # steps whose tree writes must be KEPT — run as sequential barriers (not isolated/discarded)
+commit_scoped: [changelog]   # steps whose verdict reads the commit, not just its tree — never reused by a tree-scoped proof (see below)
 symlink_deps: false   # default false = copy node_modules into the worktree (works with Turbopack); true = fast symlink
 timeouts: { test: "5m", review: "2m" }   # kill + fail a step that hangs longer than this ("0" = no limit; a malformed value is rejected at load, never silently unlimited)
 notify: true     # default — desktop notification after a slow interactive pre-push (a failed/blocked push always notifies)
@@ -872,6 +873,63 @@ or a confirming agent would otherwise prompt twice on every push. Its timings
 are then written unsigned, and the run says so. A run that ends in an
 infrastructure error still writes its timings, with the outcome `error`.
 Timings are metadata and never change whether a commit verifies (ADR 0009).
+
+### Tree-scoped proofs
+
+A proof is bound to one commit. When a new commit has exactly the tree of a
+proven one, as the merge commit of an up-to-date PR does, a runner can ask
+warden to accept the existing proof instead of gating again. This is opt-in,
+and only by the caller: flags turn it on, and nothing in `.warden.yaml` can.
+
+```sh
+# the gate run records a tree scope beside its proof
+warden run pre-push --attest-only --proof-key tree --runner kiln/netrun
+# a later commit with the same tree verifies through it
+warden verify --commit "$C" --proof-key tree --branch main --runner kiln/netrun --key <fingerprint>
+```
+
+The scope binds:
+
+- the tree;
+- the resolved policy (steps, commands, the rules the branch and diff match,
+  and the whole merged config);
+- the warden version;
+- the path and SHA-256 of every executable the step commands start;
+- the platform;
+- the caller's runner identity.
+
+It carries its own signature, made by the record's key over a digest of the
+record. The scope sits outside the record's signed payload, so an older warden
+reads the note as an ordinary proof of its own commit and never reuses it.
+
+Verify reuses a proof only when all of these hold:
+
+- it attests its own commit;
+- its signature verifies and its key is pinned with `--key` (a fork's run never
+  qualifies);
+- it is a local, full-scope run, not a re-attestation;
+- the scope's signature verifies;
+- the trees are identical;
+- the fingerprint equals the one warden computes for the new commit on this
+  machine, for the branch named;
+- no step is commit-scoped.
+
+The output then names the commit the proof was made for (`proven_commit` in
+`--json`). A refused proof is listed with every reason it was refused.
+
+A step is commit-scoped when its verdict reads the commit and not only its
+tree. That covers:
+
+- `rebase` and `credentials`;
+- agent steps;
+- a `delta` security scan;
+- any command that names `WARDEN_BRANCH` or `WARDEN_CHANGED_FILES` or runs
+  `git log`, `git describe` and similar;
+- any step listed under `commit_scoped:`.
+
+List a step there when a script it runs reads commit history itself. A gate
+with a commit-scoped step yields no reusable proof, and the run says so. See
+ADR 0010 for what the fingerprint cannot see.
 
 ### Step cache
 

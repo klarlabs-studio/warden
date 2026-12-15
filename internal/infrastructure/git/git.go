@@ -467,3 +467,42 @@ func splitLines(s string) []string {
 	}
 	return out
 }
+
+// MergeBaseOf is the best common ancestor of two revisions, for a caller that
+// asks about a commit other than HEAD (MergeBase is HEAD-relative).
+func (r *Repo) MergeBaseOf(a, b string) (string, error) {
+	return r.run("merge-base", a, b)
+}
+
+// TreesOf maps each commit to its tree in one `git cat-file --batch-check`,
+// so a search over every noted commit costs one process, not one per note. A
+// commit that no longer exists is left out of the map.
+func (r *Repo) TreesOf(commits []string) (map[string]string, error) {
+	out := make(map[string]string, len(commits))
+	if len(commits) == 0 {
+		return out, nil
+	}
+	var req strings.Builder
+	for _, c := range commits {
+		req.WriteString(c)
+		req.WriteString("^{tree}\n")
+	}
+	cmd := gitCmd(r.Dir, "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	cmd.Stdin = strings.NewReader(req.String())
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("git cat-file --batch-check: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
+	if len(lines) != len(commits) {
+		return nil, fmt.Errorf("git cat-file --batch-check: %d answers for %d commits", len(lines), len(commits))
+	}
+	for i, line := range lines {
+		// "<tree> tree" for a commit that exists; "<input> missing" otherwise.
+		if f := strings.Fields(line); len(f) == 2 && f[1] == "tree" {
+			out[commits[i]] = f[0]
+		}
+	}
+	return out, nil
+}

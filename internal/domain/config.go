@@ -108,6 +108,16 @@ type Config struct {
 	// concurrent lint/test never reads a half-written tree. e.g. `writes: [codegen]`.
 	Writes []string `yaml:"writes"`
 
+	// CommitScoped lists steps whose verdict depends on the commit rather than
+	// only on its tree: a commit-message lint, a signed-commit check, a version
+	// from `git describe`, a changelog from history, anything that reads the
+	// parent commits or the WARDEN_BRANCH / WARDEN_CHANGED_FILES context. A run
+	// containing one never yields a reusable tree-scoped proof (ADR 0010).
+	// warden already classifies rebase, credentials, agent steps, a delta
+	// security-scan and commands that visibly read that context; list a step
+	// here when a script it runs does so internally. e.g. `commit_scoped: [changelog]`.
+	CommitScoped []string `yaml:"commit_scoped,omitempty" json:"CommitScoped,omitempty"`
+
 	// AgentCommands maps an agent name (as selected by `agent` or a rule's
 	// per-step agent override) to the shell command that invokes it. The
 	// template may reference {prompt}, {step}, and {repo}; e.g.
@@ -301,6 +311,11 @@ func (c Config) Validate() error {
 	for _, n := range c.Writes {
 		if !StepName(n).Valid() {
 			return fmt.Errorf("invalid step name %q in writes", n)
+		}
+	}
+	for _, n := range c.CommitScoped {
+		if !StepName(n).Valid() {
+			return fmt.Errorf("invalid step name %q in commit_scoped", n)
 		}
 	}
 	for i, r := range c.Rules {

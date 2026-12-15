@@ -54,6 +54,12 @@ type ResolvedPolicy struct {
 	// They run as sequential barriers, never in a parallel batch — the escape
 	// hatch for a custom step (codegen, formatter) that writes the worktree.
 	WriteSteps map[StepName]bool
+	// CommitScopedSteps are steps the config declared commit-scoped
+	// (Config.CommitScoped): their verdict depends on the commit, not only its
+	// tree, so a run containing one yields no reusable tree proof (ADR 0010).
+	// See CommitScoped for the steps warden classifies itself. The JSON tag
+	// keeps policy_explain output unchanged for a repo that declares none.
+	CommitScopedSteps map[StepName]bool `json:"CommitScopedSteps,omitempty"`
 	// Profile is the compliance profile in force, or nil when the config names
 	// none. The JSON tag keeps the MCP policy_explain output of an unprofiled
 	// repo exactly as it was.

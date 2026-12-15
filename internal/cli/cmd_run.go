@@ -133,6 +133,10 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "warden: --attest-only applies to pre-push (it is the hook that writes the note)")
 		return 2
 	}
+	if opts.proofKey == domain.ProofKeyTree && hook != domain.PrePush {
+		_, _ = fmt.Fprintln(stderr, "warden: --proof-key tree applies to pre-push (it is the hook that writes the note)")
+		return 2
+	}
 
 	// An upgrade leaves every shim pinning the previous version, and the shim
 	// says so on every single run until someone repins by hand. Since a warden
@@ -195,7 +199,9 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// path and non-interactive streams (CI, agents) print inline (§4.4).
 	// --attest-only is a CI mode and never wants the TUI.
 	// So does a run whose timings a machine is collecting.
-	if hook == domain.PrePush && isInteractive() && !attestOnly && opts.timingsPath == "" {
+	// A tree-keyed run likewise: it is a runner's mode, and its notice must
+	// reach the output.
+	if hook == domain.PrePush && isInteractive() && !attestOnly && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
 		return runWithTUI(ctx, hook, stdout, stderr)
 	}
 
@@ -204,6 +210,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	svc.SetAttestOnly(attestOnly)
+	svc.SetProofKey(opts.proofKey, opts.runner)
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
 
 	// Every non-interactive gate run publishes to the attach socket, so another
@@ -576,6 +583,9 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 	renderTimings(stdout, res.Timings)
 	if res.TimingsUnsigned != "" {
 		_, _ = fmt.Fprintf(stdout, "warden: %s\n", res.TimingsUnsigned)
+	}
+	if res.TreeScopeNotice != "" {
+		_, _ = fmt.Fprintf(stdout, "warden: %s\n", res.TreeScopeNotice)
 	}
 	printWarnings(stdout, res)
 	noteGitPushError(stdout, res)
