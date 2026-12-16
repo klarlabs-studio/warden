@@ -77,22 +77,28 @@ func newTreeFixture(t *testing.T, config string) *treeFixture {
 // by the service's key, after letting mutate adjust record and scope.
 func (f *treeFixture) prove(t *testing.T, branch string, mutate func(rec *domain.RunRecord)) {
 	t.Helper()
-	fp, _, err := f.svc.treeFingerprint(f.p, branch, f.opts.Runner)
+	f.proveAt(t, f.p, branch, mutate)
+}
+
+// proveAt writes the note a tree-keyed gate run on commit p writes.
+func (f *treeFixture) proveAt(t *testing.T, p, branch string, mutate func(rec *domain.RunRecord)) {
+	t.Helper()
+	fp, _, err := f.svc.treeFingerprint(p, branch, f.opts.Runner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree, err := f.svc.repo.TreeSHA(f.p)
+	tree, err := f.svc.repo.TreeSHA(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := attestRecord(f.p, "rP")
+	rec := attestRecord(p, "rP")
 	rec.TreeScope = &domain.TreeScope{Version: domain.TreeScopeVersion, Tree: tree, Fingerprint: fp}
 	if mutate != nil {
 		mutate(&rec)
 	}
 	rec = signAs(t, f.svc, rec)
 	signScope(t, f.svc.signer.Sign, &rec)
-	if err := f.svc.Repo().WriteNote(f.p, rec); err != nil {
+	if err := f.svc.Repo().WriteNote(p, rec); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -371,6 +377,72 @@ func TestVerifyTree_ReportsEveryRefusalOfACandidate(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("refusals %q lack %q", got, want)
 		}
+	}
+}
+
+// Two commits with C's tree are proven. A caller that has ruled out the one
+// warden lends first (kiln#216: its note never reached the remote) excludes
+// it and gets the other; excluding both leaves C unverified, and each
+// exclusion is reported as the caller's, apart from warden's own refusals.
+func TestVerifyTree_ExcludeSkipsACandidateTheCallerRuledOut(t *testing.T) {
+	f := newTreeFixture(t, treeConfig)
+	p2 := commit(t, f.dir, f.svc, "P2: another commit with the same tree")
+	f.prove(t, "main", nil)
+	f.proveAt(t, p2, "main", nil)
+
+	first := f.verify(t)
+	if !first.Validated || (first.ProvenCommit != f.p && first.ProvenCommit != p2) {
+		t.Fatalf("no candidate lent: %+v", first.TreeCandidates)
+	}
+	other := f.p
+	if first.ProvenCommit == f.p {
+		other = p2
+	}
+
+	f.opts.Exclude = []string{first.ProvenCommit}
+	res := f.verify(t)
+	if !res.Validated || res.ProvenCommit != other || res.ProofKey != domain.ProofKeyTree {
+		t.Fatalf("excluding %s: validated %v through %q; want %s", first.ProvenCommit, res.Validated, res.ProvenCommit, other)
+	}
+	if res.Record == nil || res.Record.CommitSHA != other {
+		t.Fatal("the result must carry the lent commit's record")
+	}
+
+	f.opts.Exclude = []string{f.p, p2}
+	res = f.verify(t)
+	wantRefused(t, res, "excluded by the caller")
+	if len(res.TreeCandidates) != 2 {
+		t.Fatalf("candidates = %+v; want both, excluded", res.TreeCandidates)
+	}
+}
+
+// An exclusion is a commit-ish like --commit, resolved before it is compared:
+// an abbreviated id excludes the same commit as the full one.
+func TestVerifyTree_ExcludeResolvesItsCommits(t *testing.T) {
+	f := newTreeFixture(t, treeConfig)
+	f.prove(t, "main", nil)
+	f.opts.Exclude = []string{f.p[:12]}
+	wantRefused(t, f.verify(t), "excluded by the caller")
+
+	for _, bad := range []string{"no-such-commit", "", "--all"} {
+		f.opts.Exclude = []string{bad}
+		if _, err := f.svc.VerifyTreeKeyed(f.c, f.opts, f.keys...); err == nil {
+			t.Errorf("exclusion %q names no commit; it must fail the verify, not be ignored", bad)
+		}
+	}
+}
+
+// Exclusion only narrows reuse: C's own note still answers first.
+func TestVerifyTree_ExcludeLeavesTheCommitsOwnNote(t *testing.T) {
+	f := newTreeFixture(t, treeConfig)
+	rec := signAs(t, f.svc, attestRecord(f.c, "rC"))
+	if err := f.svc.Repo().WriteNote(f.c, rec); err != nil {
+		t.Fatal(err)
+	}
+	f.opts.Exclude = []string{f.c}
+	res := f.verify(t)
+	if !res.Validated || res.ProofKey != domain.ProofKeyCommit || res.ProvenCommit != f.c {
+		t.Fatalf("C's own note: validated %v, key %q, proven %q", res.Validated, res.ProofKey, res.ProvenCommit)
 	}
 }
 

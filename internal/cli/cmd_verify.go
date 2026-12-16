@@ -43,6 +43,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	proofKeyFlag := fs.String("proof-key", "commit", "commit: accept only the commit's own note; tree: also accept a trusted proof of another commit with the same tree and a matching fingerprint (needs --branch, --runner and --key)")
 	treeBranch := fs.String("branch", "", "with --proof-key tree: the branch the commit is gated for, which decides its effective policy")
 	treeRunner := fs.String("runner", "", "with --proof-key tree (required): the runner identity the proof must have recorded")
+	treeExclude := fs.String("exclude", "", "with --proof-key tree: comma-separated commits whose proofs not to lend, ruled out by the caller; the next tree-identical candidate is tried")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -98,7 +99,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	treeReq := treeVerifyRequest{key: proofKey, branch: *treeBranch, runner: *treeRunner}
+	treeReq := treeVerifyRequest{key: proofKey, branch: *treeBranch, runner: *treeRunner, exclude: splitList(*treeExclude)}
 	if msg := treeReq.refuse(*keys, *rangeSpec, requirementsSet || containerStepsSet || len(mins) > 0, *allowExternal || *requireExternal); msg != "" {
 		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
 		return 2
@@ -125,7 +126,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	var res service.VerifyResult
 	switch {
 	case proofKey == domain.ProofKeyTree:
-		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner}, trusted...)
+		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner, Exclude: treeReq.exclude}, trusted...)
 	case requirementsSet:
 		res, err = svc.VerifyRequirementsWithProfiles(*commit, policy, requirements, mins, trusted...)
 	case len(mins) > 0:
