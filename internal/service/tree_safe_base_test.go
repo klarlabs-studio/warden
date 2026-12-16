@@ -205,3 +205,197 @@ func TestTreeSafeFromBase_Reattest(t *testing.T) {
 		})
 	}
 }
+
+// rebaseFixture is a rebase-merge of a two-commit PR: P1 adds the
+// declaration, P2 the feature; the forge replays them onto origin/main as C1
+// and C2. C2's first parent C1 carries the PR's own declaration, so C2's base
+// alone would vouch for it. P2 carries a tree-scoped proof.
+func newRebaseFixture(t *testing.T, landed bool) (f *treeFixture, base, c1 string) {
+	t.Helper()
+	dir, svc := newRepoSvc(t)
+	svc.toolchain = stubToolchain{}
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "check.sh"), []byte(historyScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "scripts/check.sh")
+	base = commitConfig(t, dir, checkConfig, "chore: adopt warden")
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", base)
+	gitIn(t, dir, "checkout", "-q", "-b", "feature")
+	p1 := commitConfig(t, dir, checkConfig+declareCheckTreeSafe, "chore: declare check tree-safe")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("feature\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "f.txt")
+	gitIn(t, dir, "commit", "-q", "--no-verify", "-m", "feat: add f")
+	p2 := gitIn(t, dir, "rev-parse", "HEAD")
+	c1 = gitIn(t, dir, "commit-tree", p1+"^{tree}", "-p", base, "-m", "chore: declare check tree-safe")
+	c2 := gitIn(t, dir, "commit-tree", p2+"^{tree}", "-p", c1, "-m", "feat: add f")
+	if landed {
+		gitIn(t, dir, "update-ref", "refs/remotes/origin/main", c2)
+	}
+	pub, _ := svc.SigningKey()
+	f = &treeFixture{dir: dir, svc: svc, p: p2, c: c2,
+		opts: TreeProofOptions{Branch: "main", Runner: "kiln/netrun"},
+		keys: []string{domain.KeyFingerprint(pub)}}
+	f.prove(t, "main", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+	return f, base, c1
+}
+
+// A declaration may not apply to the series that introduces it, however the
+// series lands.
+func TestTreeSafeFromBase_RebaseMergedSeriesCannotVouchForItself(t *testing.T) {
+	for _, landed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "after the push", false: "before the push"}[landed], func(t *testing.T) {
+			f, _, _ := newRebaseFixture(t, landed)
+			wantRefused(t, f.verify(t), "commit-scoped steps: check")
+
+			res, err := f.svc.Reattest(f.c, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Source != f.p || !slices.Equal(res.NotRechecked, []domain.StepName{"check"}) || res.Proven() {
+				t.Fatalf("want C2 relocated from P2 with check not re-checked, got %+v", res)
+			}
+			if v, _ := f.svc.Verify(f.c, f.keys...); v.Validated {
+				t.Fatal("verify accepted C2 on the strength of its own series' declaration")
+			}
+		})
+	}
+}
+
+// The refusal says which base refused the declaration, not only that the
+// step is commit-scoped.
+func TestTreeSafeFromBase_RefusalNamesWhy(t *testing.T) {
+	f, base, _ := newRebaseFixture(t, true)
+	wantRefused(t, f.verify(t), "tree_safe check not honored: the trusted base "+shortSHA(base))
+
+	g := newBaseFixture(t, checkConfig+declareCheckTreeSafe, checkConfig+declareCheckTreeSafe)
+	gitIn(t, g.dir, "update-ref", "-d", "refs/remotes/origin/main")
+	wantRefused(t, g.verify(t), "no default branch ref")
+}
+
+func TestTreeSafeFromBase_RangeVerifyAndDoctor(t *testing.T) {
+	f, base, c1 := newRebaseFixture(t, true)
+	if _, err := f.svc.Reattest(f.c, false); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.svc.VerifyRange(base, f.c, RangeVerifyOptions{TrustedKeys: f.keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *domain.CommitVerdict
+	for i := range res.Commits {
+		if res.Commits[i].SHA == f.c {
+			got = &res.Commits[i]
+		}
+	}
+	if got == nil || got.Reason != domain.ReasonNotRechecked || !slices.Equal(got.NotRechecked, []domain.StepName{"check"}) {
+		t.Fatalf("C2 verdict = %+v, want %s naming check (C1 %s is inside the range, the untrusted side)", got, domain.ReasonNotRechecked, shortSHA(c1))
+	}
+	if st := f.svc.classify(f.c); !slices.Equal(st.NotRechecked, []domain.StepName{"check"}) {
+		t.Fatalf("doctor classify(C2).NotRechecked = %v, want [check]", st.NotRechecked)
+	}
+}
+
+// A range gate judges against its own BASE, not origin/main: a release
+// branch that declares tree_safe is honored by a gate of that branch, though
+// the default branch has never declared it.
+func TestTreeSafeFromBase_RangeGateUsesItsOwnBase(t *testing.T) {
+	f := newBaseFixture(t, checkConfig, checkConfig+declareCheckTreeSafe)
+	// Re-shape: the release base R declares; P and the squash C sit on R.
+	gitIn(t, f.dir, "checkout", "-q", "-b", "release", "refs/remotes/origin/main")
+	release := commitConfig(t, f.dir, checkConfig+declareCheckTreeSafe, "chore: release branch declares check")
+	gitIn(t, f.dir, "checkout", "-q", "-b", "rfeature")
+	if err := os.WriteFile(filepath.Join(f.dir, "r.txt"), []byte("r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, f.dir, "add", "r.txt")
+	gitIn(t, f.dir, "commit", "-q", "--no-verify", "-m", "feat: r")
+	f.p = gitIn(t, f.dir, "rev-parse", "HEAD")
+	f.c = gitIn(t, f.dir, "commit-tree", f.p+"^{tree}", "-p", release, "-m", "squashed")
+	f.prove(t, "main", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+	// A re-attestation that names nothing as not re-checked, as an older
+	// warden writes it: what it carries is recomputed by each verifier, so
+	// the anchor the verifier uses is what this test observes. (`reattest`
+	// itself judges against origin/main, and a verifier never subtracts from
+	// the list a note names.)
+	src, _ := f.svc.Repo().ReadNote(f.p)
+	re := *src
+	re.CommitSHA, re.ReattestedFrom, re.CarriedOriginal, re.TreeScope = f.c, f.p, src.Root(), nil
+	if err := f.svc.Repo().WriteNote(f.c, signAs(t, f.svc, re)); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := f.svc.VerifyRange(release, f.c, RangeVerifyOptions{TrustedKeys: f.keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.OK() {
+		t.Fatalf("a gate of the release branch must honor the release base's declaration: %+v", res.Failures())
+	}
+	// Judged against origin/main, which never declared it, the same note is
+	// not a proof.
+	if v, _ := f.svc.Verify(f.c, f.keys...); v.Validated {
+		t.Fatal("verify against origin/main honored a declaration origin/main never made")
+	}
+}
+
+// --branch names the trusted ref only when the remote has no default branch;
+// a stale or feature ref never outranks origin/main.
+func TestTreeSafeFromBase_BranchFallback(t *testing.T) {
+	t.Run("a remote with only the named branch", func(t *testing.T) {
+		f := newBaseFixture(t, checkConfig+declareCheckTreeSafe, checkConfig+declareCheckTreeSafe)
+		base := gitIn(t, f.dir, "rev-parse", "refs/remotes/origin/main")
+		gitIn(t, f.dir, "update-ref", "-d", "refs/remotes/origin/main")
+		gitIn(t, f.dir, "update-ref", "refs/remotes/origin/trunk", base)
+		f.opts.Branch = "trunk"
+		f.prove(t, "trunk", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+		if res := f.verify(t); !res.Validated {
+			t.Fatalf("origin/trunk is the only base and declares check: %q %+v", res.TreeRefusal, res.TreeCandidates)
+		}
+	})
+	t.Run("a feature ref carrying the declaration does not outrank origin/main", func(t *testing.T) {
+		f := newBaseFixture(t, checkConfig, checkConfig+declareCheckTreeSafe)
+		gitIn(t, f.dir, "update-ref", "refs/remotes/origin/feature", f.p)
+		f.opts.Branch = "feature"
+		f.prove(t, "feature", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+		wantRefused(t, f.verify(t), "commit-scoped steps: check")
+	})
+}
+
+// Accepted limit (ADR 0010 §5): a declaration is about a step's command, and
+// the tree binds the script, but a PR that edits a script the base already
+// declares tree_safe keeps reuse. Keeping such scripts reviewed is the repo
+// author's job. This test documents the limit; it is not a goal.
+func TestTreeSafeFromBase_EditingADeclaredScriptKeepsReuse(t *testing.T) {
+	dir, svc := newRepoSvc(t)
+	svc.toolchain = stubToolchain{}
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "check.sh"), []byte("#!/bin/sh\ntest -f go.mod\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "scripts/check.sh")
+	base := commitConfig(t, dir, checkConfig+declareCheckTreeSafe, "chore: adopt warden")
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", base)
+	gitIn(t, dir, "checkout", "-q", "-b", "feature")
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "check.sh"), []byte(historyScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "scripts/check.sh")
+	gitIn(t, dir, "commit", "-q", "--no-verify", "-m", "feat: check reads history now")
+	p := gitIn(t, dir, "rev-parse", "HEAD")
+	c := gitIn(t, dir, "commit-tree", p+"^{tree}", "-p", base, "-m", "squashed")
+	pub, _ := svc.SigningKey()
+	f := &treeFixture{dir: dir, svc: svc, p: p, c: c,
+		opts: TreeProofOptions{Branch: "main", Runner: "kiln/netrun"},
+		keys: []string{domain.KeyFingerprint(pub)}}
+	f.prove(t, "main", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+	if res := f.verify(t); !res.Validated {
+		t.Fatalf("the documented limit changed: an edited, base-declared script is now refused (%+v); update ADR 0010 §5 and the CHANGELOG", res.TreeCandidates)
+	}
+}

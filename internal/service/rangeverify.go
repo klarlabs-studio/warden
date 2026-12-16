@@ -41,6 +41,10 @@ type RangeVerifyOptions struct {
 	// passes. The zero value, the only one there is, refuses it with
 	// ReasonAffectedScope.
 	ScopePolicy ScopePolicy
+	// declAnchor is the gate's own trusted BASE, which re-attestations in the
+	// range have their reuse declarations judged against (#440), as the
+	// roster and forge policy are read from it. Set by VerifyRange.
+	declAnchor *declAnchor
 }
 
 // RangeProfile is one minimum compliance profile a range gate enforced, and
@@ -110,6 +114,9 @@ func (s *Service) VerifyRange(base, head string, opts RangeVerifyOptions) (Range
 	if err != nil {
 		return RangeVerifyResult{}, fmt.Errorf("resolve head %q: %w", head, err)
 	}
+
+	anchor := rangeAnchor(baseSHA)
+	opts.declAnchor = &anchor
 
 	// Establish the trusted-signer roster from the BASE ref (the trusted side)
 	// unless the caller pinned explicit keys. Resolving it here keeps the
@@ -364,7 +371,7 @@ func (s *Service) verdictFor(sha string, opts RangeVerifyOptions) (domain.Commit
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonUntrusted}, rec
 	}
 	// A re-attestation carries only tree-scoped verdicts (ADR 0011).
-	if steps := s.notRechecked(sha, rec); len(steps) > 0 {
+	if steps := s.notRechecked(sha, rec, opts.declAnchor); len(steps) > 0 {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonNotRechecked, NotRechecked: steps}, rec
 	}
 	// Last, so the reason names a note that is sound in every other respect

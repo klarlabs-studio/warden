@@ -51,7 +51,7 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		// a note written by an earlier push-less run is exactly the case that
 		// needs publishing. Returning here without pushing would report success
 		// while the note stays local forever.
-		had := ReattestResult{Target: target, AlreadyHad: true, NotRechecked: s.notRechecked(target, rec)}
+		had := ReattestResult{Target: target, AlreadyHad: true, NotRechecked: s.notRechecked(target, rec, nil)}
 		if push {
 			if err := s.repo.PushNotes(s.remote); err != nil {
 				return had, fmt.Errorf("note not published: %w", err)
@@ -86,7 +86,7 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 	// its diff against its base, its branch. They are named on the note, and
 	// leave StepsRun, so the note says exactly which verdicts it carries and
 	// no verifier, old or new, reads it as a proof of target.
-	uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()})
+	uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
 	if len(uncarried) > 0 && s.signer == nil {
 		// Unsigned, the note would pass an older warden's unpinned verify on
 		// Attests alone. Write nothing rather than something an older
@@ -254,7 +254,7 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 		if err != nil || source == "" {
 			continue // the sweep would write nothing here
 		}
-		uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()})
+		uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
 		out = append(out, ReattestResult{Target: target, Source: source, NotRechecked: uncarried,
 			Refused: len(uncarried) > 0 && s.signer == nil})
 	}

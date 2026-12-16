@@ -213,3 +213,55 @@ func TestRunner_TreeScopeNeedsARunnerIdentity(t *testing.T) {
 		t.Fatalf("scope %+v, notice %q: want no scope and a notice naming the runner", git.note.TreeScope, res.TreeScopeNotice)
 	}
 }
+
+type fakeReuseJudge struct {
+	obstacles []string
+	asked     []string
+}
+
+func (j *fakeReuseJudge) ReuseObstacles(_ domain.ResolvedPolicy, sha, branch string) []string {
+	j.asked = append(j.asked, sha+"@"+branch)
+	return j.obstacles
+}
+
+// #440: the run must not call a proof reusable on the strength of the
+// commit's own tree_safe declaration; it asks the same judge verify uses, and
+// without one it honors no declaration.
+func TestRunner_TreeScopeNoticeJudgesDeclarationsLikeVerify(t *testing.T) {
+	cmds := map[string]string{"test": "go test ./...", "check": "./scripts/check.sh"}
+	cfg := treeCfg(cmds, "test", "check")
+	cfg.TreeSafe = []string{"check"}
+
+	t.Run("without a judge, the commit's own declaration is not honored", func(t *testing.T) {
+		r, _, _ := treeRunner(t, cfg)
+		r.Settings.ProofKey = domain.ProofKeyTree
+		res, err := r.Run(context.Background(), domain.PrePush)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(res.TreeScopeNotice, "not reusable") || !strings.Contains(res.TreeScopeNotice, "check") {
+			t.Errorf("notice = %q, want check named as blocking reuse", res.TreeScopeNotice)
+		}
+	})
+	t.Run("the judge decides", func(t *testing.T) {
+		for _, tc := range []struct {
+			obstacles  []string
+			wantNotice bool
+		}{{nil, false}, {[]string{"tree_safe check not honored: the trusted base abc does not declare it"}, true}} {
+			r, _, _ := treeRunner(t, cfg)
+			r.Settings.ProofKey = domain.ProofKeyTree
+			judge := &fakeReuseJudge{obstacles: tc.obstacles}
+			r.Reuse = judge
+			res, err := r.Run(context.Background(), domain.PrePush)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(judge.asked) != 1 {
+				t.Fatalf("judge asked %v, want once", judge.asked)
+			}
+			if got := res.TreeScopeNotice != ""; got != tc.wantNotice {
+				t.Errorf("obstacles %v: notice %q", tc.obstacles, res.TreeScopeNotice)
+			}
+		}
+	})
+}

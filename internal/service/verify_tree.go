@@ -8,7 +8,6 @@ import (
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
-	"go.klarlabs.de/warden/internal/policy"
 )
 
 // TreeProofOptions are the caller's trusted inputs to a tree-keyed verify
@@ -68,9 +67,14 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 	if err != nil || len(candidates) == 0 {
 		return res, err
 	}
-	want, obstacles, err := s.treeFingerprint(res.SHA, opts.Branch, opts.Runner)
+	want, resolved, err := s.treeFingerprint(res.SHA, opts.Branch, opts.Runner)
 	if err != nil {
 		res.TreeRefusal = "cannot compute this commit's fingerprint: " + err.Error()
+		return res, nil
+	}
+	anchor, err := s.defaultAnchor(opts.Branch)
+	if err != nil {
+		res.TreeRefusal = "cannot find the trusted base: " + err.Error()
 		return res, nil
 	}
 	for _, p := range candidates {
@@ -79,6 +83,10 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{"the note cannot be read"}})
 			continue
 		}
+		// The reuse declarations are judged against the trusted bases of both
+		// C and P (#440): after a rebase-merge, C's own parent can carry the
+		// declaration P's series introduced.
+		obstacles := s.reuseObstacles(resolved, anchor, res.SHA, p)
 		refusals := treeRefusals(rec, p, tree, want, obstacles, trustedKeys)
 		if len(refusals) > 0 {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
@@ -173,38 +181,30 @@ func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprin
 }
 
 // treeFingerprint is the fingerprint a pre-push gate of commit for branch
-// would record on this machine, and what would keep its proof from being
-// reusable. The policy is resolved from the configuration committed at
-// commit, with the diff and risk the gate computes against <remote>/<branch>
+// would record on this machine, and the policy it is computed from. The
+// policy is resolved from the configuration committed at commit, with the
+// diff and risk the gate computes against <remote>/<branch>
 // (Runner.diffForRisk), so it is what the commit's effective policy would be,
-// not what any note says it was. The obstacles judge the commit's reuse
-// declarations against the trusted base (trustedDeclarations); a base whose
-// configuration cannot be read is itself an obstacle.
-func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerprint, []string, error) {
+// not what any note says it was. Which of its steps block reuse is decided
+// separately (reuseObstacles), against the trusted bases.
+func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerprint, domain.ResolvedPolicy, error) {
 	if s.toolchain == nil {
-		return domain.Fingerprint{}, nil, errors.New("this warden cannot observe the toolchain")
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, errors.New("this warden cannot observe the toolchain")
 	}
 	cfg, _, err := s.configurationAt(commit)
 	if err != nil {
-		return domain.Fingerprint{}, nil, fmt.Errorf("configuration at %s: %w", shortSHA(commit), err)
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, fmt.Errorf("configuration at %s: %w", shortSHA(commit), err)
 	}
 	diff, err := s.pushDiff(commit, branch, cfg.PR.Base)
 	if err != nil {
-		return domain.Fingerprint{}, nil, err
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, err
 	}
 	resolved := application.EffectivePolicy(cfg, domain.PrePush, branch, diff)
 	fp, err := application.ComputeFingerprint(resolved, s.version, runner, s.toolchain)
 	if err != nil {
-		return domain.Fingerprint{}, nil, err
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, err
 	}
-	// Which steps are commit-scoped is decided with the declarations the
-	// trusted base vouches for, never the commit's own alone (#440): a change
-	// could otherwise declare its own history-reading step tree_safe.
-	base, err := s.trustedDeclarations(commit, branch)
-	if err != nil {
-		return fp, []string{err.Error()}, nil
-	}
-	return fp, domain.TreeReuseObstacles(policy.WithTrustedDeclarations(resolved, base)), nil
+	return fp, resolved, nil
 }
 
 // pushDiff is the diff a pre-push gate of commit on branch measures, with the

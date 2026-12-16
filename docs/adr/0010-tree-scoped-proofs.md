@@ -165,35 +165,51 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
      command. It does not cover a command that a change put in its place.
    - `commit_scoped:` is the union of both lists. A change can narrow reuse,
      and it cannot drop an entry the base made.
-   - the trusted base is where C's history meets the remote's default branch
+   - the **anchor** is the reviewed side the bases are measured from. For
+     `verify` and `reattest` it is the remote's default branch
      (`<remote>/HEAD`, else `/main`, else `/master`; `<remote>/<branch>`
-     only if the remote has none of these). When C is already on that branch,
-     the base is C's first parent: the branch before C landed. The first ref
-     that exists decides. If C shares no history with it, or the remote has
-     none of these refs, there is no trusted side and no `tree_safe:` is
-     honoured. Falling through to another ref would let an orphan history
-     name its own branch as its base.
+     only if the remote has none of these). Only a ref that does not exist
+     falls through to the next: any other git failure allows no reuse. For
+     `verify --range` the anchor is the gate's own BASE, the side its
+     `trusted_keys` and forge policy already come from, so a release-branch
+     gate is judged by its release branch.
+   - every commit whose reuse is at stake has a **base**: where its history
+     meets the anchor, or, for a commit the anchor already contains, its
+     first parent (the branch before the commit landed). Those commits are C
+     **and** the commit whose proof or verdict C would use (P, the carried
+     original). A declaration must hold at **every** base. This is what stops
+     a series from vouching for itself. After a rebase-merge of P1 (adds the
+     declaration) and P2, C2's parent C1 carries P1's declaration. P2's fork
+     point does not, so C2 is refused, before and after the push.
+   - a commit with no base has no trusted side: it shares no history with the
+     anchor, it is a root commit, or the anchor does not exist (a clone
+     without the remote's branches). No `tree_safe:` is then honoured, and the
+     refusal says which of these it was.
    - a base whose configuration cannot be read (invalid YAML, a broken
      `extends` chain) refuses reuse outright.
 
+   Every refusal that comes from a declaration not being honoured names the
+   base that refused it, beside the commit-scoped step it leaves.
+
    The default branch comes before `--branch` on purpose. A feature branch's
    earlier pushes are the change itself, not a reviewed side. The cost is that
-   a declaration made only on a release branch is not honoured there until
-   the default branch makes it as well.
+   a single-commit `verify` of a release-branch commit honours only
+   declarations the default branch makes too. Range gates use their own base
+   and have no such cost.
 
    The fingerprint is still computed from C's own configuration, because it
    has to equal what the prover recorded from the same tree. Only the
-   commit-scoped classification uses the base. The prover's run notice and
-   the scope's recorded `commit_scoped` list use the commit's own
-   declarations, which is why verify recomputes them.
+   commit-scoped classification uses the bases. The run's notice that its
+   proof is "not reusable" comes from the same code as verify (the runner
+   asks the service). A runner without that code honours no declaration in
+   its notice. The scope's recorded `commit_scoped` list still reflects the
+   commit's own declarations; it is for transparency, and verify recomputes.
 
-   A rebase-merged series lands one commit at a time. Its later commits
-   therefore see a declaration that its earlier commits put on the branch.
-   That declaration is on the base by then, and it got there by merging.
-   A declaration about a script also stays valid when a later change edits
-   the script. The tree binds the new script, but nobody asserted anything
-   about it. Keeping `tree_safe:` for scripts whose changes are reviewed is
-   the repo author's job, as it is for `commit_scoped:`.
+   **Accepted limit.** A declaration about a script stays valid when a later
+   change edits the script. The tree binds the new script, but nobody
+   asserted anything about it. Keep `tree_safe:` to scripts whose changes are
+   reviewed: that is the repo author's job, as it is for `commit_scoped:`. A
+   test documents the limit (`TestTreeSafeFromBase_EditingADeclaredScriptKeepsReuse`).
 
    Every step in the gate counts as required. The issue offers a second option,
    rerunning those steps for C; that is left for later (#435). Refusal is the

@@ -19,6 +19,15 @@ type Toolchain interface {
 	Platform() string
 }
 
+// ReuseJudge decides what keeps a proof from being reused, with the commit's
+// reuse declarations judged against its trusted base (#440). The runner asks
+// it so the run's notice says what verify will say; verify asks the same code.
+type ReuseJudge interface {
+	// ReuseObstacles names what keeps a proof of resolved, recorded for sha
+	// gated for branch, from being reused. Empty means nothing does.
+	ReuseObstacles(resolved domain.ResolvedPolicy, sha, branch string) []string
+}
+
 // EffectivePolicy resolves cfg for one invocation exactly as a gate run does:
 // the rules matched against branch and the diff's paths and risk, with the
 // configured commands attached. The prover's fingerprint and verify's
@@ -70,7 +79,7 @@ func ComputeFingerprint(resolved domain.ResolvedPolicy, version, runner string, 
 // output: why no scope was written, or why the one written is not reusable.
 // It never changes the verdict or the record's own signature: a scope that
 // cannot be written costs reuse, never the proof.
-func (r *Runner) attachTreeScope(record *domain.RunRecord, resolved domain.ResolvedPolicy, sha string) (notice string) {
+func (r *Runner) attachTreeScope(record *domain.RunRecord, resolved domain.ResolvedPolicy, sha, branch string) (notice string) {
 	if r.Settings.ProofKey != domain.ProofKeyTree {
 		return ""
 	}
@@ -111,8 +120,21 @@ func (r *Runner) attachTreeScope(record *domain.RunRecord, resolved domain.Resol
 		record.TreeScope = nil
 		return prefix + "signing the scope failed: " + err.Error() + " (the record's signature is unaffected)"
 	}
-	if obstacles := domain.TreeReuseObstacles(resolved); len(obstacles) > 0 {
+	if obstacles := r.reuseObstacles(resolved, sha, branch); len(obstacles) > 0 {
 		return "tree-scoped proof recorded but not reusable: " + strings.Join(obstacles, "; ")
 	}
 	return ""
+}
+
+// reuseObstacles is the ReuseJudge's verdict, or, without one, the
+// commit-scoped steps with no tree_safe declaration honored: this run cannot
+// see the trusted base, and saying "reusable" on the strength of the commit's
+// own declarations is the over-claim #440 removed from verify.
+func (r *Runner) reuseObstacles(resolved domain.ResolvedPolicy, sha, branch string) []string {
+	if r.Reuse != nil {
+		return r.Reuse.ReuseObstacles(resolved, sha, branch)
+	}
+	strict := resolved
+	strict.TreeSafeSteps = nil
+	return domain.TreeReuseObstacles(strict)
 }

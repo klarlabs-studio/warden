@@ -25,33 +25,46 @@ import (
 //
 // Fails closed: if the configuration cannot be read, no step's verdict can be
 // shown to depend only on the tree, so every step the run recorded is named.
-func (s *Service) notRechecked(target string, rec *domain.RunRecord) []domain.StepName {
+//
+// anchor is what the declarations are judged against: a range gate passes
+// its own trusted BASE; nil means the remote's default branch.
+func (s *Service) notRechecked(target string, rec *domain.RunRecord, anchor *declAnchor) []domain.StepName {
 	if rec == nil {
 		return nil
 	}
 	if rec.ReattestedFrom == "" && rec.CarriedOriginal == nil {
 		return slices.Clone(rec.NotRechecked)
 	}
-	return mergeSteps(s.commitScopedOfRun(target, rec.Root()), rec.NotRechecked)
+	return mergeSteps(s.commitScopedOfRun(target, rec, anchor), rec.NotRechecked)
 }
 
-// commitScopedOfRun is the commit-scoped steps of the run orig records, as
-// classified under the configuration committed at commit, with its reuse
-// declarations limited to what commit's trusted base vouches for (#440): a
-// change cannot declare its own history-reading step tree_safe and have its
-// verdict carried. An unreadable configuration, at commit or at the base,
-// classifies every step as commit-scoped.
-func (s *Service) commitScopedOfRun(commit string, orig *domain.RunRecord) []domain.StepName {
+// commitScopedOfRun is the commit-scoped steps of the run rec carries (its
+// root), as classified under the configuration committed at commit, with its
+// reuse declarations limited to what the trusted bases vouch for (#440): the
+// base of commit AND of the source the run was made for. A change cannot
+// declare its own history-reading step tree_safe and have its verdict
+// carried, whether by a squash (commit's base is the branch before it) or a
+// rebase-merge (commit's parent carries the declaration; the source's fork
+// point does not). Only narrowing comes from the note: an extra source can
+// add a base, never remove one. An unreadable configuration, at commit or at
+// a base, classifies every step as commit-scoped.
+func (s *Service) commitScopedOfRun(commit string, rec *domain.RunRecord, anchor *declAnchor) []domain.StepName {
+	orig := rec.Root()
 	cfg, _, err := s.configurationAt(commit)
 	if err != nil {
 		return slices.Clone(orig.StepsRun)
 	}
-	base, err := s.trustedDeclarations(commit, "")
+	var a declAnchor
+	if anchor != nil {
+		a = *anchor
+	} else if a, err = s.defaultAnchor(""); err != nil {
+		return slices.Clone(orig.StepsRun)
+	}
+	bases, err := s.trustedBases(a, commit, orig.CommitSHA, rec.ReattestedFrom)
 	if err != nil {
 		return slices.Clone(orig.StepsRun)
 	}
-	resolved := policy.ForRecord(cfg, orig.StepsRun, orig.Agent)
-	return domain.CommitScopedSteps(policy.WithTrustedDeclarations(resolved, base))
+	return domain.CommitScopedSteps(withBases(policy.ForRecord(cfg, orig.StepsRun, orig.Agent), bases))
 }
 
 // mergeSteps is a followed by the entries of b it does not already hold.

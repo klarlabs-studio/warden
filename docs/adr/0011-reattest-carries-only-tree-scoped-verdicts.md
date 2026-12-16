@@ -60,13 +60,17 @@ verdict holds for exactly what it checked.
      matching, so no rule is re-matched;
    - the configuration **committed at C**, whose tree is P's tree:
      commands, security-scan mode, `commit_scoped:` and `tree_safe:`;
-   - the configuration of C's **trusted base** (ADR 0010 §5, #440): a step is
-     tree-safe only if the base declares it too, for the same command, and
-     the base's `commit_scoped:` entries count as well. Otherwise a pull
-     request could declare its own history-reading step `tree_safe:` and have
-     the verdict carried onto its squash commit. A squash commit is already
-     on the base branch, so its base is its first parent, the branch before
-     the merge.
+   - the configurations of the **trusted bases** of C and of the carried
+     original's commit P (ADR 0010 §5, #440): a step is tree-safe only if
+     every base declares it too, for the same command, and every base's
+     `commit_scoped:` entries count as well. Otherwise a pull request could
+     declare its own history-reading step `tree_safe:` and have the verdict
+     carried onto its squash commit, or, after a rebase-merge, onto the later
+     commits of its own series (C2's parent C1 carries the declaration; P2's
+     fork point does not). A squash commit is already on the base branch, so
+     its base is its first parent, the branch before the merge. `verify
+     --range` measures the bases from the gate's own BASE; everything else
+     from the remote's default branch.
 
    It then adds the note's own list. If the configuration cannot be read, at
    C or at the trusted base, every recorded step counts as not re-checked. This applies to **every**

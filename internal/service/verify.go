@@ -211,7 +211,7 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 	// tree alone (ADR 0011). Applied to every re-attestation, written by any
 	// warden, because the re-attester needs no trust and so its shape proves
 	// nothing.
-	if res.NotRechecked = s.notRechecked(sha, rec); len(res.NotRechecked) > 0 {
+	if res.NotRechecked = s.notRechecked(sha, rec, nil); len(res.NotRechecked) > 0 {
 		res.RecheckRefused = res.Validated
 		res.Validated = false
 	}
