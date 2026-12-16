@@ -72,7 +72,8 @@ All notable changes to warden are documented here. The format follows
     allows no reuse.
   - verify, `verify --range`, doctor and `reattest` name, beside each step
     not re-checked, why a `tree_safe:` declaration for it was not honoured
-    (`not_rechecked_why` in JSON).
+    (`not_rechecked_why` per commit in `verify --range --json`; `verify
+    --json` carries it in the `failures` text).
 
   (ADR 0010 §5, ADR 0011 §3.) **Upgrade note:** a repo whose `tree_safe:`
   entries are on the default branch sees no change. A pull request that adds
