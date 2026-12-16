@@ -68,6 +68,12 @@ type CommitStatus struct {
 	Affected bool `json:"affected,omitempty"`
 	// Scope labels an Affected commit's scope, e.g. "affected 3/12".
 	Scope string `json:"scope,omitempty"`
+	// NotRechecked marks a commit whose intact note re-attests a
+	// tree-identical commit's run, and names that run's commit-scoped steps,
+	// which were never re-run on this commit (ADR 0011). The content was
+	// gated, so this is no bypass; it is not verified either, because
+	// `warden verify` refuses the note. Counts tallies it apart from both.
+	NotRechecked []StepName `json:"not_rechecked,omitempty"`
 }
 
 // MarkAffected records that rec, the commit's own note or the one whose span
@@ -198,7 +204,7 @@ type AuditReport struct {
 // Tally is an audit's commit counts, one bucket per state the commit-state
 // partition distinguishes.
 //
-// Verified, Covered, Affected, Unverified and Unknown account for every commit
+// Verified, Covered, NotRechecked, Affected, Unverified and Unknown account for every commit
 // exactly once — Total is their sum. Defective is the one deliberate SUBSET: it names
 // why a commit is unverified, so it is counted inside Unverified rather than
 // beside it.
@@ -216,6 +222,11 @@ type Tally struct {
 	// this commit and did not — a defective note, a squash-merge binding gap, or
 	// a genuine bypass. This is the number an exit code should gate on.
 	Unverified int
+	// NotRechecked: carries an intact re-attestation whose relocated run had
+	// commit-scoped steps that were not re-run on this commit (ADR 0011).
+	// Neither verified (`warden verify` refuses it; the fix is to run the gate
+	// on the commit) nor a gap.
+	NotRechecked int
 	// Affected: gated by an affected-scope run, through its own note or a
 	// push span — per-workspace checks ran only for the workspaces the change
 	// affected. Neither verified (`warden verify` refuses such a note by
@@ -230,7 +241,9 @@ type Tally struct {
 }
 
 // Total is the number of commits tallied.
-func (t Tally) Total() int { return t.Verified + t.Covered + t.Affected + t.Unverified + t.Unknown }
+func (t Tally) Total() int {
+	return t.Verified + t.Covered + t.NotRechecked + t.Affected + t.Unverified + t.Unknown
+}
 
 // Counts tallies commits by whether their provenance actually stands up.
 //
@@ -251,6 +264,8 @@ func (r AuditReport) Counts() Tally {
 	for i := range r.Commits {
 		c := &r.Commits[i]
 		switch {
+		case c.HasNote && c.ChainIntact && len(c.NotRechecked) > 0:
+			t.NotRechecked++
 		case c.HasNote && c.ChainIntact && c.Affected:
 			t.Affected++
 		case c.HasNote && c.ChainIntact:
@@ -258,6 +273,8 @@ func (r AuditReport) Counts() Tally {
 		case c.HasNote:
 			t.Defective++
 			t.Unverified++
+		case c.Covered() && len(c.NotRechecked) > 0:
+			t.NotRechecked++
 		case c.Covered() && c.Affected:
 			t.Affected++
 		case c.Covered():

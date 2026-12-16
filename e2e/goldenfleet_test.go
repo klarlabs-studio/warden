@@ -185,6 +185,7 @@ type fleetCounts struct {
 	Verified       int  `json:"verified"`
 	Covered        int  `json:"covered"`
 	Affected       int  `json:"affected"`
+	NotRechecked   int  `json:"not_rechecked"`
 	Bypassed       int  `json:"bypassed"`
 	Reattestable   int  `json:"reattestable"`
 	Unattributable int  `json:"unattributable"`

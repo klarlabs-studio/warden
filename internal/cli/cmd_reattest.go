@@ -50,6 +50,8 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	switch {
+	case len(res.NotRechecked) > 0:
+		return reportNotRechecked(stdout, res, *push)
 	case res.AlreadyHad:
 		_, _ = fmt.Fprintf(stdout, "warden: %s already carries a valid note; nothing to re-attest.\n", short(res.Target))
 		return 0
@@ -91,8 +93,17 @@ func reattestAll(svc *service.Service, branch string, push bool, stdout, stderr 
 		_, _ = fmt.Fprintln(stdout, msg)
 		return 0
 	}
+	partial := 0
 	for _, r := range results {
+		if len(r.NotRechecked) > 0 {
+			partial++
+			_ = reportNotRechecked(stdout, r, false)
+			continue
+		}
 		_, _ = fmt.Fprintf(stdout, "warden: re-attested %s from tree-identical validated %s.\n", short(r.Target), short(r.Source))
+	}
+	if partial > 0 {
+		_, _ = fmt.Fprintf(stdout, "warden: %d of these are NOT proven: run the gate on each.\n", partial)
 	}
 	suffix := "run `warden reattest --all --push` to publish them"
 	if push {
@@ -114,8 +125,43 @@ func reattestPlan(svc *service.Service, branch string, stdout, stderr io.Writer)
 		return 0
 	}
 	for _, r := range plan {
-		_, _ = fmt.Fprintf(stdout, "warden: would re-attest %s from tree-identical validated %s.\n", short(r.Target), short(r.Source))
+		_, _ = fmt.Fprintf(stdout, "warden: would re-attest %s from tree-identical validated %s", short(r.Target), short(r.Source))
+		switch {
+		case r.Refused:
+			_, _ = fmt.Fprintf(stdout, ", but would REFUSE: %s, and this machine has no signing key to record that.\n",
+				service.NotRecheckedReason(r.Target, r.NotRechecked))
+		case len(r.NotRechecked) > 0:
+			_, _ = fmt.Fprintf(stdout, ", NOT proven: %s.\n", service.NotRecheckedReason(r.Target, r.NotRechecked))
+		default:
+			_, _ = fmt.Fprintln(stdout, ".")
+		}
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %d commit(s) would be re-attested; nothing was written.\n", len(plan))
 	return 0
+}
+
+// reportNotRechecked reports a relocation that does not prove its target
+// (ADR 0011): the source run had commit-scoped steps, which never ran on the
+// target. It exits 1, because the target is still unproven, however the note
+// came to be written, refused or already there; the line says why and what
+// fixes it.
+func reportNotRechecked(stdout io.Writer, res service.ReattestResult, push bool) int {
+	reason := service.NotRecheckedReason(res.Target, res.NotRechecked)
+	switch {
+	case res.Refused:
+		_, _ = fmt.Fprintf(stdout, "warden: not re-attesting %s from %s: %s. This machine has no signing key, "+
+			"and an unsigned partial note would pass an older warden's verify, so nothing was written.\n",
+			short(res.Target), short(res.Source), reason)
+	case res.AlreadyHad:
+		_, _ = fmt.Fprintf(stdout, "warden: %s already carries a re-attestation that is NOT a proof: %s.\n",
+			short(res.Target), reason)
+	default:
+		suffix := ""
+		if push {
+			suffix = " and pushed it"
+		}
+		_, _ = fmt.Fprintf(stdout, "warden: recorded a PARTIAL re-attestation of %s from %s%s; it is NOT a proof "+
+			"and `warden verify` refuses it: %s.\n", short(res.Target), short(res.Source), suffix, reason)
+	}
+	return 1
 }

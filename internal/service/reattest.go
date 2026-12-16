@@ -12,6 +12,20 @@ type ReattestResult struct {
 	Source     string // the tree-equal, validated commit its note was carried from ("" if none found)
 	Wrote      bool   // a re-attestation note was written
 	AlreadyHad bool   // the target already carried a valid note; nothing to do
+	// NotRechecked names the commit-scoped steps of the source run that were
+	// not re-run on Target (ADR 0011). When non-empty, a note written here (or
+	// found there, with AlreadyHad) is NOT a proof of Target: verify refuses
+	// it, and the fix is to run the gate on Target.
+	NotRechecked []domain.StepName
+	// Refused reports that a note was due but none was written, because the
+	// note would have carried commit-scoped verdicts and this machine has no
+	// key to sign the record of that (see Reattest).
+	Refused bool
+}
+
+// Proven reports whether Target now carries a note that proves it.
+func (r ReattestResult) Proven() bool {
+	return (r.Wrote || r.AlreadyHad) && len(r.NotRechecked) == 0
 }
 
 // Reattest gives an un-noted commit a provenance note by carrying over the note
@@ -37,12 +51,13 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		// a note written by an earlier push-less run is exactly the case that
 		// needs publishing. Returning here without pushing would report success
 		// while the note stays local forever.
+		had := ReattestResult{Target: target, AlreadyHad: true, NotRechecked: s.notRechecked(target, rec)}
 		if push {
 			if err := s.repo.PushNotes(s.remote); err != nil {
-				return ReattestResult{Target: target, AlreadyHad: true}, fmt.Errorf("note not published: %w", err)
+				return had, fmt.Errorf("note not published: %w", err)
 			}
 		}
-		return ReattestResult{Target: target, AlreadyHad: true}, nil
+		return had, nil
 	}
 	targetTree, err := s.repo.TreeSHA(target)
 	if err != nil {
@@ -66,9 +81,32 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		return ReattestResult{Target: target}, nil // fail safe: nothing content-identical is validated
 	}
 
+	// Only the tree-scoped verdicts travel (ADR 0011). The commit-scoped
+	// ones were reached for the source commit, not this one: its message,
+	// its diff against its base, its branch. They are named on the note, and
+	// leave StepsRun, so the note says exactly which verdicts it carries and
+	// no verifier, old or new, reads it as a proof of target.
+	uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()})
+	if len(uncarried) > 0 && s.signer == nil {
+		// Unsigned, the note would pass an older warden's unpinned verify on
+		// Attests alone. Write nothing rather than something an older
+		// verifier would accept.
+		return ReattestResult{Target: target, Source: source, NotRechecked: uncarried, Refused: true}, nil
+	}
+
 	rec := *srcRec
 	rec.CommitSHA = target
 	rec.ReattestedFrom = source
+	// The source run's push span is the SOURCE branch's history, not this
+	// one's: on main (covers_from, target] would name every commit landed
+	// since the PR branched, a --no-verify push among them (#439). A
+	// relocation vouches for its target alone. The span stays, signed, in
+	// the carried original.
+	rec.CoversFrom = ""
+	if len(uncarried) > 0 {
+		rec.NotRechecked = uncarried
+		rec.StepsRun = withoutSteps(srcRec.Root().StepsRun, uncarried)
+	}
 	// Carry the ORIGINAL record whole, signature and all. That record verifies
 	// against the source commit and nothing else, which is what makes it worth
 	// carrying: a verifier can check it under the roster and then check that the
@@ -112,12 +150,13 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		return ReattestResult{}, fmt.Errorf("write re-attestation note: %w", err)
 	}
 	_ = s.repo.AnchorAttested(target) // keep the evidence reachable (#212 §3)
+	wrote := ReattestResult{Target: target, Source: source, Wrote: true, NotRechecked: uncarried}
 	if push {
 		if err := s.repo.PushNotes(s.remote); err != nil {
-			return ReattestResult{Target: target, Source: source, Wrote: true}, fmt.Errorf("note written locally but not published: %w", err)
+			return wrote, fmt.Errorf("note written locally but not published: %w", err)
 		}
 	}
-	return ReattestResult{Target: target, Source: source, Wrote: true}, nil
+	return wrote, nil
 }
 
 // ReattestAll re-attests every commit on branch since the adoption point whose
@@ -170,7 +209,7 @@ func (s *Service) ReattestAll(branch string, push bool, onProgress func(sha stri
 		if err != nil {
 			return out, fmt.Errorf("re-attest %s: %w", sha[:min(12, len(sha))], err)
 		}
-		if res.Wrote {
+		if res.Wrote || res.Refused {
 			out = append(out, res)
 		}
 	}
@@ -211,11 +250,13 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 		if err != nil {
 			continue
 		}
-		source, _, err := s.treeEqualSource(target, tree, s.reattestTrustSet())
+		source, srcRec, err := s.treeEqualSource(target, tree, s.reattestTrustSet())
 		if err != nil || source == "" {
 			continue // the sweep would write nothing here
 		}
-		out = append(out, ReattestResult{Target: target, Source: source})
+		uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()})
+		out = append(out, ReattestResult{Target: target, Source: source, NotRechecked: uncarried,
+			Refused: len(uncarried) > 0 && s.signer == nil})
 	}
 	return out, nil
 }

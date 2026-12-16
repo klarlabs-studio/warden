@@ -67,6 +67,10 @@ type ProvenanceRecord struct {
 	// ScopeRefused: the note was otherwise sound and refused only because it
 	// attests an affected-scope run.
 	ScopeRefused bool
+	// NotRechecked names the commit-scoped steps a re-attestation carries
+	// without their having run on this commit (ADR 0011); non-empty means
+	// not validated, and the fix is to run the gate on the commit.
+	NotRechecked []domain.StepName
 	Record       *domain.RunRecord
 }
 

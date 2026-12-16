@@ -276,7 +276,7 @@ func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts 
 			continue // a commit with no note cannot vouch for anything
 		}
 		rec, err := s.repo.ReadNote(sha)
-		if err != nil || rec == nil || rec.CoversFrom == "" {
+		if err != nil || rec == nil || rec.SpanBase() == "" {
 			continue
 		}
 		// The covering note must clear the very same bar it is being used to
@@ -290,11 +290,11 @@ func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts 
 		// would read as --no-verify pushes, accusing a bypass that did not
 		// happen. They stay gaps, so a span that does pass can still cover them.
 		v := s.gateVerdict(sha, opts, profiles)
-		partial := v.Reason == domain.ReasonAffectedScope
+		partial := v.Reason == domain.ReasonAffectedScope || v.Reason == domain.ReasonNotRechecked
 		if !v.OK() && !partial {
 			continue
 		}
-		covered, err := s.repo.CommitsInSpan(rec.CoversFrom, sha)
+		covered, err := s.repo.CommitsInSpan(rec.SpanBase(), sha)
 		if err != nil {
 			continue
 		}
@@ -303,7 +303,7 @@ func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts 
 			switch {
 			case !isGap:
 			case partial:
-				res.Commits[i] = domain.CommitVerdict{SHA: c, Reason: domain.ReasonAffectedScope, CoveredBy: sha}
+				res.Commits[i] = domain.CommitVerdict{SHA: c, Reason: v.Reason, CoveredBy: sha, NotRechecked: v.NotRechecked}
 			default:
 				res.Commits[i] = domain.CommitVerdict{SHA: c, CoveredBy: sha}
 				delete(gaps, c)
@@ -362,6 +362,10 @@ func (s *Service) verdictFor(sha string, opts RangeVerifyOptions) (domain.Commit
 	}
 	if len(opts.TrustedKeys) > 0 && !keyTrusted(rec, opts.TrustedKeys) {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonUntrusted}, rec
+	}
+	// A re-attestation carries only tree-scoped verdicts (ADR 0011).
+	if steps := s.notRechecked(sha, rec); len(steps) > 0 {
+		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonNotRechecked, NotRechecked: steps}, rec
 	}
 	// Last, so the reason names a note that is sound in every other respect
 	// and refused only for attesting a partial check. Span coverage inherits

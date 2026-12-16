@@ -89,7 +89,11 @@ type fleetReport struct {
 	Covered int `json:"covered"`
 	// Affected counts commits gated by an affected-scope run (through its own
 	// note or a push span): a partial check, neither verified nor bypassed.
-	Affected     int `json:"affected"`
+	Affected int `json:"affected"`
+	// NotRechecked counts commits whose note re-attests a run with
+	// commit-scoped steps never run on them (ADR 0011): gated content,
+	// neither verified nor bypassed.
+	NotRechecked int `json:"not_rechecked"`
 	Bypassed     int `json:"bypassed"`
 	Reattestable int `json:"reattestable"`
 	// Unattributable counts commits whose status cannot be determined because the
@@ -137,6 +141,7 @@ type fleetRepo struct {
 	// the metric dismissed as noisy, which costs more than not having it.
 	Covered        int `json:"covered"`
 	Affected       int `json:"affected"`
+	NotRechecked   int `json:"not_rechecked"`
 	Bypassed       int `json:"bypassed"`
 	Reattestable   int `json:"reattestable"`
 	Unattributable int `json:"unattributable"`
@@ -224,6 +229,7 @@ func surveyFleet(paths []string, branch string) fleetReport {
 		rep.Verified += r.Verified
 		rep.Covered += r.Covered
 		rep.Affected += r.Affected
+		rep.NotRechecked += r.NotRechecked
 		rep.Bypassed += r.Bypassed
 		rep.Reattestable += r.Reattestable
 		rep.Unattributable += r.Unattributable
@@ -265,6 +271,7 @@ func surveyRepo(path, branch string) fleetRepo {
 	r.Defective = t.Defective
 	r.Verified = t.Verified
 	r.Affected = t.Affected
+	r.NotRechecked = t.NotRechecked
 	r.Reattestable = len(report.Reattestable())
 	r.Bypassed = countBypassed(report)
 	// Every state the domain distinguishes must be counted here, or the buckets
@@ -272,7 +279,7 @@ func surveyRepo(path, branch string) fleetRepo {
 	// is what catches a state added to the domain and forgotten here.
 	for i := range report.Commits {
 		switch {
-		case report.Commits[i].Covered() && !report.Commits[i].Affected:
+		case report.Commits[i].Covered() && !report.Commits[i].Affected && len(report.Commits[i].NotRechecked) == 0:
 			r.Covered++
 		case report.Commits[i].Unpushed():
 			r.Unpushed++
@@ -312,6 +319,9 @@ func printFleet(w io.Writer, rep fleetReport) {
 		}
 		if rep.Affected > 0 {
 			_, _ = fmt.Fprintf(w, ", %d gated by an affected-scope (partial) check", rep.Affected)
+		}
+		if rep.NotRechecked > 0 {
+			_, _ = fmt.Fprintf(w, ", %d re-attested without their commit-scoped steps (run the gate on them)", rep.NotRechecked)
 		}
 		_, _ = fmt.Fprintf(w, ", %d bypassed (%.1f%%), %d reattestable",
 			rep.Bypassed, rep.BypassRate, rep.Reattestable)

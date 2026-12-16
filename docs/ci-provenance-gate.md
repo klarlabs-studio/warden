@@ -289,6 +289,19 @@ re-attestation. It **fails safe**: if nothing content-identical is validated by
 a trusted signer, it writes nothing — a re-attestation only relocates a real,
 trusted validation onto byte-identical content, it never manufactures one.
 
+**Only tree-scoped verdicts travel (ADR 0011).** Some steps judge the commit,
+not its tree: `rebase`, `credentials`, a delta `security-scan`, agent steps, a
+commit-message lint, and any step that reads git history or `WARDEN_BRANCH`.
+A step warden cannot see into (a script, a `make` target) also counts, unless
+it is declared `tree_safe:`. A squash commit has a new message and a new
+history, so those verdicts do not carry. If the source gate had such steps,
+`reattest` still writes the note, but names them in `not_rechecked`. It says
+the commit is **not proven**, and `warden verify` refuses the note. The fix is
+to run the gate on the squash commit (`warden run pre-push --attest-only` with
+it checked out). That is what `provenance-main.yml` and Kiln do whenever
+verify refuses. verify applies this to re-attestations written by older
+wardens too. A gate with no commit-scoped step is unaffected.
+
 **Do the sweep, not the SHA.** `--all` walks the branch from the adoption point
 and re-attests every commit that has a validated tree-identical source, then
 pushes the notes once. It exists because the per-merge form does not survive

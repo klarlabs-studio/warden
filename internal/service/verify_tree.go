@@ -87,6 +87,7 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		res.Record = rec
 		res.Signed, res.SignatureValid, res.Signer = true, true, rec.SignerFingerprint()
 		res.CarriedTrust, res.External, res.ExternalRefused, res.Affected, res.ScopeRefused = false, false, false, false, false
+		res.NotRechecked, res.RecheckRefused = nil, false
 		res.ProofKey, res.ProvenCommit = domain.ProofKeyTree, p
 		return res, nil
 	}

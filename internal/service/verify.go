@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -45,6 +46,14 @@ type VerifyResult struct {
 	// rather than "unverified", which would send someone looking for a note
 	// that is sitting right there.
 	ScopeRefused bool
+	// NotRechecked names the commit-scoped steps a re-attestation carries
+	// without their having run on this commit (ADR 0011), recomputed rather
+	// than read off the note. Non-empty means not validated. RecheckRefused is
+	// set when the note was otherwise sound and was refused ONLY for that, so
+	// delivery can name the fix (run the gate on this commit) instead of
+	// reporting a bare "unverified".
+	NotRechecked   []domain.StepName
+	RecheckRefused bool
 	// ProofKey and ProvenCommit are set by a tree-keyed verify
 	// (VerifyTreeKeyed) on a validated result: how the proof was reached, and
 	// the commit it was made for — SHA itself under the commit key, another
@@ -197,6 +206,15 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 		res.ScopeRefused = res.Validated
 		res.Validated = false
 	}
+
+	// Last: a re-attestation carries only the verdicts that depend on the
+	// tree alone (ADR 0011). Applied to every re-attestation, written by any
+	// warden, because the re-attester needs no trust and so its shape proves
+	// nothing.
+	if res.NotRechecked = s.notRechecked(sha, rec); len(res.NotRechecked) > 0 {
+		res.RecheckRefused = res.Validated
+		res.Validated = false
+	}
 	return res, nil
 }
 
@@ -236,8 +254,23 @@ func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, tru
 		return false
 	}
 	orig := rec.CarriedOriginal
-	// Only relocation and signer metadata may differ from the trusted claim.
+	// Only relocation and signer metadata may differ from the trusted claim,
+	// plus, on a partial re-attestation (ADR 0011), the verdicts it declines
+	// to carry: exactly those steps leave StepsRun and are named in
+	// NotRechecked. The record is not a proof either way (verify refuses it
+	// for NotRechecked); reading its trust correctly keeps the reason honest.
 	carried := *rec
+	if len(rec.NotRechecked) > 0 {
+		if !slices.Equal(rec.StepsRun, withoutSteps(orig.StepsRun, rec.NotRechecked)) {
+			return false
+		}
+		carried.StepsRun, carried.NotRechecked = orig.StepsRun, nil
+	}
+	// The span is dropped on relocation (#439), never changed: an absent
+	// one compares as the original's, any other must equal it.
+	if rec.CoversFrom == "" {
+		carried.CoversFrom = orig.CoversFrom
+	}
 	carried.CommitSHA = orig.CommitSHA
 	carried.ReattestedFrom = orig.ReattestedFrom
 	carried.PublicKey = orig.PublicKey

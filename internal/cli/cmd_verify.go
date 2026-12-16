@@ -359,6 +359,13 @@ func printVerify(w io.Writer, res service.VerifyResult, pinned bool) {
 			"attestation, not a record of a CI run\n", short(res.SHA))
 		return
 	}
+	// Refused only because it re-attests commit-scoped verdicts that never
+	// ran on this commit (ADR 0011). The reason names the steps and the fix.
+	if res.RecheckRefused {
+		_, _ = fmt.Fprintf(w, "unverified %s — %s: %s\n", short(res.SHA), domain.ReasonNotRechecked,
+			service.NotRecheckedReason(res.SHA, res.NotRechecked))
+		return
+	}
 	// Refused only for its scope: a sound, trusted note of a partial check.
 	// Name it as that, with the scope it records, rather than as unverified
 	// for some reason the reader would go looking for.
@@ -440,6 +447,8 @@ func reasonHint(r domain.VerifyReason) string {
 		return "provenance is sound, but the note does not conform to a required compliance profile"
 	case domain.ReasonAffectedScope:
 		return "provenance is sound, but the note attests an affected-scope run (per-workspace checks for the affected workspaces only), which is not accepted as a full validation; a push span it covers is refused with it"
+	case domain.ReasonNotRechecked:
+		return "provenance is sound, but the note re-attests a tree-identical commit's run whose commit-scoped steps never ran on this commit (ADR 0011); run the gate on this commit"
 	case domain.ReasonForgeAuthored:
 		return "authored by the forge (squash merge, web edit, or a bot), signed by its key — no developer machine was in this commit's path, so no local gate could have run; allow these with forge.accept_authored in .warden.yaml"
 	default:
@@ -491,6 +500,9 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 		_, _ = fmt.Fprintf(w, "  ✗ %s — %s\n", short(v.SHA), reasonHint(v.Reason))
 		for _, f := range v.ProfileFailures {
 			_, _ = fmt.Fprintf(w, "      %s\n", f)
+		}
+		if len(v.NotRechecked) > 0 {
+			_, _ = fmt.Fprintf(w, "      %s\n", service.NotRecheckedReason(v.SHA, v.NotRechecked))
 		}
 	}
 	if len(fails) == 0 {
@@ -749,6 +761,10 @@ type verifyExport struct {
 	// TreeRefusals are the tree-identical proofs that were refused, with
 	// every reason, so "refused" reads apart from "no proof".
 	TreeRefusals []treeRefusalExport `json:"tree_refusals,omitempty"`
+	// NotRechecked names, on a refused re-attestation, the commit-scoped
+	// steps that never ran on this commit (ADR 0011). The fix is to run the
+	// gate on it.
+	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
 }
 
 type treeRefusalExport struct {
@@ -786,6 +802,10 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 		out.Failures = nil
 	case res.ScopeRefused:
 		out.Failures = append(out.Failures, string(domain.ReasonAffectedScope))
+	}
+	if !res.Validated && len(res.NotRechecked) > 0 {
+		out.NotRechecked = res.NotRechecked
+		out.Failures = append(out.Failures, string(domain.ReasonNotRechecked)+": "+service.NotRecheckedReason(res.SHA, res.NotRechecked))
 	}
 	if containerMissing && !res.Validated {
 		out.Failures = append(out.Failures, "required trusted container execution evidence is missing or does not match")

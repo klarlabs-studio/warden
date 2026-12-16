@@ -96,6 +96,9 @@ func axiVerify(f facade, args []string, stdout, stderr io.Writer) int {
 		if rec.ScopeRefused {
 			out["scope_refused"] = true
 		}
+		if len(rec.NotRechecked) > 0 {
+			out["not_rechecked"] = stepList(rec.NotRechecked)
+		}
 	}
 	if code := emitTOON(stdout, stderr, out); code != 0 {
 		return code
@@ -231,19 +234,23 @@ func axiAuditReport(report func(string) (domain.AuditReport, error), args []stri
 		if c.Affected {
 			m["scope"] = c.Scope
 		}
+		if len(c.NotRechecked) > 0 {
+			m["not_rechecked"] = stepList(c.NotRechecked)
+		}
 		commits = append(commits, m)
 	}
 	return emitTOON(stdout, stderr, map[string]any{
-		"adoption":     rep.Adoption,
-		"branch":       rep.Branch,
-		"verified":     t.Verified,
-		"defective":    t.Defective,
-		"unverified":   t.Unverified,
-		"covered":      t.Covered,
-		"unknown":      t.Unknown,
-		"affected":     t.Affected,
-		"reattestable": len(rep.Reattestable()),
-		"commits":      commits,
+		"adoption":      rep.Adoption,
+		"branch":        rep.Branch,
+		"verified":      t.Verified,
+		"defective":     t.Defective,
+		"unverified":    t.Unverified,
+		"covered":       t.Covered,
+		"unknown":       t.Unknown,
+		"affected":      t.Affected,
+		"not_rechecked": t.NotRechecked,
+		"reattestable":  len(rep.Reattestable()),
+		"commits":       commits,
 	})
 }
 
