@@ -11,9 +11,10 @@ import (
 
 // treeVerifyRequest is what `warden verify` was asked about the proof key.
 type treeVerifyRequest struct {
-	key    domain.ProofKey
-	branch string
-	runner string
+	key     domain.ProofKey
+	branch  string
+	runner  string
+	exclude []string
 }
 
 // refuse names why the invocation cannot be served, or "" when it can. The
@@ -22,8 +23,8 @@ type treeVerifyRequest struct {
 // test cannot vouch for reuse onto that checkout), and a local proof.
 func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external bool) string {
 	if r.key != domain.ProofKeyTree {
-		if r.branch != "" || r.runner != "" {
-			return "--branch and --runner apply only with --proof-key tree"
+		if r.branch != "" || r.runner != "" || len(r.exclude) > 0 {
+			return "--branch, --runner and --exclude apply only with --proof-key tree"
 		}
 		return ""
 	}

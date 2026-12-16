@@ -64,6 +64,7 @@ func TestCmdVerify_TreeKeyInvocations(t *testing.T) {
 		{"--proof-key", "tree", "--branch", "main", "--key", "abc", "--min-profile", "strict"},
 		{"--branch", "main"}, // only means something under the tree key
 		{"--runner", "kiln"}, // likewise
+		{"--exclude", "abc"}, // likewise
 	} {
 		var out, errb bytes.Buffer
 		if code := cmdVerify(args, &out, &errb); code != 2 {
@@ -125,6 +126,14 @@ func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
 	if code != 1 || exp.Validated || len(exp.TreeRefusals) != 1 || exp.TreeRefusals[0].Commit != p ||
 		!strings.Contains(strings.Join(exp.TreeRefusals[0].Reasons, ";"), "runner") {
 		t.Fatalf("other runner: exit %d, %+v", code, exp)
+	}
+
+	// A caller that ruled P out (kiln#216) gets no reuse from it, and the
+	// refusal says it was the caller's.
+	code, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--exclude", p)
+	if code != 1 || exp.Validated || len(exp.TreeRefusals) != 1 || exp.TreeRefusals[0].Commit != p ||
+		strings.Join(exp.TreeRefusals[0].Reasons, ";") != "excluded by the caller" {
+		t.Fatalf("excluded P: exit %d, %+v", code, exp)
 	}
 
 	// The human output names the proven commit.

@@ -8,6 +8,14 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **`verify --proof-key tree --exclude` (kiln#216).** A caller can rule out
+  tree-identical candidates warden would otherwise lend first, for reasons
+  warden cannot see, such as a note that never reached the remote. Each
+  excluded commit is reported in `tree_refusals` as `excluded by the caller`,
+  and the next candidate is tried. Exclusion only narrows reuse, and it
+  never affects the commit's own note. A commit that does not resolve fails
+  the verify.
+
 - **Step timings (#432).** Every run records each step's start, finish and
   duration. Failed and skipped steps are included, and a step that a failure
   pre-empted is listed as `not run`. A parallel batch also gets its own span.

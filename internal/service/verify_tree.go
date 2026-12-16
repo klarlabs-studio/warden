@@ -19,7 +19,18 @@ type TreeProofOptions struct {
 	// Runner is the runner identity the caller declares; it must equal the
 	// one the proof recorded.
 	Runner string
+	// Exclude names commits whose proofs the caller has already ruled out,
+	// for reasons warden cannot see (kiln#216: a note that never reached the
+	// remote, so nobody else could check the reuse). Each is resolved like
+	// --commit. An excluded candidate is skipped and reported as the
+	// caller's exclusion, so the next tree-identical candidate gets its turn.
+	// Exclusion only narrows reuse: it never makes a candidate eligible, and
+	// it does not touch the commit's own note.
+	Exclude []string
 }
+
+// excludedByCaller is the refusal an excluded candidate is reported with.
+const excludedByCaller = "excluded by the caller"
 
 // TreeCandidate is a tree-identical, noted commit that a tree-keyed verify
 // considered and refused, with every reason it was refused.
@@ -63,6 +74,10 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 	if err != nil {
 		return res, fmt.Errorf("tree of %s: %w", res.SHA, err)
 	}
+	excluded, err := s.resolveAll(opts.Exclude)
+	if err != nil {
+		return res, err
+	}
 	candidates, err := s.treeEqualNoted(res.SHA, tree)
 	if err != nil || len(candidates) == 0 {
 		return res, err
@@ -78,6 +93,10 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		return res, nil
 	}
 	for _, p := range candidates {
+		if excluded[p] {
+			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{excludedByCaller}})
+			continue
+		}
 		rec, err := s.repo.ReadNote(p)
 		if err != nil || rec == nil {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{"the note cannot be read"}})
@@ -101,6 +120,25 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		return res, nil
 	}
 	return res, nil
+}
+
+// resolveAll resolves each commit-ish to its full commit id. One that does
+// not resolve is an error: an exclusion that silently matched nothing would
+// lend the very proof the caller ruled out.
+func (s *Service) resolveAll(commitish []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(commitish))
+	for _, c := range commitish {
+		// ResolveSHA reads "" as HEAD and passes an option through to git.
+		if c = strings.TrimSpace(c); c == "" || strings.HasPrefix(c, "-") {
+			return nil, fmt.Errorf("excluded commit %q is not a commit", c)
+		}
+		sha, err := s.repo.ResolveSHA(c + "^{commit}")
+		if err != nil {
+			return nil, fmt.Errorf("cannot resolve excluded commit %q: %w", c, err)
+		}
+		out[sha] = true
+	}
+	return out, nil
 }
 
 // treeEqualNoted lists the noted commits other than target whose tree is

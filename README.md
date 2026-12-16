@@ -918,6 +918,12 @@ Verify reuses a proof only when all of these hold:
 The output then names the commit the proof was made for (`proven_commit` in
 `--json`). A refused proof is listed with every reason it was refused.
 
+Several commits can share a tree, and verify lends the first one that
+qualifies. A caller that rules that proof out for a reason warden cannot see,
+such as a note that never reached the remote, passes `--exclude P[,P…]` and
+asks again: the excluded commits are listed as `excluded by the caller`, and
+the next candidate gets its turn. Excluding only narrows reuse.
+
 A step is commit-scoped when its verdict reads the commit and not only its
 tree. Detection **fails closed**: every shell step is handed `WARDEN_BRANCH`
 and `WARDEN_CHANGED_FILES`, so a step warden cannot see into counts as
