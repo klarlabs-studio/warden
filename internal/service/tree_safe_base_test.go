@@ -231,8 +231,15 @@ func newRebaseFixture(t *testing.T, landed bool) (f *treeFixture, base, c1 strin
 	gitIn(t, dir, "add", "f.txt")
 	gitIn(t, dir, "commit", "-q", "--no-verify", "-m", "feat: add f")
 	p2 := gitIn(t, dir, "rev-parse", "HEAD")
-	c1 = gitIn(t, dir, "commit-tree", p1+"^{tree}", "-p", base, "-m", "chore: declare check tree-safe")
-	c2 := gitIn(t, dir, "commit-tree", p2+"^{tree}", "-p", c1, "-m", "feat: add f")
+	// The forge replays the series as new commits: its own committer. With the
+	// PR's identity, message and (on a fast runner) second, commit-tree would
+	// recreate P1 and P2 byte for byte, and C2 would simply be P2.
+	forge := []string{"-c", "user.name=forge", "-c", "user.email=forge-ci"}
+	c1 = gitIn(t, dir, append(forge, "commit-tree", p1+"^{tree}", "-p", base, "-m", "chore: declare check tree-safe")...)
+	c2 := gitIn(t, dir, append(forge, "commit-tree", p2+"^{tree}", "-p", c1, "-m", "feat: add f")...)
+	if c1 == p1 || c2 == p2 {
+		t.Fatal("fixture: a rebase-merge must land new commits, not the PR's own")
+	}
 	if landed {
 		gitIn(t, dir, "update-ref", "refs/remotes/origin/main", c2)
 	}
