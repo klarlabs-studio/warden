@@ -8,6 +8,7 @@ import (
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/policy"
 )
 
 // TreeProofOptions are the caller's trusted inputs to a tree-keyed verify
@@ -176,7 +177,9 @@ func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprin
 // reusable. The policy is resolved from the configuration committed at
 // commit, with the diff and risk the gate computes against <remote>/<branch>
 // (Runner.diffForRisk), so it is what the commit's effective policy would be,
-// not what any note says it was.
+// not what any note says it was. The obstacles judge the commit's reuse
+// declarations against the trusted base (trustedDeclarations); a base whose
+// configuration cannot be read is itself an obstacle.
 func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerprint, []string, error) {
 	if s.toolchain == nil {
 		return domain.Fingerprint{}, nil, errors.New("this warden cannot observe the toolchain")
@@ -194,7 +197,14 @@ func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerp
 	if err != nil {
 		return domain.Fingerprint{}, nil, err
 	}
-	return fp, domain.TreeReuseObstacles(resolved), nil
+	// Which steps are commit-scoped is decided with the declarations the
+	// trusted base vouches for, never the commit's own alone (#440): a change
+	// could otherwise declare its own history-reading step tree_safe.
+	base, err := s.trustedDeclarations(commit, branch)
+	if err != nil {
+		return fp, []string{err.Error()}, nil
+	}
+	return fp, domain.TreeReuseObstacles(policy.WithTrustedDeclarations(resolved, base)), nil
 }
 
 // pushDiff is the diff a pre-push gate of commit on branch measures, with the

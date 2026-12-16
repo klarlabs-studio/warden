@@ -46,6 +46,20 @@ All notable changes to warden are documented here. The format follows
 
 ### Changed
 
+- **`tree_safe:` counts only as the trusted base declares it (#440).** A
+  change could add `tree_safe:` for its own history-reading script and so
+  get its proof reused (`verify --proof-key tree`) or its re-attestation
+  passed. Verify, `verify --range`, doctor and `reattest` now take the
+  declarations from the trusted base, as `trusted_keys` and the forge
+  policy already are. The trusted base is the merge-base with the remote's
+  default branch, or, for a commit already on that branch, its first parent.
+  A step is tree-safe only if the commit and the base both declare it, for
+  the same command. `commit_scoped:` from either side counts. With no trusted
+  base (no remote default branch, or an orphan history), no `tree_safe:` is
+  honoured. A base whose config cannot be read allows no reuse
+  (ADR 0010 §5, ADR 0011 §3). **Upgrade note:** a repo whose `tree_safe:`
+  entries are on the default branch sees no change. A pull request that adds
+  or widens one gets no reuse until it merges.
 - **A re-attestation no longer carries commit-scoped verdicts (#436,
   ADR 0011). Upgrade note: this refuses notes that verified before.**
   `warden reattest` relocates a proof onto a tree-identical commit, such as a

@@ -19,8 +19,9 @@ import (
 // omits the list (any note an older warden writes, for one) would otherwise
 // pass. The list is recomputed from what the carried run signed (its steps and
 // agents) and the configuration committed at target, whose tree is the
-// carried run's tree. The note's own list is added to that, never subtracted
-// from it.
+// carried run's tree, its tree_safe declarations honored only where the
+// trusted base makes them too (#440). The note's own list is added to that,
+// never subtracted from it.
 //
 // Fails closed: if the configuration cannot be read, no step's verdict can be
 // shown to depend only on the tree, so every step the run recorded is named.
@@ -35,14 +36,22 @@ func (s *Service) notRechecked(target string, rec *domain.RunRecord) []domain.St
 }
 
 // commitScopedOfRun is the commit-scoped steps of the run orig records, as
-// classified under the configuration committed at commit. An unreadable
-// configuration classifies every step as commit-scoped.
+// classified under the configuration committed at commit, with its reuse
+// declarations limited to what commit's trusted base vouches for (#440): a
+// change cannot declare its own history-reading step tree_safe and have its
+// verdict carried. An unreadable configuration, at commit or at the base,
+// classifies every step as commit-scoped.
 func (s *Service) commitScopedOfRun(commit string, orig *domain.RunRecord) []domain.StepName {
 	cfg, _, err := s.configurationAt(commit)
 	if err != nil {
 		return slices.Clone(orig.StepsRun)
 	}
-	return domain.CommitScopedSteps(policy.ForRecord(cfg, orig.StepsRun, orig.Agent))
+	base, err := s.trustedDeclarations(commit, "")
+	if err != nil {
+		return slices.Clone(orig.StepsRun)
+	}
+	resolved := policy.ForRecord(cfg, orig.StepsRun, orig.Agent)
+	return domain.CommitScopedSteps(policy.WithTrustedDeclarations(resolved, base))
 }
 
 // mergeSteps is a followed by the entries of b it does not already hold.

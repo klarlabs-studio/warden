@@ -336,9 +336,15 @@ func TestVerifyTree_NeedsTheBranch(t *testing.T) {
 }
 
 // An opaque step the repo declares tree_safe is reusable again: the author's
-// assertion, committed in the tree both commits share.
+// assertion, committed in the tree both commits share AND on the trusted base
+// (#440). The base here is P's parent on origin/main, which makes the same
+// declaration; tree_safe_base_test.go covers a change declaring it alone.
 func TestVerifyTree_TreeSafeDeclarationAllowsAnOpaqueStep(t *testing.T) {
-	f := newTreeFixture(t, strings.Replace(treeConfig, `test: "go test ./..."`, `test: "make test"`, 1)+"tree_safe: [test]\n")
+	config := strings.Replace(treeConfig, `test: "go test ./..."`, `test: "make test"`, 1) + "tree_safe: [test]\n"
+	f := newTreeFixture(t, config)
+	gitIn(t, f.dir, "update-ref", "refs/remotes/origin/main", f.p)
+	f.p = commit(t, f.dir, f.svc, "P on top of the adopting base")
+	f.c = commit(t, f.dir, f.svc, "C: same tree")
 	f.prove(t, "main", nil)
 	if res := f.verify(t); !res.Validated || res.ProvenCommit != f.p {
 		t.Fatalf("a declared tree-safe step was refused: %+v", res.TreeCandidates)

@@ -154,6 +154,47 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
    sits in the tree that P and C share, and its effect is in the policy
    digest. It cannot turn reuse on: only the caller's flags do that.
 
+   **Declarations are read from the trusted base (#440).** `tree_safe:`
+   widens reuse, so the commit under test must not be able to grant it to
+   itself. Otherwise a pull request could add `tree_safe: [script]` for a
+   script that reads git history and get its proof reused. The same reasoning
+   is why `trusted_keys` and the forge policy are read from a range gate's
+   base. When verify decides which steps are commit-scoped:
+   - a step is tree-safe only if C's configuration **and** the trusted base's
+     list it, **for the same command**. A declaration is an assertion about a
+     command. It does not cover a command that a change put in its place.
+   - `commit_scoped:` is the union of both lists. A change can narrow reuse,
+     and it cannot drop an entry the base made.
+   - the trusted base is where C's history meets the remote's default branch
+     (`<remote>/HEAD`, else `/main`, else `/master`; `<remote>/<branch>`
+     only if the remote has none of these). When C is already on that branch,
+     the base is C's first parent: the branch before C landed. The first ref
+     that exists decides. If C shares no history with it, or the remote has
+     none of these refs, there is no trusted side and no `tree_safe:` is
+     honoured. Falling through to another ref would let an orphan history
+     name its own branch as its base.
+   - a base whose configuration cannot be read (invalid YAML, a broken
+     `extends` chain) refuses reuse outright.
+
+   The default branch comes before `--branch` on purpose. A feature branch's
+   earlier pushes are the change itself, not a reviewed side. The cost is that
+   a declaration made only on a release branch is not honoured there until
+   the default branch makes it as well.
+
+   The fingerprint is still computed from C's own configuration, because it
+   has to equal what the prover recorded from the same tree. Only the
+   commit-scoped classification uses the base. The prover's run notice and
+   the scope's recorded `commit_scoped` list use the commit's own
+   declarations, which is why verify recomputes them.
+
+   A rebase-merged series lands one commit at a time. Its later commits
+   therefore see a declaration that its earlier commits put on the branch.
+   That declaration is on the base by then, and it got there by merging.
+   A declaration about a script also stays valid when a later change edits
+   the script. The tree binds the new script, but nobody asserted anything
+   about it. Keeping `tree_safe:` for scripts whose changes are reviewed is
+   the repo author's job, as it is for `commit_scoped:`.
+
    Every step in the gate counts as required. The issue offers a second option,
    rerunning those steps for C; that is left for later (#435). Refusal is the
    safe subset. Listing a step under `commit_scoped:` can only narrow reuse.
@@ -180,7 +221,8 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
      verifies under the record's key.
    - `tree_scope.tree` equals tree(C) and tree(P), as read from git.
    - The scope lists no commit-scoped step, and none of the steps in C's
-     recomputed policy is commit-scoped.
+     recomputed policy is commit-scoped, with C's `tree_safe:` and
+     `commit_scoped:` judged against the trusted base (§5, #440).
    - The fingerprint equals the one warden computes for C on this machine.
      C's policy is resolved from the configuration committed at C, for the
      branch named by `--branch`, with the diff and risk the pre-push gate would
