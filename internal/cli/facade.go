@@ -133,8 +133,8 @@ func (f facade) VerifyRange(base, head string, opts mcpserver.RangeVerifyRequest
 	for _, p := range res.Profiles {
 		out.Profiles = append(out.Profiles, mcpserver.RangeProfileOutput{Profile: p.Profile.String(), FromBase: p.FromBase, FromFlag: p.FromFlag})
 	}
-	for _, c := range res.Commits {
-		if !c.OK() {
+	for i := range res.Commits {
+		if !res.Commits[i].OK() {
 			out.Failed++
 		}
 	}

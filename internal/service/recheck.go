@@ -8,7 +8,7 @@ import (
 	"go.klarlabs.de/warden/internal/policy"
 )
 
-// notRechecked names the verdicts rec, the note on target, carries without
+// notRecheckedWhy names the verdicts rec, the note on target, carries without
 // their having been reached for target (ADR 0011): the commit-scoped steps of
 // the run a re-attestation relocated. Empty means rec carries nothing it
 // should not, which is always the case for a note that is not a
@@ -28,14 +28,20 @@ import (
 //
 // anchor is what the declarations are judged against: a range gate passes
 // its own trusted BASE; nil means the remote's default branch.
-func (s *Service) notRechecked(target string, rec *domain.RunRecord, anchor *declAnchor) []domain.StepName {
+//
+// why says, for each tree_safe declaration the trusted bases did not vouch
+// for, the base that refused it and why, or why none could be judged, so a
+// refusal does not leave a reader with a tree_safe line in front of them
+// guessing.
+func (s *Service) notRecheckedWhy(target string, rec *domain.RunRecord, anchor *declAnchor) (steps []domain.StepName, why []string) {
 	if rec == nil {
-		return nil
+		return nil, nil
 	}
 	if rec.ReattestedFrom == "" && rec.CarriedOriginal == nil {
-		return slices.Clone(rec.NotRechecked)
+		return slices.Clone(rec.NotRechecked), nil
 	}
-	return mergeSteps(s.commitScopedOfRun(target, rec, anchor), rec.NotRechecked)
+	steps, why = s.commitScopedOfRun(target, rec, anchor)
+	return mergeSteps(steps, rec.NotRechecked), why
 }
 
 // commitScopedOfRun is the commit-scoped steps of the run rec carries (its
@@ -48,23 +54,24 @@ func (s *Service) notRechecked(target string, rec *domain.RunRecord, anchor *dec
 // point does not). Only narrowing comes from the note: an extra source can
 // add a base, never remove one. An unreadable configuration, at commit or at
 // a base, classifies every step as commit-scoped.
-func (s *Service) commitScopedOfRun(commit string, rec *domain.RunRecord, anchor *declAnchor) []domain.StepName {
+func (s *Service) commitScopedOfRun(commit string, rec *domain.RunRecord, anchor *declAnchor) (steps []domain.StepName, why []string) {
 	orig := rec.Root()
 	cfg, _, err := s.configurationAt(commit)
 	if err != nil {
-		return slices.Clone(orig.StepsRun)
+		return slices.Clone(orig.StepsRun), []string{"the configuration at " + shortSHA(commit) + " cannot be read: " + err.Error()}
 	}
 	var a declAnchor
 	if anchor != nil {
 		a = *anchor
-	} else if a, err = s.defaultAnchor(""); err != nil {
-		return slices.Clone(orig.StepsRun)
+	} else if a, err = s.defaultAnchor(); err != nil {
+		return slices.Clone(orig.StepsRun), []string{"cannot find the trusted base: " + err.Error()}
 	}
 	bases, err := s.trustedBases(a, commit, orig.CommitSHA, rec.ReattestedFrom)
 	if err != nil {
-		return slices.Clone(orig.StepsRun)
+		return slices.Clone(orig.StepsRun), []string{err.Error()}
 	}
-	return domain.CommitScopedSteps(withBases(policy.ForRecord(cfg, orig.StepsRun, orig.Agent), bases))
+	resolved := policy.ForRecord(cfg, orig.StepsRun, orig.Agent)
+	return domain.CommitScopedSteps(withBases(resolved, bases)), unhonored(resolved, bases)
 }
 
 // mergeSteps is a followed by the entries of b it does not already hold.
@@ -92,12 +99,19 @@ func withoutSteps(steps, drop []domain.StepName) []domain.StepName {
 // NotRecheckedReason is the one-line refusal for a re-attestation that
 // carries commit-scoped verdicts, with the fix. Shared by every surface that
 // reports one, so the reason and the remedy read the same everywhere.
-func NotRecheckedReason(sha string, steps []domain.StepName) string {
+//
+// why, when given, says why steps the configuration declares tree_safe are
+// among them (see notRecheckedWhy).
+func NotRecheckedReason(sha string, steps []domain.StepName, why ...string) string {
 	names := make([]string, len(steps))
 	for i, st := range steps {
 		names[i] = string(st)
 	}
-	return "the gate's commit-scoped steps (" + strings.Join(names, ", ") + ") were never run on " +
+	because := ""
+	if len(why) > 0 {
+		because = " [" + strings.Join(why, "; ") + "]"
+	}
+	return "the gate's commit-scoped steps (" + strings.Join(names, ", ") + ")" + because + " were never run on " +
 		shortSHA(sha) + ", and a re-attestation carries only tree-scoped verdicts; " +
 		"run the gate on this commit (e.g. `warden run pre-push --attest-only` with it checked out)"
 }

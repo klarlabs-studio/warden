@@ -167,15 +167,28 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
      and it cannot drop an entry the base made.
    - the **anchor** is the reviewed side the bases are measured from. For
      `verify` and `reattest` it is the remote's default branch
-     (`<remote>/HEAD`, else `/main`, else `/master`; `<remote>/<branch>`
-     only if the remote has none of these). Only a ref that does not exist
-     falls through to the next: any other git failure allows no reuse. For
-     `verify --range` the anchor is the gate's own BASE, the side its
-     `trusted_keys` and forge policy already come from, so a release-branch
-     gate is judged by its release branch.
-   - every commit whose reuse is at stake has a **base**: where its history
-     meets the anchor, or, for a commit the anchor already contains, its
-     first parent (the branch before the commit landed). Those commits are C
+     (`<remote>/HEAD`, else `/main`, else `/master`). It is **never** the
+     branch under test: `--branch` names the policy to resolve, not a trusted
+     side, and an author's earlier push to a feature branch is the change
+     itself. A repository whose default branch has another name must say so
+     with `git remote set-head <remote> <branch>`; with none of the three
+     refs there is no anchor and no declaration is honoured. Only a ref that
+     does not exist falls through to the next: any other git failure allows
+     no reuse. For `verify --range` the anchor is the gate's own BASE, the
+     side its `trusted_keys` and forge policy already come from, so a
+     release-branch gate is judged by its release branch. That is only as
+     trustworthy as BASE: a range gate means something when BASE is a
+     protected branch. A push gate of a feature branch uses the author's
+     previous push as BASE, and its declarations are the author's own.
+   - every commit whose reuse is at stake has a **base**: the newest commit
+     of the anchor's **first-parent line** that it contains (where its
+     history meets the reviewed line), or, for a commit on that line, its
+     first parent (the line before the commit landed). A commit that reached
+     the anchor only through a merge's second parent is not on the line: its
+     own parents are the merged branch, so its base is where that branch
+     forked. Otherwise a PR landed as `merge(B, X)` would make X's base its
+     own first commit P1, and a same-tree sibling of X forks at P1 too.
+     Those commits are C
      **and** the commit whose proof or verdict C would use (P, the carried
      original). A declaration must hold at **every** base. This is what stops
      a series from vouching for itself. After a rebase-merge of P1 (adds the
@@ -191,11 +204,12 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
    Every refusal that comes from a declaration not being honoured names the
    base that refused it, beside the commit-scoped step it leaves.
 
-   The default branch comes before `--branch` on purpose. A feature branch's
-   earlier pushes are the change itself, not a reviewed side. The cost is that
-   a single-commit `verify` of a release-branch commit honours only
-   declarations the default branch makes too. Range gates use their own base
-   and have no such cost.
+   The default branch is the only anchor outside a range gate, on purpose. A
+   feature branch's earlier pushes are the change itself, not a reviewed
+   side. The cost is that a single-commit `verify` of a release-branch commit
+   honours only declarations the default branch makes too, and a CI checkout
+   that fetches a single branch and sets no `<remote>/HEAD` honours none.
+   Range gates use their own base and have no such cost.
 
    The fingerprint is still computed from C's own configuration, because it
    has to equal what the prover recorded from the same tree. Only the

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestCommitAtAndMergeBaseFound(t *testing.T) {
+func TestCommitAtAndMainlineFork(t *testing.T) {
 	dir := t.TempDir()
 	run := func(args ...string) {
 		t.Helper()
@@ -36,11 +36,40 @@ func TestCommitAtAndMergeBaseFound(t *testing.T) {
 	run("checkout", "-q", "--orphan", "other")
 	run("commit", "-q", "--allow-empty", "-m", "orphan")
 	other, _, _ := r.CommitAt("HEAD")
-	if _, found, err := r.MergeBaseFound(root, other); err != nil || found {
+	if _, found, err := r.MainlineFork(root, other); err != nil || found {
 		t.Fatalf("unrelated histories must be not-found: %v %v", found, err)
 	}
-	if mb, found, err := r.MergeBaseFound(root, root); err != nil || !found || mb != root {
-		t.Fatalf("merge-base of a commit with itself: %q %v %v", mb, found, err)
+	if f, found, err := r.MainlineFork(root, root); err != nil || !found || f != root {
+		t.Fatalf("a commit on the line is its own fork: %q %v %v", f, found, err)
+	}
+
+	// line: root - b - m, where m merges x (root - p1 - x) as its second parent.
+	run("checkout", "-q", "-b", "line", root)
+	run("commit", "-q", "--allow-empty", "-m", "b")
+	b, _, _ := r.CommitAt("HEAD")
+	run("checkout", "-q", "-b", "pr", root)
+	run("commit", "-q", "--allow-empty", "-m", "p1")
+	p1, _, _ := r.CommitAt("HEAD")
+	run("commit", "-q", "--allow-empty", "-m", "x")
+	x, _, _ := r.CommitAt("HEAD")
+	run("checkout", "-q", "line")
+	run("merge", "-q", "--no-ff", "-m", "m", "pr")
+	m, _, _ := r.CommitAt("HEAD")
+	for _, tc := range []struct{ name, commit, want string }{
+		{"the line's tip", m, m},
+		{"a commit on the line", b, b},
+		{"a merged commit is not on the line", x, root},
+		{"nor is its first parent", p1, root},
+	} {
+		if f, found, err := r.MainlineFork(tc.commit, m); err != nil || !found || f != tc.want {
+			t.Errorf("%s: fork = %q %v %v, want %q", tc.name, f, found, err, tc.want)
+		}
+	}
+	run("checkout", "-q", "-b", "ahead", m)
+	run("commit", "-q", "--allow-empty", "-m", "ahead")
+	ahead, _, _ := r.CommitAt("HEAD")
+	if f, found, err := r.MainlineFork(ahead, m); err != nil || !found || f != m {
+		t.Errorf("a commit ahead of the line forks at its tip: %q %v %v", f, found, err)
 	}
 
 	// A broken repository is an error, never "not found".

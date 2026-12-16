@@ -3,6 +3,7 @@ package git
 import (
 	"errors"
 	"os/exec"
+	"strings"
 )
 
 // exitedWith reports whether err is git exiting with code.
@@ -27,16 +28,23 @@ func (r *Repo) CommitAt(rev string) (sha string, found bool, err error) {
 	}
 }
 
-// MergeBaseFound is the best common ancestor of a and b. found is false when
-// they share no history (git's exit 1); any other failure is an error.
-func (r *Repo) MergeBaseFound(a, b string) (base string, found bool, err error) {
-	out, err := r.run("merge-base", a, b)
-	switch {
-	case err == nil && out != "":
-		return out, true, nil
-	case err == nil, exitedWith(err, 1):
-		return "", false, nil
-	default:
+// MainlineFork is where commit's history meets mainline's first-parent
+// line: the newest commit on that line that commit contains. It is commit
+// itself when commit is on the line, and never a commit that reached the
+// line only through a merge's second parent: such a commit's own ancestors
+// are the merged branch, not the line. found is false when commit contains
+// no commit of the line; any git failure is an error.
+func (r *Repo) MainlineFork(commit, mainline string) (fork string, found bool, err error) {
+	// The line's commits that commit does not contain, newest first. The walk
+	// stops where the line enters commit's history, so it costs the distance
+	// from mainline back to the fork, not the whole history.
+	out, err := r.run("rev-list", "--first-parent", mainline, "^"+commit, "--")
+	if err != nil {
 		return "", false, err
 	}
+	if out == "" { // commit contains mainline itself
+		return r.CommitAt(mainline)
+	}
+	lines := strings.Split(out, "\n")
+	return r.CommitAt(strings.TrimSpace(lines[len(lines)-1]) + "^1")
 }

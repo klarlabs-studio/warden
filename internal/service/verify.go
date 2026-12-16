@@ -52,7 +52,11 @@ type VerifyResult struct {
 	// set when the note was otherwise sound and was refused ONLY for that, so
 	// delivery can name the fix (run the gate on this commit) instead of
 	// reporting a bare "unverified".
-	NotRechecked   []domain.StepName
+	NotRechecked []domain.StepName
+	// RecheckWhy says, for NotRechecked, why a step declared tree_safe is
+	// among them: the trusted base that did not vouch for it, or why there
+	// was none.
+	RecheckWhy     []string
 	RecheckRefused bool
 	// ProofKey and ProvenCommit are set by a tree-keyed verify
 	// (VerifyTreeKeyed) on a validated result: how the proof was reached, and
@@ -211,7 +215,7 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 	// tree alone (ADR 0011). Applied to every re-attestation, written by any
 	// warden, because the re-attester needs no trust and so its shape proves
 	// nothing.
-	if res.NotRechecked = s.notRechecked(sha, rec, nil); len(res.NotRechecked) > 0 {
+	if res.NotRechecked, res.RecheckWhy = s.notRecheckedWhy(sha, rec, nil); len(res.NotRechecked) > 0 {
 		res.RecheckRefused = res.Validated
 		res.Validated = false
 	}

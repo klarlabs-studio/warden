@@ -129,9 +129,9 @@ func reattestPlan(svc *service.Service, branch string, stdout, stderr io.Writer)
 		switch {
 		case r.Refused:
 			_, _ = fmt.Fprintf(stdout, ", but would REFUSE: %s, and this machine has no signing key to record that.\n",
-				service.NotRecheckedReason(r.Target, r.NotRechecked))
+				service.NotRecheckedReason(r.Target, r.NotRechecked, r.RecheckWhy...))
 		case len(r.NotRechecked) > 0:
-			_, _ = fmt.Fprintf(stdout, ", NOT proven: %s.\n", service.NotRecheckedReason(r.Target, r.NotRechecked))
+			_, _ = fmt.Fprintf(stdout, ", NOT proven: %s.\n", service.NotRecheckedReason(r.Target, r.NotRechecked, r.RecheckWhy...))
 		default:
 			_, _ = fmt.Fprintln(stdout, ".")
 		}
@@ -146,7 +146,7 @@ func reattestPlan(svc *service.Service, branch string, stdout, stderr io.Writer)
 // came to be written, refused or already there; the line says why and what
 // fixes it.
 func reportNotRechecked(stdout io.Writer, res service.ReattestResult, push bool) int {
-	reason := service.NotRecheckedReason(res.Target, res.NotRechecked)
+	reason := service.NotRecheckedReason(res.Target, res.NotRechecked, res.RecheckWhy...)
 	switch {
 	case res.Refused:
 		_, _ = fmt.Fprintf(stdout, "warden: not re-attesting %s from %s: %s. This machine has no signing key, "+

@@ -74,6 +74,9 @@ type CommitStatus struct {
 	// gated, so this is no bypass; it is not verified either, because
 	// `warden verify` refuses the note. Counts tallies it apart from both.
 	NotRechecked []StepName `json:"not_rechecked,omitempty"`
+	// NotRecheckedWhy says why a step declared tree_safe is in NotRechecked:
+	// the trusted base that did not vouch for it, or why there was none.
+	NotRecheckedWhy []string `json:"not_rechecked_why,omitempty"`
 }
 
 // MarkAffected records that rec, the commit's own note or the one whose span

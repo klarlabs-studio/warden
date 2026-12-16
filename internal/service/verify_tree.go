@@ -72,7 +72,7 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		res.TreeRefusal = "cannot compute this commit's fingerprint: " + err.Error()
 		return res, nil
 	}
-	anchor, err := s.defaultAnchor(opts.Branch)
+	anchor, err := s.defaultAnchor()
 	if err != nil {
 		res.TreeRefusal = "cannot find the trusted base: " + err.Error()
 		return res, nil

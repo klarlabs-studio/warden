@@ -363,7 +363,7 @@ func printVerify(w io.Writer, res service.VerifyResult, pinned bool) {
 	// ran on this commit (ADR 0011). The reason names the steps and the fix.
 	if res.RecheckRefused {
 		_, _ = fmt.Fprintf(w, "unverified %s — %s: %s\n", short(res.SHA), domain.ReasonNotRechecked,
-			service.NotRecheckedReason(res.SHA, res.NotRechecked))
+			service.NotRecheckedReason(res.SHA, res.NotRechecked, res.RecheckWhy...))
 		return
 	}
 	// Refused only for its scope: a sound, trusted note of a partial check.
@@ -496,13 +496,14 @@ func countForgeAccepted(res service.RangeVerifyResult) int {
 // for anything that did not pass, then a one-line verdict naming the depth.
 func printRange(w io.Writer, res service.RangeVerifyResult) {
 	fails := res.Failures()
-	for _, v := range fails {
+	for i := range fails {
+		v := &fails[i]
 		_, _ = fmt.Fprintf(w, "  ✗ %s — %s\n", short(v.SHA), reasonHint(v.Reason))
 		for _, f := range v.ProfileFailures {
 			_, _ = fmt.Fprintf(w, "      %s\n", f)
 		}
 		if len(v.NotRechecked) > 0 {
-			_, _ = fmt.Fprintf(w, "      %s\n", service.NotRecheckedReason(v.SHA, v.NotRechecked))
+			_, _ = fmt.Fprintf(w, "      %s\n", service.NotRecheckedReason(v.SHA, v.NotRechecked, v.NotRecheckedWhy...))
 		}
 	}
 	if len(fails) == 0 {
@@ -805,7 +806,7 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	}
 	if !res.Validated && len(res.NotRechecked) > 0 {
 		out.NotRechecked = res.NotRechecked
-		out.Failures = append(out.Failures, string(domain.ReasonNotRechecked)+": "+service.NotRecheckedReason(res.SHA, res.NotRechecked))
+		out.Failures = append(out.Failures, string(domain.ReasonNotRechecked)+": "+service.NotRecheckedReason(res.SHA, res.NotRechecked, res.RecheckWhy...))
 	}
 	if containerMissing && !res.Validated {
 		out.Failures = append(out.Failures, "required trusted container execution evidence is missing or does not match")

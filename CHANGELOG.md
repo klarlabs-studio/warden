@@ -53,17 +53,26 @@ All notable changes to warden are documented here. The format follows
   "not reusable" notice now judge the declarations against trusted bases, as
   `trusted_keys` and the forge policy already are:
   - every commit at stake has a base: C, and the commit whose proof C would
-    use. The base is where the commit's history meets the anchor, or, for a
-    commit already on it, its first parent. A step is tree-safe only if the
-    commit and every base declare it, for the same command. So a series
-    cannot vouch for itself, whether it lands by squash or by rebase-merge.
+    use. The base is where the commit's history meets the anchor's
+    first-parent line, or, for a commit on that line, its first parent. A
+    commit merged in through a second parent is not on the line. A step is
+    tree-safe only if the commit and every base declare it, for the same
+    command. So a series cannot vouch for itself, whether it lands by
+    squash, rebase-merge or merge commit.
   - the anchor is the gate's own BASE for `verify --range`, and the remote's
-    default branch otherwise.
+    default branch (`origin/HEAD`, `main` or `master`) otherwise, never the
+    branch under test. A default branch with another name needs
+    `git remote set-head origin <branch>`. A range gate is only as
+    trustworthy as its BASE: meaningful when BASE is a protected branch,
+    not on a feature-branch push, whose BASE is the author's previous push.
   - `commit_scoped:` from the commit or any base counts.
   - with no trusted base (no default branch ref here, an orphan history, a
     root commit), no `tree_safe:` is honoured, and the refusal says why. A
     base whose config cannot be read, or a git failure while finding it,
     allows no reuse.
+  - verify, `verify --range`, doctor and `reattest` name, beside each step
+    not re-checked, why a `tree_safe:` declaration for it was not honoured
+    (`not_rechecked_why` in JSON).
 
   (ADR 0010 §5, ADR 0011 §3.) **Upgrade note:** a repo whose `tree_safe:`
   entries are on the default branch sees no change. A pull request that adds

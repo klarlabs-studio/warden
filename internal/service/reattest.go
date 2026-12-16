@@ -17,6 +17,9 @@ type ReattestResult struct {
 	// found there, with AlreadyHad) is NOT a proof of Target: verify refuses
 	// it, and the fix is to run the gate on Target.
 	NotRechecked []domain.StepName
+	// RecheckWhy says why a step declared tree_safe is in NotRechecked (see
+	// VerifyResult.RecheckWhy).
+	RecheckWhy []string
 	// Refused reports that a note was due but none was written, because the
 	// note would have carried commit-scoped verdicts and this machine has no
 	// key to sign the record of that (see Reattest).
@@ -51,7 +54,8 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		// a note written by an earlier push-less run is exactly the case that
 		// needs publishing. Returning here without pushing would report success
 		// while the note stays local forever.
-		had := ReattestResult{Target: target, AlreadyHad: true, NotRechecked: s.notRechecked(target, rec, nil)}
+		had := ReattestResult{Target: target, AlreadyHad: true}
+		had.NotRechecked, had.RecheckWhy = s.notRecheckedWhy(target, rec, nil)
 		if push {
 			if err := s.repo.PushNotes(s.remote); err != nil {
 				return had, fmt.Errorf("note not published: %w", err)
@@ -86,12 +90,12 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 	// its diff against its base, its branch. They are named on the note, and
 	// leave StepsRun, so the note says exactly which verdicts it carries and
 	// no verifier, old or new, reads it as a proof of target.
-	uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
+	uncarried, why := s.notRecheckedWhy(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
 	if len(uncarried) > 0 && s.signer == nil {
 		// Unsigned, the note would pass an older warden's unpinned verify on
 		// Attests alone. Write nothing rather than something an older
 		// verifier would accept.
-		return ReattestResult{Target: target, Source: source, NotRechecked: uncarried, Refused: true}, nil
+		return ReattestResult{Target: target, Source: source, NotRechecked: uncarried, RecheckWhy: why, Refused: true}, nil
 	}
 
 	rec := *srcRec
@@ -150,7 +154,7 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		return ReattestResult{}, fmt.Errorf("write re-attestation note: %w", err)
 	}
 	_ = s.repo.AnchorAttested(target) // keep the evidence reachable (#212 §3)
-	wrote := ReattestResult{Target: target, Source: source, Wrote: true, NotRechecked: uncarried}
+	wrote := ReattestResult{Target: target, Source: source, Wrote: true, NotRechecked: uncarried, RecheckWhy: why}
 	if push {
 		if err := s.repo.PushNotes(s.remote); err != nil {
 			return wrote, fmt.Errorf("note written locally but not published: %w", err)
@@ -254,8 +258,8 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 		if err != nil || source == "" {
 			continue // the sweep would write nothing here
 		}
-		uncarried := s.notRechecked(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
-		out = append(out, ReattestResult{Target: target, Source: source, NotRechecked: uncarried,
+		uncarried, why := s.notRecheckedWhy(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
+		out = append(out, ReattestResult{Target: target, Source: source, NotRechecked: uncarried, RecheckWhy: why,
 			Refused: len(uncarried) > 0 && s.signer == nil})
 	}
 	return out, nil

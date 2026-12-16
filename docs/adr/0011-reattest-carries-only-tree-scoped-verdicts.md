@@ -67,10 +67,12 @@ verdict holds for exactly what it checked.
      declare its own history-reading step `tree_safe:` and have the verdict
      carried onto its squash commit, or, after a rebase-merge, onto the later
      commits of its own series (C2's parent C1 carries the declaration; P2's
-     fork point does not). A squash commit is already on the base branch, so
-     its base is its first parent, the branch before the merge. `verify
-     --range` measures the bases from the gate's own BASE; everything else
-     from the remote's default branch.
+     fork point does not). A squash commit is already on the base branch's
+     first-parent line, so its base is its first parent, the branch before
+     the merge; a commit merged in through a second parent has its fork point
+     as base. `verify --range` measures the bases from the gate's own BASE;
+     everything else from the remote's default branch, never from the branch
+     under test.
 
    It then adds the note's own list. If the configuration cannot be read, at
    C or at the trusted base, every recorded step counts as not re-checked. This applies to **every**

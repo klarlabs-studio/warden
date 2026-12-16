@@ -302,9 +302,23 @@ func TestTreeSafeFromBase_RangeVerifyAndDoctor(t *testing.T) {
 	if got == nil || got.Reason != domain.ReasonNotRechecked || !slices.Equal(got.NotRechecked, []domain.StepName{"check"}) {
 		t.Fatalf("C2 verdict = %+v, want %s naming check (C1 %s is inside the range, the untrusted side)", got, domain.ReasonNotRechecked, shortSHA(c1))
 	}
-	if st := f.svc.classify(f.c); !slices.Equal(st.NotRechecked, []domain.StepName{"check"}) {
+	st := f.svc.classify(f.c)
+	if !slices.Equal(st.NotRechecked, []domain.StepName{"check"}) {
 		t.Fatalf("doctor classify(C2).NotRechecked = %v, want [check]", st.NotRechecked)
 	}
+	// Each says why, as verify-tree does, not only which step.
+	wantWhy(t, "range verdict", got.NotRecheckedWhy, "tree_safe check not honored: the trusted base "+shortSHA(base))
+	wantWhy(t, "doctor", st.NotRecheckedWhy, "tree_safe check not honored: the trusted base "+shortSHA(base))
+}
+
+func wantWhy(t *testing.T, surface string, why []string, want string) {
+	t.Helper()
+	for _, w := range why {
+		if strings.Contains(w, want) {
+			return
+		}
+	}
+	t.Errorf("%s: why = %q, want one containing %q", surface, why, want)
 }
 
 // A range gate judges against its own BASE, not origin/main: a release
@@ -350,18 +364,48 @@ func TestTreeSafeFromBase_RangeGateUsesItsOwnBase(t *testing.T) {
 	}
 }
 
-// --branch names the trusted ref only when the remote has no default branch;
-// a stale or feature ref never outranks origin/main.
-func TestTreeSafeFromBase_BranchFallback(t *testing.T) {
-	t.Run("a remote with only the named branch", func(t *testing.T) {
+// The trusted base is the remote's default branch and nothing else. The
+// branch under test is the change itself: an author's earlier push to it is
+// no more reviewed than the commit being verified, so it never stands in for
+// a missing default branch, however --branch is spelled.
+func TestTreeSafeFromBase_DefaultBranchOnly(t *testing.T) {
+	t.Run("a feature branch is not its own trusted base", func(t *testing.T) {
+		// The repro: no origin/HEAD, main or master; the author's earlier push
+		// P1 adds the declaration; P2 and C sit on P1 with the same tree.
+		f := newBaseFixture(t, checkConfig, checkConfig)
+		gitIn(t, f.dir, "update-ref", "-d", "refs/remotes/origin/main")
+		gitIn(t, f.dir, "checkout", "-q", "feature")
+		p1 := commitConfig(t, f.dir, checkConfig+declareCheckTreeSafe, "chore: declare check tree-safe")
+		gitIn(t, f.dir, "update-ref", "refs/remotes/origin/feature", p1)
+		if err := os.WriteFile(filepath.Join(f.dir, "g.txt"), []byte("g\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitIn(t, f.dir, "add", "g.txt")
+		gitIn(t, f.dir, "commit", "-q", "--no-verify", "-m", "feat: g")
+		f.p = gitIn(t, f.dir, "rev-parse", "HEAD")
+		f.c = gitIn(t, f.dir, "commit-tree", f.p+"^{tree}", "-p", p1, "-m", "feat: g, again")
+		f.opts.Branch = "feature"
+		f.prove(t, "feature", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+		res := f.verify(t)
+		wantRefused(t, res, "commit-scoped steps: check")
+		wantRefused(t, res, "no default branch ref")
+
+		if r, err := f.svc.Reattest(f.c, false); err != nil || r.Proven() || !slices.Equal(r.NotRechecked, []domain.StepName{"check"}) {
+			t.Fatalf("reattest must not carry check on a feature branch's own declaration: %+v %v", r, err)
+		}
+	})
+	t.Run("a default branch other than main is named by origin/HEAD", func(t *testing.T) {
 		f := newBaseFixture(t, checkConfig+declareCheckTreeSafe, checkConfig+declareCheckTreeSafe)
 		base := gitIn(t, f.dir, "rev-parse", "refs/remotes/origin/main")
 		gitIn(t, f.dir, "update-ref", "-d", "refs/remotes/origin/main")
 		gitIn(t, f.dir, "update-ref", "refs/remotes/origin/trunk", base)
 		f.opts.Branch = "trunk"
 		f.prove(t, "trunk", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+		wantRefused(t, f.verify(t), "git remote set-head origin")
+
+		gitIn(t, f.dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 		if res := f.verify(t); !res.Validated {
-			t.Fatalf("origin/trunk is the only base and declares check: %q %+v", res.TreeRefusal, res.TreeCandidates)
+			t.Fatalf("origin/HEAD names trunk, which declares check: %q %+v", res.TreeRefusal, res.TreeCandidates)
 		}
 	})
 	t.Run("a feature ref carrying the declaration does not outrank origin/main", func(t *testing.T) {
@@ -370,6 +414,79 @@ func TestTreeSafeFromBase_BranchFallback(t *testing.T) {
 		f.opts.Branch = "feature"
 		f.prove(t, "feature", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
 		wantRefused(t, f.verify(t), "commit-scoped steps: check")
+	})
+}
+
+// newMergeFixture lands a PR as a merge commit M = merge(B, X): P1 adds
+// baseConfig's declaration change (prConfig), X the feature on top of P1. M is
+// origin/main. X is in origin/main, but only through M's second parent, so
+// X's first parent P1 is the PR's own commit, not the base branch.
+func newMergeFixture(t *testing.T, baseConfig, prConfig string) (f *treeFixture, base, p1, x, m string) {
+	t.Helper()
+	dir, svc := newRepoSvc(t)
+	svc.toolchain = stubToolchain{}
+	if err := os.MkdirAll(filepath.Join(dir, "scripts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "scripts", "check.sh"), []byte(historyScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "scripts/check.sh")
+	base = commitConfig(t, dir, baseConfig, "chore: adopt warden")
+	gitIn(t, dir, "checkout", "-q", "-b", "feature")
+	p1 = commitConfig(t, dir, prConfig, "chore: declare check tree-safe")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("feature\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "f.txt")
+	gitIn(t, dir, "commit", "-q", "--no-verify", "-m", "feat: add f")
+	x = gitIn(t, dir, "rev-parse", "HEAD")
+	m = gitIn(t, dir, "-c", "user.name=forge", "-c", "user.email=forge-ci",
+		"commit-tree", x+"^{tree}", "-p", base, "-p", x, "-m", "Merge pull request #1")
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", m)
+	pub, _ := svc.SigningKey()
+	f = &treeFixture{dir: dir, svc: svc,
+		opts: TreeProofOptions{Branch: "main", Runner: "kiln/netrun"},
+		keys: []string{domain.KeyFingerprint(pub)}}
+	return f, base, p1, x, m
+}
+
+// A commit reached through a merge's second parent is not on the base
+// branch's line: its base is where its history meets that line (B), not its
+// own first parent (the PR's P1).
+func TestTreeSafeFromBase_MergeCommitSecondParent(t *testing.T) {
+	t.Run("a merged PR's commit cannot vouch for itself", func(t *testing.T) {
+		f, base, p1, x, _ := newMergeFixture(t, checkConfig, checkConfig+declareCheckTreeSafe)
+		// Y: a sibling of X on P1, same tree, proven.
+		f.p = gitIn(t, f.dir, "commit-tree", x+"^{tree}", "-p", p1, "-m", "feat: add f (again)")
+		f.c = x
+		f.prove(t, "main", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+
+		wantRefused(t, f.verify(t), "the trusted base "+shortSHA(base))
+		res, err := f.svc.Reattest(f.c, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Source != f.p || res.Proven() || !slices.Equal(res.NotRechecked, []domain.StepName{"check"}) {
+			t.Fatalf("want X relocated from Y with check not re-checked, got %+v", res)
+		}
+		wantWhy(t, "reattest", res.RecheckWhy, "the trusted base "+shortSHA(base))
+		v, _ := f.svc.Verify(f.c, f.keys...)
+		if v.Validated {
+			t.Fatal("verify accepted X on the strength of its own PR's declaration")
+		}
+		wantWhy(t, "verify", v.RecheckWhy, "the trusted base "+shortSHA(base))
+		if r := NotRecheckedReason(f.c, v.NotRechecked, v.RecheckWhy...); !strings.Contains(r, "not honored") {
+			t.Errorf("the one-line reason drops why: %q", r)
+		}
+	})
+	t.Run("the base's declaration still counts for a merge-commit landing", func(t *testing.T) {
+		f, _, _, x, m := newMergeFixture(t, checkConfig+declareCheckTreeSafe, checkConfig+declareCheckTreeSafe+"# unchanged by the PR\n")
+		f.p, f.c = x, m
+		f.prove(t, "main", func(rec *domain.RunRecord) { rec.StepsRun = []domain.StepName{"test", "check"} })
+		if res := f.verify(t); !res.Validated {
+			t.Fatalf("M from X, both based on B which declares check: %q %+v", res.TreeRefusal, res.TreeCandidates)
+		}
 	})
 }
 

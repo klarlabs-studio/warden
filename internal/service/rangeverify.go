@@ -78,8 +78,8 @@ type RangeVerifyResult struct {
 // OK reports whether every commit in the range passed the gate. An empty range
 // (nothing between base and head) is trivially OK.
 func (r RangeVerifyResult) OK() bool {
-	for _, c := range r.Commits {
-		if !c.OK() {
+	for i := range r.Commits {
+		if !r.Commits[i].OK() {
 			return false
 		}
 	}
@@ -89,9 +89,9 @@ func (r RangeVerifyResult) OK() bool {
 // Failures returns the commits that did not pass, in range order.
 func (r RangeVerifyResult) Failures() []domain.CommitVerdict {
 	var out []domain.CommitVerdict
-	for _, c := range r.Commits {
-		if !c.OK() {
-			out = append(out, c)
+	for i := range r.Commits {
+		if !r.Commits[i].OK() {
+			out = append(out, r.Commits[i])
 		}
 	}
 	return out
@@ -262,7 +262,8 @@ func rangeConformance(rec *domain.RunRecord, keys []string, profiles []RangeProf
 // original verdict.
 func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts RangeVerifyOptions, profiles []RangeProfile) {
 	gaps := map[string]int{} // sha → index into res.Commits
-	for i, c := range res.Commits {
+	for i := range res.Commits {
+		c := &res.Commits[i]
 		// Both no-note reasons are gaps a span can close. ReasonForgeAuthored is
 		// a REFINEMENT of ReasonMissing — same absent note, better-identified
 		// cause — so leaving it out would have made a commit fail merely for
@@ -310,7 +311,7 @@ func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts 
 			switch {
 			case !isGap:
 			case partial:
-				res.Commits[i] = domain.CommitVerdict{SHA: c, Reason: v.Reason, CoveredBy: sha, NotRechecked: v.NotRechecked}
+				res.Commits[i] = domain.CommitVerdict{SHA: c, Reason: v.Reason, CoveredBy: sha, NotRechecked: v.NotRechecked, NotRecheckedWhy: v.NotRecheckedWhy}
 			default:
 				res.Commits[i] = domain.CommitVerdict{SHA: c, CoveredBy: sha}
 				delete(gaps, c)
@@ -371,8 +372,8 @@ func (s *Service) verdictFor(sha string, opts RangeVerifyOptions) (domain.Commit
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonUntrusted}, rec
 	}
 	// A re-attestation carries only tree-scoped verdicts (ADR 0011).
-	if steps := s.notRechecked(sha, rec, opts.declAnchor); len(steps) > 0 {
-		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonNotRechecked, NotRechecked: steps}, rec
+	if steps, why := s.notRecheckedWhy(sha, rec, opts.declAnchor); len(steps) > 0 {
+		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonNotRechecked, NotRechecked: steps, NotRecheckedWhy: why}, rec
 	}
 	// Last, so the reason names a note that is sound in every other respect
 	// and refused only for attesting a partial check. Span coverage inherits
