@@ -85,7 +85,9 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 			factory.WithPredictions(cache.OpenPredictions(gitDir, version, signer))
 		}
 	}
-	return &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}, nil
+	svc := &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}
+	runner.Reuse = reuseJudge{svc}
+	return svc, nil
 }
 
 // BuildCacheDir is the clone's build-cache directory, the one runs redirect

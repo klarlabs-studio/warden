@@ -137,17 +137,20 @@ func (s *Service) markCovered(report *domain.AuditReport) {
 			continue
 		}
 		for _, sha := range covered {
-			if j, isGap := gaps[sha]; isGap {
-				report.Commits[j].CoveredBy = c.SHA
-				// A span inherits its tip's scope: the commits an affected
-				// run published were checked no more fully than its tip.
-				report.Commits[j].MarkAffected(rec)
-				// And its standing: a tip whose commit-scoped steps never
-				// ran on it proves its span no better than itself, so the
-				// span reads not-rechecked, as verify --range reads it.
-				report.Commits[j].NotRechecked = slices.Clone(c.NotRechecked)
-				delete(gaps, sha)
+			j, isGap := gaps[sha]
+			if !isGap {
+				continue
 			}
+			report.Commits[j].CoveredBy = c.SHA
+			// A span inherits its tip's scope: the commits an affected
+			// run published were checked no more fully than its tip.
+			report.Commits[j].MarkAffected(rec)
+			// And its standing: a tip whose commit-scoped steps never
+			// ran on it proves its span no better than itself, so the
+			// span reads not-rechecked, as verify --range reads it.
+			report.Commits[j].NotRechecked = slices.Clone(c.NotRechecked)
+			report.Commits[j].NotRecheckedWhy = slices.Clone(c.NotRecheckedWhy)
+			delete(gaps, sha)
 		}
 	}
 }
@@ -197,7 +200,7 @@ func (s *Service) classify(sha string) domain.CommitStatus {
 	if st.ChainIntact {
 		// Same rule verify applies (ADR 0011), so doctor and verify cannot
 		// tell two stories about one note.
-		st.NotRechecked = s.notRechecked(sha, note)
+		st.NotRechecked, st.NotRecheckedWhy = s.notRecheckedWhy(sha, note, nil)
 	}
 	return st
 }

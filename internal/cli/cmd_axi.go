@@ -156,7 +156,8 @@ func axiVerifyRange(f facade, args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	commits := make([]any, 0, len(res.Commits))
-	for _, c := range res.Commits {
+	for i := range res.Commits {
+		c := &res.Commits[i]
 		m := map[string]any{"sha": c.SHA, "reason": string(c.Reason)}
 		if c.CoveredBy != "" {
 			m["covered_by"] = c.CoveredBy

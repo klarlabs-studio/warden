@@ -136,6 +136,10 @@ type Runner struct {
 	// scope fingerprints. Without it a run asked for the tree proof key
 	// records no scope, and says so.
 	Toolchain Toolchain
+	// Reuse is optional: it judges a tree scope's reusability against the
+	// trusted base, as verify does. Without it the run honors no tree_safe
+	// declaration when it says whether its proof is reusable.
+	Reuse ReuseJudge
 	// SBOM is optional: when set, a passing pre-push run records its dependency
 	// lockfile digests in the provenance note.
 	SBOM SBOM
@@ -642,7 +646,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// The tree scope likewise, after the record is signed: it binds a digest
 	// of the record's payload, and it exists only when the caller asked.
 	if shaErr == nil {
-		treeScopeNotice = r.attachTreeScope(record, resolved, finalSHA)
+		treeScopeNotice = r.attachTreeScope(record, resolved, finalSHA, branch)
 	}
 	if reason != "" {
 		// An affected scope was only selected because a signer was available

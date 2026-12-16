@@ -154,6 +154,77 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
    sits in the tree that P and C share, and its effect is in the policy
    digest. It cannot turn reuse on: only the caller's flags do that.
 
+   **Declarations are read from the trusted base (#440).** `tree_safe:`
+   widens reuse, so the commit under test must not be able to grant it to
+   itself. Otherwise a pull request could add `tree_safe: [script]` for a
+   script that reads git history and get its proof reused. The same reasoning
+   is why `trusted_keys` and the forge policy are read from a range gate's
+   base. When verify decides which steps are commit-scoped:
+   - a step is tree-safe only if C's configuration **and** the trusted base's
+     list it, **for the same command**. A declaration is an assertion about a
+     command. It does not cover a command that a change put in its place.
+   - `commit_scoped:` is the union of both lists. A change can narrow reuse,
+     and it cannot drop an entry the base made.
+   - the **anchor** is the reviewed side the bases are measured from. For
+     `verify` and `reattest` it is the remote's default branch
+     (`<remote>/HEAD`, else `/main`, else `/master`). It is **never** the
+     branch under test: `--branch` names the policy to resolve, not a trusted
+     side, and an author's earlier push to a feature branch is the change
+     itself. A repository whose default branch has another name must say so
+     with `git remote set-head <remote> <branch>`; with none of the three
+     refs there is no anchor and no declaration is honoured. Only a ref that
+     does not exist falls through to the next: any other git failure allows
+     no reuse. For `verify --range` the anchor is the gate's own BASE, the
+     side its `trusted_keys` and forge policy already come from, so a
+     release-branch gate is judged by its release branch. That is only as
+     trustworthy as BASE: a range gate means something when BASE is a
+     protected branch. A push gate of a feature branch uses the author's
+     previous push as BASE, and its declarations are the author's own.
+   - every commit whose reuse is at stake has a **base**: the newest commit
+     of the anchor's **first-parent line** that it contains (where its
+     history meets the reviewed line), or, for a commit on that line, its
+     first parent (the line before the commit landed). A commit that reached
+     the anchor only through a merge's second parent is not on the line: its
+     own parents are the merged branch, so its base is where that branch
+     forked. Otherwise a PR landed as `merge(B, X)` would make X's base its
+     own first commit P1, and a same-tree sibling of X forks at P1 too.
+     Those commits are C
+     **and** the commit whose proof or verdict C would use (P, the carried
+     original). A declaration must hold at **every** base. This is what stops
+     a series from vouching for itself. After a rebase-merge of P1 (adds the
+     declaration) and P2, C2's parent C1 carries P1's declaration. P2's fork
+     point does not, so C2 is refused, before and after the push.
+   - a commit with no base has no trusted side: it shares no history with the
+     anchor, it is a root commit, or the anchor does not exist (a clone
+     without the remote's branches). No `tree_safe:` is then honoured, and the
+     refusal says which of these it was.
+   - a base whose configuration cannot be read (invalid YAML, a broken
+     `extends` chain) refuses reuse outright.
+
+   Every refusal that comes from a declaration not being honoured names the
+   base that refused it, beside the commit-scoped step it leaves.
+
+   The default branch is the only anchor outside a range gate, on purpose. A
+   feature branch's earlier pushes are the change itself, not a reviewed
+   side. The cost is that a single-commit `verify` of a release-branch commit
+   honours only declarations the default branch makes too, and a CI checkout
+   that fetches a single branch and sets no `<remote>/HEAD` honours none.
+   Range gates use their own base and have no such cost.
+
+   The fingerprint is still computed from C's own configuration, because it
+   has to equal what the prover recorded from the same tree. Only the
+   commit-scoped classification uses the bases. The run's notice that its
+   proof is "not reusable" comes from the same code as verify (the runner
+   asks the service). A runner without that code honours no declaration in
+   its notice. The scope's recorded `commit_scoped` list still reflects the
+   commit's own declarations; it is for transparency, and verify recomputes.
+
+   **Accepted limit.** A declaration about a script stays valid when a later
+   change edits the script. The tree binds the new script, but nobody
+   asserted anything about it. Keep `tree_safe:` to scripts whose changes are
+   reviewed: that is the repo author's job, as it is for `commit_scoped:`. A
+   test documents the limit (`TestTreeSafeFromBase_EditingADeclaredScriptKeepsReuse`).
+
    Every step in the gate counts as required. The issue offers a second option,
    rerunning those steps for C; that is left for later (#435). Refusal is the
    safe subset. Listing a step under `commit_scoped:` can only narrow reuse.
@@ -180,7 +251,8 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
      verifies under the record's key.
    - `tree_scope.tree` equals tree(C) and tree(P), as read from git.
    - The scope lists no commit-scoped step, and none of the steps in C's
-     recomputed policy is commit-scoped.
+     recomputed policy is commit-scoped, with C's `tree_safe:` and
+     `commit_scoped:` judged against the trusted base (§5, #440).
    - The fingerprint equals the one warden computes for C on this machine.
      C's policy is resolved from the configuration committed at C, for the
      branch named by `--branch`, with the diff and risk the pre-push gate would

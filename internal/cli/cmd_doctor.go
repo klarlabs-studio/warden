@@ -79,8 +79,8 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 		case c.Covered() && len(c.NotRechecked) > 0:
 			// Its span tip is a re-attestation whose commit-scoped steps never
 			// ran on it; the span proves no more than its tip (ADR 0011).
-			_, _ = fmt.Fprintf(w, "  ~ %s  %s  %s  (covered by %s, NOT RE-CHECKED: %s never ran on it; run the gate on %s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy), stepList(c.NotRechecked), short(c.CoveredBy))
+			_, _ = fmt.Fprintf(w, "  ~ %s  %s  %s  (covered by %s, NOT RE-CHECKED: %s%s never ran on it; run the gate on %s)\n",
+				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy), stepList(c.NotRechecked), whyList(c.NotRecheckedWhy), short(c.CoveredBy))
 		case c.Covered() && c.Affected:
 			_, _ = fmt.Fprintf(w, "  ~ %s  %s  %s  (covered by the gated push %s, %s: partial check)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy), c.Scope)
@@ -161,7 +161,7 @@ func noteState(c *domain.CommitStatus) (glyph, state string) {
 	case !c.ChainIntact:
 		return "⚠", noteDefectLabel(c.NoteDefect)
 	case len(c.NotRechecked) > 0:
-		return "~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + " never ran on this commit; run the gate on it"
+		return "~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it"
 	case c.Affected:
 		return "~", "chain-intact, " + c.Scope + ": partial check, not verified"
 	default:
@@ -232,4 +232,13 @@ func stepList(steps []domain.StepName) string {
 		names[i] = string(s)
 	}
 	return strings.Join(names, ", ")
+}
+
+// whyList is " [why; …]" for reasons a step declared tree_safe was not
+// honored, or "" when there are none.
+func whyList(why []string) string {
+	if len(why) == 0 {
+		return ""
+	}
+	return " [" + strings.Join(why, "; ") + "]"
 }

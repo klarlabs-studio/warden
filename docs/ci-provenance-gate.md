@@ -293,7 +293,8 @@ trusted validation onto byte-identical content, it never manufactures one.
 not its tree: `rebase`, `credentials`, a delta `security-scan`, agent steps, a
 commit-message lint, and any step that reads git history or `WARDEN_BRANCH`.
 A step warden cannot see into (a script, a `make` target) also counts, unless
-it is declared `tree_safe:`. A squash commit has a new message and a new
+it is declared `tree_safe:` on the default branch, not only by the change
+itself (#440). A squash commit has a new message and a new
 history, so those verdicts do not carry. If the source gate had such steps,
 `reattest` still writes the note, but names them in `not_rechecked`. It says
 the commit is **not proven**, and `warden verify` refuses the note. The fix is

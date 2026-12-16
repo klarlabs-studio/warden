@@ -945,6 +945,21 @@ history or `WARDEN_*` must be listed under `commit_scoped:`.
 overrides `commit_scoped:` or anything warden sees the command read. A gate
 with a commit-scoped step yields no reusable proof, and the run says so.
 
+Verify reads these declarations from **trusted bases**, not only from the
+commit (#440). Each commit at stake (the one verified, and the one whose proof
+it would use) has a base: where its history meets the default branch's
+first-parent line (or a range gate's own base), or, for a commit on that line,
+its parent. The default branch is `origin/HEAD`, `main` or `master`, never the
+branch under test; name another with `git remote set-head origin <branch>`. A
+range gate is only as trustworthy as its base, so rely on it for a protected
+branch, not a feature-branch push.
+A step is tree-safe only if every base declares it too, for the same command.
+The bases' `commit_scoped:` entries count as well as the commit's. A change
+that adds `tree_safe:` therefore gets no reuse until the declaration is on the
+default branch, even after a rebase-merge. A base whose config cannot be read
+allows no reuse. A declaration covers the step's command, not the script's
+contents: an edit to a declared script keeps reuse, so keep those reviewed.
+
 `--runner` is required on both sides. It is the only thing that covers what
 the tool probe cannot see: tools started by tools, variables like `GOFLAGS`,
 and toolchains fetched at run time. A runner such as Kiln should derive it

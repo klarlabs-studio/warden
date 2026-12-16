@@ -86,6 +86,8 @@ type CommitVerdict struct {
 	// NotRechecked names, with ReasonNotRechecked, the commit-scoped steps the
 	// re-attestation did not re-run on this commit.
 	NotRechecked []StepName `json:"not_rechecked,omitempty"`
+	// NotRecheckedWhy says why a step declared tree_safe is in NotRechecked.
+	NotRecheckedWhy []string `json:"not_rechecked_why,omitempty"`
 	// ProfileFailures lists, for ReasonProfile, each profile clause the note
 	// failed, as "profile <name@version>: <clause>: <reason>".
 	ProfileFailures []string `json:"profile_failures,omitempty"`
