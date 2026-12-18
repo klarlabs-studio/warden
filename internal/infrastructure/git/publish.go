@@ -482,7 +482,7 @@ func (r *Repo) CommitsSince(ref, adoptionSHA string) ([]string, error) {
 // have byte-identical working trees, which is what lets a squash-merge commit be
 // re-attested from the already-validated commit it reproduces.
 func (r *Repo) TreeSHA(commit string) (string, error) {
-	return r.run("rev-parse", commit+"^{tree}")
+	return r.runObjects("rev-parse", commit+"^{tree}")
 }
 
 // FileAtRef returns the bytes of the repo-relative path as committed at ref.
@@ -492,7 +492,10 @@ func (r *Repo) TreeSHA(commit string) (string, error) {
 // matching git's object namespace. This reads committed bytes at a trusted ref
 // (a range gate's base), never the working tree it is checking.
 func (r *Repo) FileAtRef(ref, path string) (data []byte, found bool, err error) {
-	out, err := runRawIn(r.Dir, "show", ref+":"+path)
+	// noReplace: the bytes committed at ref, not what a replace ref shows in
+	// its place. Trust decisions read configuration here (a base's
+	// commit_scoped: list, a range gate's policy).
+	out, err := runRawIn(r.Dir, noReplace, "show", ref+":"+path)
 	if err != nil {
 		return nil, false, nil
 	}

@@ -24,6 +24,11 @@ const (
 	// ProofKeyTree also lets a proof cover another commit with the same tree,
 	// when its fingerprint matches and no step is commit-scoped.
 	ProofKeyTree ProofKey = "tree"
+	// ProofKeyEquivalent also lets the proof of a commit P cover a commit C
+	// that differs from P only in its own metadata: the same tree and the
+	// same ordered parents (ADR 0012). It is a verify key only: the proof it
+	// lends is an ordinary commit-bound record.
+	ProofKeyEquivalent ProofKey = "equivalent"
 )
 
 // ParseProofKey reads a --proof-key value. Empty means the default.
@@ -33,8 +38,10 @@ func ParseProofKey(s string) (ProofKey, error) {
 		return ProofKeyCommit, nil
 	case string(ProofKeyTree):
 		return ProofKeyTree, nil
+	case string(ProofKeyEquivalent):
+		return ProofKeyEquivalent, nil
 	default:
-		return "", fmt.Errorf("unknown proof key %q: use commit or tree", s)
+		return "", fmt.Errorf("unknown proof key %q: use commit, tree or equivalent", s)
 	}
 }
 
@@ -531,6 +538,13 @@ var gitArgOptions = map[string]bool{
 	"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true,
 	"--config-env": true, "--exec-path": true, "--super-prefix": true,
 }
+
+// ReadsTheCommit reports whether cmd visibly reads more than the tree: a git
+// command that can read history or refs, such as `git rev-parse HEAD`,
+// `git log -1` or `git describe`, which is how a step stamps the commit's id
+// or message. It sees only the command line: an opaque command (a script, a
+// make target) can read the commit without showing it.
+func ReadsTheCommit(cmd string) bool { return readsHistory(cmd) }
 
 // readsHistory reports whether any git command in cmd can read history or
 // refs: a subcommand outside historySafeGit, or git with none at all.

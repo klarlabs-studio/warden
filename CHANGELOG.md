@@ -8,6 +8,23 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **Merge-result proofs (#446).** `warden run pre-push --merge-result
+  <remote>/<base>` builds the commit a forge's update-branch would make from
+  HEAD and the fetched base (parents `[HEAD, base]`, git's merge tree), gates
+  it attest-only in its own worktree, and publishes its note and the commit as
+  `refs/warden/merge/<sha>`. HEAD is not gated or pushed again; a conflict
+  attests nothing. The base must be on the gate's remote, and the worktree
+  exposes none of the checkout's installed dependencies. `warden verify
+  --proof-key equivalent --key K` then accepts that proof for the forge's
+  merge when the two share their tree and ordered parents (read ignoring
+  replace refs), the base parent is on the default branch's first-parent
+  line, the record is a local full-scope run by a pinned key with no
+  dependency drift, and no step that ran is commit-scoped: declared
+  `commit_scoped:`, or with a command that visibly reads the commit (`git
+  rev-parse HEAD`, `git log -1`), by the commit or its base. It names
+  `proven_commit`, lists refused candidates, and takes `--exclude`. No record
+  field changes. Kiln is one consumer (kiln ADR 0016); the threat model is in
+  ADR 0012.
 - **Step timings (#432).** Every run records each step's start, finish and
   duration. Failed and skipped steps are included, and a step that a failure
   pre-empted is listed as `not run`. A parallel batch also gets its own span.

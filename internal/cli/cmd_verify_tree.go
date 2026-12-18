@@ -11,9 +11,10 @@ import (
 
 // treeVerifyRequest is what `warden verify` was asked about the proof key.
 type treeVerifyRequest struct {
-	key    domain.ProofKey
-	branch string
-	runner string
+	key     domain.ProofKey
+	branch  string
+	runner  string
+	exclude []string
 }
 
 // refuse names why the invocation cannot be served, or "" when it can. The
@@ -21,6 +22,12 @@ type treeVerifyRequest struct {
 // commit, an explicitly pinned key (a roster read from the checkout under
 // test cannot vouch for reuse onto that checkout), and a local proof.
 func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external bool) string {
+	if r.key != domain.ProofKeyEquivalent && len(r.exclude) > 0 {
+		return "--exclude applies only with --proof-key equivalent"
+	}
+	if r.key == domain.ProofKeyEquivalent {
+		return r.refuseEquivalent(keys, rangeSpec, extraChecks, external)
+	}
 	if r.key != domain.ProofKeyTree {
 		if r.branch != "" || r.runner != "" {
 			return "--branch and --runner apply only with --proof-key tree"
@@ -44,11 +51,39 @@ func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external 
 	return ""
 }
 
+// refuseEquivalent is refuse for the equivalent key (ADR 0012). It takes no
+// branch or runner: the trust is the commit key's, so there is no
+// fingerprint to compute.
+func (r treeVerifyRequest) refuseEquivalent(keys, rangeSpec string, extraChecks, external bool) string {
+	switch {
+	case r.branch != "" || r.runner != "":
+		return "--branch and --runner apply only with --proof-key tree; an equivalent proof has no fingerprint"
+	case len(splitList(keys)) == 0:
+		return "--proof-key equivalent needs a pinned --key; a roster read from the checkout under test cannot vouch for a proof lent to that checkout"
+	case rangeSpec != "":
+		return "--proof-key equivalent verifies a single commit; it does not combine with --range"
+	case extraChecks:
+		return "--proof-key equivalent does not combine with --requirements, --container-steps or --min-profile"
+	case external:
+		return "--proof-key equivalent lends only local warden runs; it does not combine with --allow-external or --require-external"
+	}
+	return ""
+}
+
 // printVerifyTree renders a tree-keyed verdict. A proof reached through
 // another commit names that commit, so nobody reads it as the commit's own.
-func printVerifyTree(w io.Writer, res service.VerifyResult, pinned bool) {
+func printVerifyTree(w io.Writer, res service.VerifyResult, key domain.ProofKey, pinned bool) {
+	reuse := "tree reuse"
+	if key == domain.ProofKeyEquivalent {
+		reuse = "an equivalent proof"
+	}
 	if res.Validated && res.ProofKey == domain.ProofKeyTree && res.Record != nil {
 		_, _ = fmt.Fprintf(w, "validated %s — proven by %s (tree-scoped proof: identical tree, matching fingerprint; %s, %d steps, chain-intact%s)\n",
+			short(res.SHA), short(res.ProvenCommit), res.Record.RunID, len(res.Record.StepsRun), signerNote(res))
+		return
+	}
+	if res.Validated && res.ProofKey == domain.ProofKeyEquivalent && res.Record != nil {
+		_, _ = fmt.Fprintf(w, "validated %s — proven by %s (equivalent commit: identical tree and parents, only commit metadata differs; %s, %d steps, chain-intact%s)\n",
 			short(res.SHA), short(res.ProvenCommit), res.Record.RunID, len(res.Record.StepsRun), signerNote(res))
 		return
 	}
@@ -57,7 +92,7 @@ func printVerifyTree(w io.Writer, res service.VerifyResult, pinned bool) {
 		return
 	}
 	if res.TreeRefusal != "" {
-		_, _ = fmt.Fprintf(w, "unverified %s — tree reuse refused: %s; run the checks\n", short(res.SHA), res.TreeRefusal)
+		_, _ = fmt.Fprintf(w, "unverified %s — %s refused: %s; run the checks\n", short(res.SHA), reuse, res.TreeRefusal)
 		return
 	}
 	if len(res.TreeCandidates) == 0 {

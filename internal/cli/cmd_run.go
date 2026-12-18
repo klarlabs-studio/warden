@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"go.klarlabs.de/warden/internal/infrastructure/attach"
 	"go.klarlabs.de/warden/internal/infrastructure/git"
 	"go.klarlabs.de/warden/internal/infrastructure/notify"
+	"go.klarlabs.de/warden/internal/service"
 	"go.klarlabs.de/warden/internal/tui"
 )
 
@@ -137,6 +139,10 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "warden: --proof-key tree applies to pre-push (it is the hook that writes the note)")
 		return 2
 	}
+	if opts.mergeResult != "" && hook != domain.PrePush {
+		_, _ = fmt.Fprintln(stderr, "warden: --merge-result applies to pre-push (it is the hook that writes the note)")
+		return 2
+	}
 
 	// An upgrade leaves every shim pinning the previous version, and the shim
 	// says so on every single run until someone repins by hand. Since a warden
@@ -147,6 +153,12 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// Do it here rather than after gating: the run may exit early (a push that
 	// advances no branch), and this must not depend on reaching the end.
 	autoRepin(stdout)
+
+	// A merge-result run gates one commit warden builds, not the push git is
+	// making: it reads no pushed-ref list and never moves a branch.
+	if opts.mergeResult != "" {
+		return runMergeResult(opts, stdout, stderr)
+	}
 
 	// Git feeds a pre-push hook the refs being pushed on stdin; when the push
 	// advances no branch — a notes-only push (e.g. refs/notes/warden), a tag, a
@@ -241,6 +253,88 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	default:
 		return runPrePushExit(res, stdout)
 	}
+}
+
+// runMergeResult handles `warden run pre-push --merge-result <remote>/<base>`
+// (ADR 0012): it gates the merge result a forge's update-branch would make of
+// HEAD and the base, attest-only, and nothing else. HEAD is not gated again
+// and no branch moves: HEAD is the pull request's head, pushed and gated
+// already. Exit codes follow a pre-push run's: 0 attested (or nothing to
+// attest: HEAD contains the base), 1 the gate rejected the merge result or it
+// conflicts, 4 it passed but is not fully published, 75/78 the machine.
+func runMergeResult(opts runOptions, stdout, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// The same approver as any gate run: a rule that requires approval
+	// requires it of a merge result too.
+	svc, err := newService(newTerminalApprover(os.Stdin, stdout))
+	if err != nil {
+		return fail(stderr, err)
+	}
+	svc.SetProofKey(opts.proofKey, opts.runner)
+	out, err := svc.AttestMergeResult(ctx, opts.mergeResult)
+	ran := out.Commit != "" && out.Run.Outcome != ""
+	if ran {
+		printFindings(stdout, out.Run.Findings)
+		reportTimings(opts.timingsPath, out.Run, err, stderr)
+		runPrePushExit(out.Run, stdout) // its report; the exit code is decided below
+	}
+	_, _ = fmt.Fprintln(stdout, describeMergeResult(out, err))
+	return mergeResultExitCode(out, err)
+}
+
+// mergeResultExitCode is a merge-result run's exit status. A run that
+// stopped on the machine (a held lock, a missing toolchain) exits as any
+// pre-push run does, 75 or 78, whether or not an error came with it: the
+// change was not judged, and a retry wrapper must be able to tell. An error
+// with no run, or a conflict, is 1.
+func mergeResultExitCode(out service.MergeResultOutcome, err error) int {
+	ran := out.Commit != "" && out.Run.Outcome != ""
+	switch {
+	case out.Conflict:
+		return 1
+	case ran && out.Run.Outcome != domain.OutcomePassed:
+		return prePushExitCode(out.Run)
+	case errors.Is(err, service.ErrMergeResultUsage):
+		return 2
+	case errors.Is(err, service.ErrMergeBaseUnavailable):
+		return exitContention // the remote or the network: retry later
+	case errors.Is(err, service.ErrMergeResultCheckout):
+		return exitEnvironment // the checkout: a retry fails the same way
+	case err != nil:
+		return 1
+	case out.UpToDate, out.Attested():
+		return 0
+	case ran:
+		if code := prePushExitCode(out.Run); code != 0 {
+			return code // the note was not published
+		}
+	}
+	return exitProvenanceIncomplete // the note was, the merge ref was not
+}
+
+// describeMergeResult is the one line a merge-result outcome is reported in.
+// Every outcome but "attested" says that nothing stands for the forge's merge.
+func describeMergeResult(out service.MergeResultOutcome, err error) string {
+	merge := fmt.Sprintf("the merge of %s (%s) into %s", out.BaseRef, short(out.Base), short(out.Head))
+	switch {
+	case err != nil && out.Commit == "":
+		return "warden: merge result NOT attested: " + err.Error()
+	case err != nil:
+		return fmt.Sprintf("warden: merge result %s NOT attested: %v", short(out.Commit), err)
+	case out.UpToDate:
+		return fmt.Sprintf("warden: merge result: HEAD already contains %s; update-branch makes no merge, and HEAD's own note covers the branch", out.BaseRef)
+	case out.Conflict:
+		return "warden: merge result NOT attested: " + merge + " conflicts; nothing a forge makes without a person resolving it can be attested"
+	case out.Run.Outcome != domain.OutcomePassed:
+		return fmt.Sprintf("warden: merge result %s FAILED the gate (%s): %s; update-branch would make a commit that fails", short(out.Commit), merge, out.Run.Message)
+	case out.Run.Provenance != "published":
+		return fmt.Sprintf("warden: merge result %s passed, but its note was NOT published (%s): nobody else can use it", short(out.Commit), out.Run.Provenance)
+	case out.Ref == "":
+		return fmt.Sprintf("warden: merge result %s passed, but the commit could NOT be published for verifiers: %s", short(out.Commit), out.RefError)
+	}
+	return fmt.Sprintf("warden: merge result %s attested: %s, parents [%s %s]; published as %s",
+		short(out.Commit), merge, short(out.Head), short(out.Base), out.Ref)
 }
 
 // startAttach opens the per-repo attach socket for a run, or returns nil when it
