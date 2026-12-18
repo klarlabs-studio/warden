@@ -3,13 +3,16 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/service"
 )
 
 func TestParseRunArgs_MergeResult(t *testing.T) {
@@ -192,4 +195,40 @@ func writeAndCommit(t *testing.T, dir, name, body, msg string) {
 	}
 	gitIn(t, dir, "add", name)
 	gitIn(t, dir, "commit", "--no-verify", "-m", msg)
+}
+
+// A merge-result run is a pre-push run: the machine (a held lock, a missing
+// toolchain) exits 75/78 as it would there, even when an error came with
+// the run, and never reads as "the gate rejected the change".
+func TestMergeResultExitCode(t *testing.T) {
+	ran := func(outcome domain.Outcome, blocker domain.Blocker, provenance string) service.MergeResultOutcome {
+		return service.MergeResultOutcome{Commit: "m", Run: application.RunResult{Outcome: outcome, Blocker: blocker, Provenance: provenance, AttestOnly: true}}
+	}
+	machine := errors.New("the run stopped")
+	attested := ran(domain.OutcomePassed, domain.BlockerNone, "published")
+	attested.Ref = "refs/warden/merge/m"
+	cases := []struct {
+		name string
+		out  service.MergeResultOutcome
+		err  error
+		want int
+	}{
+		{"attested", attested, nil, 0},
+		{"up to date", service.MergeResultOutcome{UpToDate: true}, nil, 0},
+		{"conflict", service.MergeResultOutcome{Conflict: true}, nil, 1},
+		{"rejected", ran(domain.OutcomeFailed, domain.BlockerNone, ""), nil, 1},
+		{"lock held", ran(domain.OutcomeFailed, domain.BlockerContention, ""), nil, exitContention},
+		{"lock held, with an error", ran(domain.OutcomeFailed, domain.BlockerContention, ""), machine, exitContention},
+		{"toolchain missing, with an error", ran(domain.OutcomeFailed, domain.BlockerEnvironment, ""), machine, exitEnvironment},
+		{"config cannot run, with an error", ran(domain.OutcomeFailed, domain.BlockerConfig, ""), machine, exitEnvironment},
+		{"no run, an error", service.MergeResultOutcome{}, machine, 1},
+		{"note not published", ran(domain.OutcomePassed, domain.BlockerNone, "missing"), nil, exitProvenanceIncomplete},
+		{"note local only", ran(domain.OutcomePassed, domain.BlockerNone, "local"), nil, exitProvenanceIncomplete},
+		{"merge ref not published", ran(domain.OutcomePassed, domain.BlockerNone, "published"), nil, exitProvenanceIncomplete},
+	}
+	for _, tc := range cases {
+		if got := mergeResultExitCode(tc.out, tc.err); got != tc.want {
+			t.Errorf("%s: exit %d, want %d", tc.name, got, tc.want)
+		}
+	}
 }

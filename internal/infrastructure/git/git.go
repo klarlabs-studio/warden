@@ -119,6 +119,18 @@ func (r *Repo) run(args ...string) (string, error) {
 	return runIn(r.Dir, args...)
 }
 
+// noReplace is git's global option that reads every object as it is, not
+// as a replace ref (refs/replace/*) or graft would show it. A read that a
+// proof's trust rests on (a commit's tree, its parents, the anchor's line)
+// must see the commits themselves: a replace ref is local configuration a
+// fetch can bring in, not history.
+const noReplace = "--no-replace-objects"
+
+// runObjects is run with noReplace.
+func (r *Repo) runObjects(args ...string) (string, error) {
+	return r.run(append([]string{noReplace}, args...)...)
+}
+
 // runIn executes git with args in dir and returns trimmed stdout. It backs both
 // Repo.run and worktree operations that must target a worktree directory rather
 // than the repo root.
@@ -325,7 +337,7 @@ func (r *Repo) DiffStatsBetween(base, commit string) (domain.DiffStats, error) {
 	if !domain.ValidTreeSHA(base) || !domain.ValidTreeSHA(commit) {
 		return domain.DiffStats{}, errors.New("diff stats: full object identities required")
 	}
-	args := append([]string{"--no-replace-objects"}, changedPathsArgs("--numstat", base+".."+commit)...)
+	args := append([]string{noReplace}, changedPathsArgs("--numstat", base+".."+commit)...)
 	out, err := runRawIn(r.Dir, args...)
 	if err != nil {
 		return domain.DiffStats{}, err
@@ -487,7 +499,7 @@ func (r *Repo) TreesOf(commits []string) (map[string]string, error) {
 		req.WriteString(c)
 		req.WriteString("^{tree}\n")
 	}
-	cmd := gitCmd(r.Dir, "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	cmd := gitCmd(r.Dir, noReplace, "cat-file", "--batch-check=%(objectname) %(objecttype)")
 	cmd.Stdin = strings.NewReader(req.String())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -987,16 +987,21 @@ tree of git's merge), gates it in its own worktree as an attest-only run, and
 publishes its note and the commit, as `refs/warden/merge/<M′>`. Nothing else
 moves: HEAD is not gated or pushed again. When HEAD already contains the base
 there is nothing to do; when the merge conflicts nothing is attested. A
-verifier fetches `refs/warden/merge/*` with the notes.
+verifier fetches `refs/warden/merge/*` with the notes. The base must be on the
+gate's own remote, where the proof is published. M′'s worktree exposes no
+installed dependencies from your checkout (they were installed for HEAD, and
+M′ carries the base's lockfiles), so a step that needs packages installs them.
 
 `--proof-key equivalent` accepts M′'s record for M only when the record is a
-local, full-scope run signed by a pinned `--key`, M and M′ have the same tree
-and the same ordered two parents, the base parent is on the remote default
-branch's first-parent line, and no step that ran is listed under
-`commit_scoped:` (in M's configuration or the base's). There is no fingerprint
-and no runner identity: only commit metadata differs, which a step reads only
-when it stamps or lints the commit itself, and such a step belongs under
-`commit_scoped:`. `--exclude` rules out candidates the caller rejects.
+local, full-scope run signed by a pinned `--key` with no dependency drift, M
+and M′ have the same tree and the same ordered two parents, the base parent is
+on the remote default branch's first-parent line, and no step that ran is
+commit-scoped in M's configuration or the base's. There is no fingerprint and
+no runner identity: only commit metadata differs, which a step reads only when
+it stamps or lints the commit itself. A command that visibly does
+(`git rev-parse HEAD`, `git log -1`) is refused on its own; one that hides it in
+a script or a make target must be listed under `commit_scoped:`, or its verdict
+on M′ is lent to M. `--exclude` rules out candidates the caller rejects.
 
 ### Step cache
 

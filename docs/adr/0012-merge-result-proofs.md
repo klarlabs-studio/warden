@@ -38,6 +38,11 @@ their history. Only the commit id, message, author, committer and dates differ.
    ask for it.
 
    The run:
+   - refuses a `<remote>` other than the gate's own (`origin`), before it
+     fetches anything. The note and the merge ref are published there, and a
+     verifier looks for them there; a base on another remote would put the
+     proof where nobody looks. `<remote>/<base>` must also form a ref git
+     accepts (`git check-ref-format`);
    - fetches `<base>` from `<remote>`, so M′ is the merge the forge would
      make now;
    - does nothing, and exits 0, when HEAD already contains B: update-branch
@@ -50,7 +55,13 @@ their history. Only the commit id, message, author, committer and dates differ.
      (`Settings.Commit`): its worktree is seeded at M′, its configuration is
      the one committed at M′ (the checkout's is H's), its diff is measured
      from M′ as a push of M′ to the branch would measure it, and the record is
-     bound to M′. A step that rewrites the tree is refused, as under
+     bound to M′. The worktree exposes no installed dependencies from the
+     checkout (`node_modules` and the like): those were installed for H, and
+     M′ carries the base's lockfiles. Its steps get the tree alone, as a fresh
+     CI checkout does, so a step that needs packages installs them itself or
+     fails; it never passes on packages M′ does not specify. No drift against
+     the checkout is recorded, because none of it was used. A step that
+     rewrites the tree is refused, as under
      `--attest-only`. No commit status or PR comment is posted for M′: no forge
      builds it;
    - publishes the note with the notes, and M′ itself as
@@ -82,7 +93,9 @@ their history. Only the commit id, message, author, committer and dates differ.
    - P's record attests P (chain intact, bound to P), its signature verifies,
      and its signer is pinned with an explicit `--key`. The roster of the
      checkout under test is not accepted, as for the tree key;
-   - it is a local run (not external), full-scope, and not a re-attestation;
+   - it is a local run (not external), full-scope, and not a re-attestation,
+     and it records no dependency drift (`dependencies_drifted`): a run on
+     installed packages the lockfiles do not specify says nothing about M;
    - tree(C) == tree(P), read from git;
    - C and P have the same **ordered** parent lists, read from git, and C has
      exactly two: `[head, base]`. Swapped parents, a squash, or an octopus are
@@ -90,9 +103,15 @@ their history. Only the commit id, message, author, committer and dates differ.
    - the base parent is on the anchor's first-parent line (ADR 0010 §5: the
      remote's default branch, `<remote>/HEAD`, else `/main`, else `/master`),
      so a crafted "base" cannot stand in for the reviewed branch;
-   - no step that P's run ran is listed under `commit_scoped:` in C's
-     configuration **or** the base parent's. The base's list counts so that a
-     pull request cannot drop an entry the base made; a list can only narrow.
+   - no step that P's run ran is commit-scoped (§4) in C's configuration
+     **or** the base parent's. The base's counts so that a pull request cannot
+     drop an entry or rewrite a command the base made; a list can only narrow.
+
+   Trees, parents and the anchor's line are read with
+   `--no-replace-objects`, so a replace ref in the verifier's clone cannot
+   make git show another commit in C's or P's place. The note is read once
+   per candidate, and the record lent is the one judged. Every candidate is
+   judged, so each refusal is reported even when another candidate is lent.
 
    There is no fingerprint and no runner identity: the trust is the commit
    key's. `--branch` and `--runner` are refused with this key, and so are
@@ -111,11 +130,23 @@ their history. Only the commit id, message, author, committer and dates differ.
    script reading `WARDEN_BRANCH` or `WARDEN_CHANGED_FILES`) stay valid: M and
    M′ have the same parents, so the same history, the same diff against the
    base, and the same branch. What differs is the commit's own id, message,
-   author and dates. A step that reads those (a version stamped from `git
-   rev-parse HEAD`, a `git log -1 --format=%s` lint) must be listed under
-   `commit_scoped:`, and the equivalence is then refused. warden does not look
-   inside scripts or tests for this, as ADR 0010 §5 says of history; listing
-   such a step is the repo author's job.
+   author and dates. A step reads those in one of two ways:
+   - **visibly**: its command line runs git on history or refs (`git
+     rev-parse HEAD`, `git log -1`, `git describe`; any git subcommand outside
+     the worktree-only set ADR 0010 §5 uses). Such a step is commit-scoped
+     without a declaration, and the equivalence is refused;
+   - **opaquely**: a script, a make target or a test reads them where the
+     command line does not show it (`make check` stamping `git rev-parse
+     HEAD`). warden cannot see this. Such a step must be listed under
+     `commit_scoped:`.
+
+   This is the residual: an opaque step that reads the commit's metadata and
+   is not declared is lent from M′ to M. Its verdict on M′ (a stamp of M′'s
+   id, a lint of M′'s message) is reported for M, whose id and message warden
+   never saw. ADR 0010 §5 refuses every opaque step unless declared
+   `tree_safe:`; this key does not, because M and M′ share everything but
+   that metadata and such steps are rare in a gate. A repository whose gate
+   has one declares it, or does not use this key.
 
 ## Threat model
 
@@ -142,11 +173,12 @@ were checked. What follows asks who could abuse that.
   base branch is review of the tree, not the commit key. The equivalence adds
   no new trust in H's content; it only lends the verdict of a gate the
   operator ran to a commit with the same content and history. The accepted
-  limit is honest steps that read commit metadata, which `commit_scoped:`
-  covers.
+  limit is honest steps that read commit metadata: visibly, which warden
+  refuses on its own, or opaquely, which `commit_scoped:` must cover (§4).
 - *Dropping a `commit_scoped:` entry.* C's configuration is H's merged with
-  B's, so a pull request could delete an entry. The base parent's list is
-  unioned in, so it cannot drop one the base made.
+  B's, so a pull request could delete an entry, or rewrite a command that
+  visibly reads the commit into one that does not. The base parent's
+  configuration is read too, so it cannot drop either from the base.
 - *A crafted base.* An author can make C = merge(H, X) with a branch X posing
   as main. P would need the same parents, so the operator would have had to
   gate exactly that merge. Even then, X is not on the anchor's first-parent
@@ -170,17 +202,22 @@ key).**
 - They could build an M′ that differs from what the forge will make, a
   different merge tree for instance. Verify compares trees read from git, so
   that M′ never stands for the forge's M.
+- The checkout's installed packages are theirs to choose, and they are not
+  used: M′'s worktree exposes none of them (§1), and a record from a run that
+  did use drifted packages is refused (§3).
 
 **Someone who controls the verifier's box or its clone.**
 
-- Trees and parents are read from the clone's object database. A run that can
-  replace objects in that clone can make verify see what it chooses. That is
-  the residual Kiln records as kiln#241, and it is not specific to this key:
-  the commit key reads the same objects. Kiln checks the trees and parents
-  again itself and pins the base on its own view of the remote
-  (`remoteref`).
+- Trees and parents are read from the clone's object database, with replace
+  refs ignored (§3), so a `refs/replace/*` entry fetched into the clone
+  changes nothing. A run that can write the clone's object database itself
+  can still make verify see what it chooses. That is the residual Kiln
+  records as kiln#241, and it is not specific to this key: the commit key
+  reads the same objects. Kiln checks the trees and parents again itself and
+  pins the base on its own view of the remote (`remoteref`).
 - Verify reads the notes ref, and the note can change after verify read it.
-  Kiln binds the exact note object it lent (kiln#213/#240); warden naming
+  Within one verify the record lent is the record judged (§3). Kiln binds the
+  exact note object it lent (kiln#213/#240); warden naming
   that object in its output is kiln#239's request and applies to this key as
   it does to the tree key.
 

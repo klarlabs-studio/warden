@@ -539,6 +539,13 @@ var gitArgOptions = map[string]bool{
 	"--config-env": true, "--exec-path": true, "--super-prefix": true,
 }
 
+// ReadsTheCommit reports whether cmd visibly reads more than the tree: a git
+// command that can read history or refs, such as `git rev-parse HEAD`,
+// `git log -1` or `git describe`, which is how a step stamps the commit's id
+// or message. It sees only the command line: an opaque command (a script, a
+// make target) can read the commit without showing it.
+func ReadsTheCommit(cmd string) bool { return readsHistory(cmd) }
+
 // readsHistory reports whether any git command in cmd can read history or
 // refs: a subcommand outside historySafeGit, or git with none at all.
 func readsHistory(cmd string) bool {

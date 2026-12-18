@@ -279,15 +279,31 @@ func runMergeResult(opts runOptions, stdout, stderr io.Writer) int {
 		runPrePushExit(out.Run, stdout) // its report; the exit code is decided below
 	}
 	_, _ = fmt.Fprintln(stdout, describeMergeResult(out, err))
+	return mergeResultExitCode(out, err)
+}
+
+// mergeResultExitCode is a merge-result run's exit status. A run that
+// stopped on the machine (a held lock, a missing toolchain) exits as any
+// pre-push run does, 75 or 78, whether or not an error came with it: the
+// change was not judged, and a retry wrapper must be able to tell. An error
+// with no run, or a conflict, is 1.
+func mergeResultExitCode(out service.MergeResultOutcome, err error) int {
+	ran := out.Commit != "" && out.Run.Outcome != ""
 	switch {
-	case err != nil, out.Conflict:
+	case out.Conflict:
+		return 1
+	case ran && out.Run.Outcome != domain.OutcomePassed:
+		return prePushExitCode(out.Run)
+	case err != nil:
 		return 1
 	case out.UpToDate, out.Attested():
 		return 0
-	case out.Run.Outcome != domain.OutcomePassed:
-		return exitForBlocker(out.Run.Blocker)
+	case ran:
+		if code := prePushExitCode(out.Run); code != 0 {
+			return code // the note was not published
+		}
 	}
-	return exitProvenanceIncomplete
+	return exitProvenanceIncomplete // the note was, the merge ref was not
 }
 
 // describeMergeResult is the one line a merge-result outcome is reported in.

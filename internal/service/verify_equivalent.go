@@ -37,8 +37,9 @@ const equivExcluded = "excluded by the caller"
 //     head and a base;
 //   - the base parent is on the anchor's first-parent line, so a crafted
 //     base cannot stand in for the reviewed branch;
-//   - no step P's run ran is declared commit_scoped: in C's configuration
-//     or the base's.
+//   - no step P's run ran is declared commit_scoped:, or has a command that
+//     visibly reads the commit, in C's configuration or the base's;
+//   - its run used no dependencies that drifted from the lockfiles.
 //
 // There is no fingerprint and no runner identity: the trust is the commit
 // key's. It is read-only.
@@ -83,27 +84,44 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 		res.TreeRefusal = refusal
 		return res, nil
 	}
+	// Every candidate is judged, so each refusal is reported whichever order
+	// the notes list them in; the first acceptable one is lent. What is lent
+	// is the record judged, never a second read of the note: a concurrent
+	// notes fetch can replace or remove it in between.
+	var lent *domain.RunRecord
+	var lentFrom string
 	for _, p := range candidates {
 		if excluded[p] {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{equivExcluded}})
 			continue
 		}
-		refusals := s.equivalenceRefusals(p, parents, scoped, trustedKeys)
-		if len(refusals) > 0 {
-			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
-			continue
+		rec, refusals := s.equivalenceRefusals(p, parents, scoped, trustedKeys)
+		if equivalenceJudged != nil {
+			equivalenceJudged(p)
 		}
-		rec, _ := s.repo.ReadNote(p) // read and judged by equivalenceRefusals
-		res.Validated, res.Trusted = true, true
-		res.Record = rec
-		res.Signed, res.SignatureValid, res.Signer = true, true, rec.SignerFingerprint()
-		res.CarriedTrust, res.External, res.ExternalRefused, res.Affected, res.ScopeRefused = false, false, false, false, false
-		res.NotRechecked, res.RecheckWhy, res.RecheckRefused = nil, nil, false
-		res.ProofKey, res.ProvenCommit = domain.ProofKeyEquivalent, p
+		switch {
+		case len(refusals) > 0:
+			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
+		case lent == nil:
+			lent, lentFrom = rec, p
+		}
+	}
+	if lent == nil {
 		return res, nil
 	}
+	res.Validated, res.Trusted = true, true
+	res.Record = lent
+	res.Signed, res.SignatureValid, res.Signer = true, true, lent.SignerFingerprint()
+	res.CarriedTrust, res.External, res.ExternalRefused, res.Affected, res.ScopeRefused = false, false, false, false, false
+	res.NotRechecked, res.RecheckWhy, res.RecheckRefused = nil, nil, false
+	res.ProofKey, res.ProvenCommit = domain.ProofKeyEquivalent, lentFrom
 	return res, nil
 }
+
+// equivalenceJudged, when set, is called after each candidate's note has
+// been read and judged. It is a test seam, nil in production, for the
+// window in which another process can change the note.
+var equivalenceJudged func(p string)
 
 // equivalenceBasis checks what is about C alone: it is a two-parent merge,
 // its base parent is on the anchor's first-parent line, and the base's
@@ -140,16 +158,25 @@ func (s *Service) equivalenceBasis(c string, parents []string) (scoped map[domai
 		for _, st := range cfg.CommitScoped {
 			scoped[domain.StepName(st)] = true
 		}
+		// A command that visibly reads the commit (its id, its log) is
+		// commit-scoped without a declaration. An opaque one (make check, a
+		// script) is not: it is lent unless declared (ADR 0012 §5).
+		for st, cmd := range cfg.Commands {
+			if domain.ReadsTheCommit(cmd) {
+				scoped[domain.StepName(st)] = true
+			}
+		}
 	}
 	return scoped, ""
 }
 
-// equivalenceRefusals names every reason the note on p may not stand for a
-// commit with parents cParents. Empty means accept.
-func (s *Service) equivalenceRefusals(p string, cParents []string, scoped map[domain.StepName]bool, trustedKeys []string) []string {
+// equivalenceRefusals reads the note on p once and names every reason it may
+// not stand for a commit with parents cParents. Empty means accept, and the
+// record returned is the one judged: the only one that may be lent.
+func (s *Service) equivalenceRefusals(p string, cParents []string, scoped map[domain.StepName]bool, trustedKeys []string) (rec *domain.RunRecord, refusals []string) {
 	rec, err := s.repo.ReadNote(p)
 	if err != nil || rec == nil {
-		return []string{"the note cannot be read"}
+		return nil, []string{"the note cannot be read"}
 	}
 	var out []string
 	if defect := rec.AttestDefect(p); defect != "" {
@@ -169,6 +196,14 @@ func (s *Service) equivalenceRefusals(p string, cParents []string, scoped map[do
 	if rec.ReattestedFrom != "" || rec.CarriedOriginal != nil {
 		out = append(out, "a re-attestation, not a run")
 	}
+	if len(rec.DependenciesDrifted) > 0 {
+		locks := make([]string, len(rec.DependenciesDrifted))
+		for i, d := range rec.DependenciesDrifted {
+			locks[i] = d.Lockfile
+		}
+		out = append(out, "dependencies drifted: "+strings.Join(locks, ", ")+
+			" (the checks ran on installed packages the commit's lockfiles do not specify)")
+	}
 	pParents, err := s.repo.ParentsOf(p)
 	switch {
 	case err != nil:
@@ -183,9 +218,9 @@ func (s *Service) equivalenceRefusals(p string, cParents []string, scoped map[do
 		}
 	}
 	if len(names) > 0 {
-		out = append(out, "commit-scoped steps: "+strings.Join(names, ", ")+" (declared commit_scoped: they read the commit's own id, message, author or date)")
+		out = append(out, "commit-scoped steps: "+strings.Join(names, ", ")+" (declared commit_scoped:, or visibly reading the commit's id, message, author or date)")
 	}
-	return out
+	return rec, out
 }
 
 // resolveExcluded resolves each commit-ish to its full commit id. One that

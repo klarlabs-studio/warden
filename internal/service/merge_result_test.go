@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +25,11 @@ type mergeRepo struct {
 
 func newMergeRepo(t *testing.T, mainFile, mainBody, featureFile, featureBody string) *mergeRepo {
 	t.Helper()
+	return newMergeRepoWith(t, mergeGateConfig, mainFile, mainBody, featureFile, featureBody)
+}
+
+func newMergeRepoWith(t *testing.T, config, mainFile, mainBody, featureFile, featureBody string) *mergeRepo {
+	t.Helper()
 	dir, svc := newRepoSvc(t)
 	remote := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", "--bare", remote).CombinedOutput(); err != nil {
@@ -30,7 +37,7 @@ func newMergeRepo(t *testing.T, mainFile, mainBody, featureFile, featureBody str
 	}
 	gitIn(t, dir, "branch", "-M", "main")
 	gitIn(t, dir, "remote", "add", "origin", remote)
-	commitConfig(t, dir, mergeGateConfig, "chore: adopt warden")
+	commitConfig(t, dir, config, "chore: adopt warden")
 	gitIn(t, dir, "push", "-q", "--no-verify", "origin", "main")
 	gitIn(t, dir, "checkout", "-q", "-b", "feature")
 	h := writeCommit(t, dir, featureFile, featureBody, "feat: the change")
@@ -149,10 +156,64 @@ func TestParseMergeBase(t *testing.T) {
 			t.Errorf("%q: %q %q %v", in, r, b, err)
 		}
 	}
-	for _, bad := range []string{"main", "/main", "origin/", "-x/main", "origin/-x", ""} {
+	for _, bad := range []string{"main", "/main", "origin/", "-x/main", "origin/-x", "",
+		// Not branch names git accepts (git check-ref-format).
+		"origin/ma..in", "origin/main.lock", "origin/ma in", "origin/a@{1}", "origin/main/", "origin/a~1", "origin/a:b",
+		"or..igin/main"} {
 		if _, _, err := ParseMergeBase(bad); err == nil {
 			t.Errorf("%q parsed", bad)
 		}
+	}
+}
+
+// The proof is pushed to the gate's remote, and that is where a verifier
+// fetches it from. A merge with another remote's base would publish a proof
+// where nobody looks for it, or for a base nobody reviews: refuse it before
+// anything is fetched or built.
+func TestAttestMergeResult_RefusesAnotherRemotesBase(t *testing.T) {
+	r := newMergeRepo(t, "main.txt", "main moved on\n", "feature.txt", "the change\n")
+	gitIn(t, r.dir, "remote", "add", "upstream", r.remote)
+	out, err := r.svc.AttestMergeResult(context.Background(), "upstream/main")
+	if err == nil || !strings.Contains(err.Error(), "origin") {
+		t.Fatalf("a base on upstream was accepted for a gate that publishes to origin: %+v %v", out, err)
+	}
+	if out.Commit != "" || gitTry(r.dir, "rev-parse", "-q", "--verify", "refs/remotes/upstream/main") != "" {
+		t.Fatalf("something was fetched or built before the refusal: %+v", out)
+	}
+}
+
+// The base bumps a lockfile; the checkout's installed packages are H's. M”s
+// checks must not run on them: the worktree exposes no dependencies from the
+// checkout, and the note claims no drift against it.
+func TestAttestMergeResult_RunsWithoutTheCheckoutsDependencies(t *testing.T) {
+	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"test ! -e node_modules\" }\nrules: []\n"
+	r := newMergeRepoWith(t, cfg, "package-lock.json", `{"lockfileVersion":3,"packages":{"node_modules/left-pad":{"version":"2.0.0"}}}`+"\n",
+		".gitignore", "node_modules\n")
+	installed := filepath.Join(r.dir, "node_modules")
+	if err := os.MkdirAll(filepath.Join(installed, "left-pad"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lock := `{"lockfileVersion":3,"packages":{"node_modules/left-pad":{"version":"1.0.0"}}}`
+	if err := os.WriteFile(filepath.Join(installed, ".package-lock.json"), []byte(lock), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if gitIn(t, r.dir, "status", "--porcelain") != "" {
+		t.Fatal("fixture: the installed packages must be ignored, untracked state")
+	}
+
+	out, err := r.svc.AttestMergeResult(context.Background(), "origin/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Attested() {
+		t.Fatalf("M' ran with the checkout's packages: outcome %s, %s", out.Run.Outcome, out.Run.Message)
+	}
+	rec, err := r.svc.Repo().ReadNote(out.Commit)
+	if err != nil || rec == nil {
+		t.Fatal(err)
+	}
+	if len(rec.DependenciesDrifted) != 0 {
+		t.Errorf("drift against packages the run never used: %+v", rec.DependenciesDrifted)
 	}
 }
 

@@ -482,7 +482,7 @@ func (r *Repo) CommitsSince(ref, adoptionSHA string) ([]string, error) {
 // have byte-identical working trees, which is what lets a squash-merge commit be
 // re-attested from the already-validated commit it reproduces.
 func (r *Repo) TreeSHA(commit string) (string, error) {
-	return r.run("rev-parse", commit+"^{tree}")
+	return r.runObjects("rev-parse", commit+"^{tree}")
 }
 
 // FileAtRef returns the bytes of the repo-relative path as committed at ref.

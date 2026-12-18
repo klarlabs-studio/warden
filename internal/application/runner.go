@@ -662,7 +662,10 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// Attach drift in the same place and for the same reasons: it must be
 	// inside the signature (a caveat the verifier cannot see is not a caveat),
 	// and it compares finalSHA's committed lockfiles, not the worktree's.
-	if r.DepDrift != nil && shaErr == nil {
+	// A worktree that exposed no dependencies from the checkout ran on none of
+	// them: drift against the checkout would be a claim about packages the
+	// run never used.
+	if r.DepDrift != nil && shaErr == nil && r.exposesCheckoutDeps() {
 		record.DependenciesDrifted = r.DepDrift.DetectDepDrift(sc.WorktreeDir, finalSHA)
 	}
 	if shaErr == nil {
@@ -981,10 +984,10 @@ func autoApproval() Decision {
 }
 
 func (r *Runner) seedWorktree(hook domain.Hook, branch string, p domain.ResolvedPolicy) (Worktree, error) {
-	if p.Execution.ContainerEnabled() {
+	if p.Execution.ContainerEnabled() || !r.exposesCheckoutDeps() {
 		git, ok := r.Git.(DependencyFreeGit)
 		if !ok {
-			return nil, fmt.Errorf("git adapter cannot create dependency-free container worktrees")
+			return nil, fmt.Errorf("git adapter cannot create dependency-free worktrees")
 		}
 		return git.SeedDependencyFreeWorktree(hook, r.seedRef(branch))
 	}
@@ -992,6 +995,15 @@ func (r *Runner) seedWorktree(hook domain.Hook, branch string, p domain.Resolved
 		return r.Git.SeedWorktreeFromHead(p.MaterializeDeps)
 	}
 	return r.Git.SeedWorktreeFromBranch(r.seedRef(branch), p.MaterializeDeps)
+}
+
+// exposesCheckoutDeps reports whether a host worktree may expose the
+// checkout's installed dependencies. A named commit's may not (ADR 0012): a
+// merge result carries the base's lockfiles, the checkout's packages are
+// installed for HEAD, and its checks would run on packages it does not
+// specify. Its steps get the tree alone, as a fresh CI checkout does.
+func (r *Runner) exposesCheckoutDeps() bool {
+	return r.Settings.Commit == ""
 }
 
 // seedRef is what a pre-push worktree is seeded at: the branch's tip, or

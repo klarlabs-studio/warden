@@ -17,7 +17,11 @@ func exitedWith(err error, code int) bool {
 // that falls through on a missing ref does not also fall through on a broken
 // repository, a corrupt object or a git it cannot run.
 func (r *Repo) CommitAt(rev string) (sha string, found bool, err error) {
-	out, err := r.run("rev-parse", "--verify", "--quiet", rev+"^{commit}")
+	return r.commitAt(r.run, rev)
+}
+
+func (r *Repo) commitAt(run func(...string) (string, error), rev string) (sha string, found bool, err error) {
+	out, err := run("rev-parse", "--verify", "--quiet", rev+"^{commit}")
 	switch {
 	case err == nil:
 		return out, true, nil
@@ -38,13 +42,13 @@ func (r *Repo) MainlineFork(commit, mainline string) (fork string, found bool, e
 	// The line's commits that commit does not contain, newest first. The walk
 	// stops where the line enters commit's history, so it costs the distance
 	// from mainline back to the fork, not the whole history.
-	out, err := r.run("rev-list", "--first-parent", mainline, "^"+commit, "--")
+	out, err := r.runObjects("rev-list", "--first-parent", mainline, "^"+commit, "--")
 	if err != nil {
 		return "", false, err
 	}
 	if out == "" { // commit contains mainline itself
-		return r.CommitAt(mainline)
+		return r.commitAt(r.runObjects, mainline)
 	}
 	lines := strings.Split(out, "\n")
-	return r.CommitAt(strings.TrimSpace(lines[len(lines)-1]) + "^1")
+	return r.commitAt(r.runObjects, strings.TrimSpace(lines[len(lines)-1])+"^1")
 }

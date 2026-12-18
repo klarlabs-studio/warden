@@ -3,6 +3,9 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -280,4 +283,149 @@ func TestVerifyEquivalent_BrokenSignatures(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRefused(t, g.verify(t), "own note carries a signature that does not verify")
+}
+
+// The record lent is the record judged. A second read could see another
+// note: a concurrent notes fetch can replace it, or remove it.
+func TestVerifyEquivalent_LendsTheRecordItJudged(t *testing.T) {
+	for name, swap := range map[string]func(f *equivFixture){
+		"replaced": func(f *equivFixture) {
+			rec := attestRecord(f.p, "rSwapped")
+			rec.StepsRun = append(rec.StepsRun, "never-judged")
+			if err := f.svc.Repo().WriteNote(f.p, signAs(t, f.svc, rec)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"removed": func(f *equivFixture) { gitIn(t, f.dir, "notes", "--ref", "warden", "remove", f.p) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newEquivFixture(t, equivConfig, "")
+			f.prove(t, f.p, nil)
+			equivalenceJudged = func(p string) {
+				if p == f.p {
+					swap(f)
+				}
+			}
+			t.Cleanup(func() { equivalenceJudged = nil })
+
+			res := f.verify(t)
+			if !res.Validated || res.Record == nil || res.Record.RunID != "rM" || slices.Contains(res.Record.StepsRun, "never-judged") {
+				t.Fatalf("lent a record other than the one judged: validated %v, record %+v", res.Validated, res.Record)
+			}
+		})
+	}
+}
+
+// warden ran P's checks on packages its lockfiles do not specify: nothing
+// says what M's would have been.
+func TestVerifyEquivalent_RefusesDriftedDependencies(t *testing.T) {
+	f := newEquivFixture(t, equivConfig, "")
+	f.prove(t, f.p, func(r *domain.RunRecord) {
+		r.DependenciesDrifted = []domain.DepDrift{{Lockfile: "package-lock.json"}}
+	})
+	wantRefused(t, f.verify(t), "dependencies drifted: package-lock.json")
+}
+
+// A command that visibly reads the commit (its id, its log) reads exactly
+// what differs between M and M'. It is commit-scoped whether or not the
+// configuration declares it.
+func TestVerifyEquivalent_RefusesAStepThatVisiblyReadsTheCommit(t *testing.T) {
+	for _, cmd := range []string{
+		"go test ./... && git rev-parse HEAD > build/stamp",
+		"echo $(git log -1 --format=%H)",
+		"git describe --always",
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			cfg := "commands:\n  test: \"go test ./...\"\n  lint: \"" + strings.ReplaceAll(cmd, `"`, `\"`) + "\"\nsteps:\n  pre_push: [lint, test]\n"
+			f := newEquivFixture(t, cfg, "")
+			f.prove(t, f.p, nil)
+			wantRefused(t, f.verify(t), "commit-scoped steps: lint")
+		})
+	}
+	// The base's command counts too: the PR cannot rewrite it away.
+	base := "commands:\n  test: \"go test ./...\"\n  lint: \"git rev-parse HEAD\"\nsteps:\n  pre_push: [lint, test]\n"
+	g := newEquivFixture(t, base, equivConfig)
+	g.prove(t, g.p, nil)
+	wantRefused(t, g.verify(t), "commit-scoped steps: lint")
+
+	// Reading the worktree is not reading the commit.
+	h := newEquivFixture(t, "commands:\n  test: \"go test ./...\"\n  lint: \"git diff --exit-code\"\nsteps:\n  pre_push: [lint, test]\n", "")
+	h.prove(t, h.p, nil)
+	if res := h.verify(t); !res.Validated {
+		t.Fatalf("a step reading only the worktree refused the proof: %+v %q", res.TreeCandidates, res.TreeRefusal)
+	}
+}
+
+// main's history contains the base, but only through a merge's second
+// parent: it was a side branch's commit, never main's own state.
+func TestVerifyEquivalent_RefusesABaseOnlyOnAMergesSecondParent(t *testing.T) {
+	f := newEquivFixture(t, equivConfig, "")
+	gitIn(t, f.dir, "checkout", "-q", "-b", "side", f.b)
+	side := writeCommit(t, f.dir, "side.txt", "merged into main later\n", "feat: a side branch")
+	gitIn(t, f.dir, "checkout", "-q", "main")
+	writeCommit(t, f.dir, "main2.txt", "main again\n", "feat: main again")
+	gitIn(t, f.dir, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge branch 'side'", "side")
+	gitIn(t, f.dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	gitIn(t, f.dir, "checkout", "-q", "feature")
+	gitIn(t, f.dir, "merge-base", "--is-ancestor", side, "origin/main") // fixture: main contains the base
+
+	p, _, err := f.svc.Repo().MergeResult(f.h, side, "Merge branch 'side' into feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := f.svc.Repo().MergeResult(f.h, side, "Merge, reworded")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.p, f.c, f.cParent = p, c, []string{f.h, side}
+	f.prove(t, f.p, nil)
+	wantRefused(t, f.verify(t), "not on origin/main's first-parent line")
+}
+
+// Two proofs of the same tree, one refused and one acceptable: the
+// acceptable one is lent and the refused one is still reported, in
+// whichever order the notes list them.
+func TestVerifyEquivalent_ReportsARefusedCandidateBesideTheLentOne(t *testing.T) {
+	f := newEquivFixture(t, equivConfig, "")
+	f.prove(t, f.p, nil)
+	tree := gitIn(t, f.dir, "rev-parse", f.c+"^{tree}")
+	// Refused candidates (swapped parents) until one sorts before P and one
+	// after it in the notes' order.
+	var before, after string
+	for i := 0; i < 64 && (before == "" || after == ""); i++ {
+		q := gitIn(t, f.dir, "commit-tree", "-p", f.b, "-p", f.h, "-m", "swapped "+strconv.Itoa(i), tree)
+		f.prove(t, q, nil)
+		noted, err := f.svc.Repo().NotedCommits()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Index(noted, q) < slices.Index(noted, f.p) {
+			if before == "" {
+				before = q
+			}
+		} else if after == "" {
+			after = q
+		}
+	}
+	if before == "" || after == "" {
+		t.Fatal("fixture: could not place refused candidates on both sides of P")
+	}
+
+	res := f.verify(t)
+	if !res.Validated || res.ProvenCommit != f.p {
+		t.Fatalf("the acceptable proof was not lent: %+v %q", res.TreeCandidates, res.TreeRefusal)
+	}
+	reported := map[string]bool{}
+	for _, c := range res.TreeCandidates {
+		if c.Commit == f.p {
+			t.Fatal("the lent proof is listed as refused")
+		}
+		if len(c.Refusals) == 0 || !strings.Contains(strings.Join(c.Refusals, "; "), "parents differ") {
+			t.Errorf("%s reported without its refusal: %v", c.Commit, c.Refusals)
+		}
+		reported[c.Commit] = true
+	}
+	if !reported[before] || !reported[after] {
+		t.Fatalf("refused candidates not all reported: before %v after %v (%+v)", reported[before], reported[after], res.TreeCandidates)
+	}
 }

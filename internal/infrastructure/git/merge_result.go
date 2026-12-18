@@ -40,13 +40,27 @@ func (r *Repo) MergeResult(head, base, message string) (sha string, conflict boo
 	return sha, false, nil
 }
 
+// CheckRemoteBranch reports whether remote/branch names a remote-tracking
+// branch, refs/remotes/<remote>/<branch>, as git itself would accept it
+// (git check-ref-format). It reads no repository.
+func CheckRemoteBranch(remote, branch string) error {
+	if remote == "" || branch == "" || strings.Contains(remote, "/") {
+		return fmt.Errorf("%q / %q is not a remote and a branch", remote, branch)
+	}
+	ref := "refs/remotes/" + remote + "/" + branch
+	if out, err := gitCmd("", "check-ref-format", ref).CombinedOutput(); err != nil {
+		return fmt.Errorf("%s/%s is not a branch name git accepts: %v %s", remote, branch, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // ParentsOf returns commit's parents in order: none for a root commit, two
 // for a merge, the first parent first.
 func (r *Repo) ParentsOf(commit string) ([]string, error) {
 	if err := refuseOption(commit); err != nil {
 		return nil, err
 	}
-	out, err := r.run("rev-list", "--parents", "-n", "1", commit+"^{commit}", "--")
+	out, err := r.runObjects("rev-list", "--parents", "-n", "1", commit+"^{commit}", "--")
 	if err != nil {
 		return nil, err
 	}

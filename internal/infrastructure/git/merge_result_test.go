@@ -202,3 +202,41 @@ func TestFetchBranch(t *testing.T) {
 		t.Error("fetching a branch the remote lacks must fail")
 	}
 }
+
+// The equivalence verify reads tree, parents and the anchor's first-parent
+// line from git objects. A replace ref (refs/replace/*, which a fetch can
+// bring in) makes git show another object in a commit's place: the reads
+// must see the commit itself, as DiffStatsBetween does.
+func TestVerifyReadsIgnoreReplaceRefs(t *testing.T) {
+	f := newMergeFixture(t, "feature.txt", "the change\n", "main.txt", "the base change\n")
+	m, _, err := f.repo.MergeResult(f.h, f.b, "Merge branch 'main' into feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	realTree := f.git(t, "--no-replace-objects", "rev-parse", m+"^{tree}")
+
+	// A stand-in for M with other parents and another tree.
+	other := f.git(t, "commit-tree", "-p", f.b, "-m", "a stand-in", f.git(t, "rev-parse", f.h+"^{tree}"))
+	f.git(t, "replace", m, other)
+	if got := f.git(t, "rev-parse", m+"^{tree}"); got == realTree {
+		t.Fatal("fixture: the replace ref is not in effect")
+	}
+
+	if parents, err := f.repo.ParentsOf(m); err != nil || !slices.Equal(parents, []string{f.h, f.b}) {
+		t.Errorf("ParentsOf read the replacement: %v %v", parents, err)
+	}
+	if tree, err := f.repo.TreeSHA(m); err != nil || tree != realTree {
+		t.Errorf("TreeSHA read the replacement: %s %v", tree, err)
+	}
+
+	// main's tip replaced by a commit whose first parent is H: the line
+	// would pass through the feature branch.
+	f.git(t, "replace", "-d", m)
+	tip := f.git(t, "rev-parse", "main")
+	fake := f.git(t, "commit-tree", "-p", f.h, "-m", "main, rewritten", f.git(t, "rev-parse", tip+"^{tree}"))
+	f.git(t, "replace", tip, fake)
+	fork, found, err := f.repo.MainlineFork(f.h, "main")
+	if err != nil || !found || fork == f.h {
+		t.Errorf("MainlineFork followed the replacement onto the feature branch: %s %v %v", fork, found, err)
+	}
+}

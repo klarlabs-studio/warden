@@ -40,11 +40,15 @@ func (o MergeResultOutcome) Attested() bool {
 }
 
 // ParseMergeBase splits a --merge-result value, "<remote>/<branch>", at its
-// first slash; the branch may contain more.
+// first slash; the branch may contain more. Both must form a ref git
+// accepts: the branch is spliced into a refspec and a ref name.
 func ParseMergeBase(ref string) (remote, branch string, err error) {
 	remote, branch, ok := strings.Cut(ref, "/")
 	if !ok || remote == "" || branch == "" || strings.HasPrefix(remote, "-") || strings.HasPrefix(branch, "-") {
 		return "", "", fmt.Errorf("--merge-result takes <remote>/<base branch>, e.g. origin/main; got %q", ref)
+	}
+	if err := git.CheckRemoteBranch(remote, branch); err != nil {
+		return "", "", fmt.Errorf("--merge-result %q: %w", ref, err)
 	}
 	return remote, branch, nil
 }
@@ -64,6 +68,13 @@ func (s *Service) AttestMergeResult(ctx context.Context, baseRef string) (MergeR
 	remote, base, err := ParseMergeBase(baseRef)
 	if err != nil {
 		return out, err
+	}
+	// The note and the merge ref are published to the gate's remote, and a
+	// verifier fetches them from there. A base on another remote would put
+	// the proof where nobody looks, beside a base nobody there reviews.
+	gateRemote := s.runner.Settings.Remote
+	if remote != gateRemote {
+		return out, fmt.Errorf("--merge-result %s: the base must be on %s, the remote this gate publishes its proofs to", baseRef, gateRemote)
 	}
 	if err := s.repo.FetchBranch(remote, base); err != nil {
 		return out, fmt.Errorf("fetch %s: %w", baseRef, err)
@@ -104,7 +115,7 @@ func (s *Service) AttestMergeResult(ctx context.Context, baseRef string) (MergeR
 	if out.Run.Outcome != domain.OutcomePassed || out.Run.Provenance == "missing" {
 		return out, nil
 	}
-	if err := s.repo.PushMergeRef(s.remote, commit); err != nil {
+	if err := s.repo.PushMergeRef(gateRemote, commit); err != nil {
 		out.RefError = err.Error()
 		return out, nil
 	}
