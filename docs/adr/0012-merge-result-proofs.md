@@ -116,8 +116,9 @@ their history. Only the commit id, message, author, committer and dates differ.
      drop an entry or rewrite a command the base made; a list can only narrow.
 
    Trees, parents and the anchor's line are read with
-   `--no-replace-objects`, so a replace ref in the verifier's clone cannot
-   make git show another commit in C's or P's place. The note is read once
+   `--no-replace-objects` and with git's graft file pointed at the null
+   device, so neither a replace ref nor `info/grafts` in the verifier's clone
+   can make git show another commit, or other parents, in C's or P's place. The note is read once
    per candidate, and the record lent is the one judged. Every candidate is
    judged, so each refusal is reported even when another candidate is lent.
 
@@ -168,7 +169,8 @@ their history. Only the commit id, message, author, committer and dates differ.
 
 `--proof-key equivalent --note-object <oid>` judges exactly one note object,
 as for the tree key (ADR 0010, Decision item 8; kiln#239). warden reads it from the
-object store and reads no notes ref, not even the commit's own note. The commit
+object store and reads no candidate's note from the ref. The commit's own note
+does not answer, but a signature on it that does not verify still refuses. The commit
 the record names is the only candidate, and every check above is made on that
 record. `--exclude` still applies: a pinned object of an excluded commit is
 refused. The result names the object as `proven_note`.
@@ -234,8 +236,8 @@ key).**
 **Someone who controls the verifier's box or its clone.**
 
 - Trees and parents are read from the clone's object database, with replace
-  refs ignored (§3), so a `refs/replace/*` entry fetched into the clone
-  changes nothing. A run that can write the clone's object database itself
+  refs and grafts ignored (§3), so a `refs/replace/*` entry fetched into the
+  clone, or an `info/grafts` file, changes nothing. A run that can write the clone's object database itself
   can still make verify see what it chooses. That is the residual Kiln
   records as kiln#241, and it is not specific to this key: the commit key
   reads the same objects. Kiln checks the trees and parents again itself and

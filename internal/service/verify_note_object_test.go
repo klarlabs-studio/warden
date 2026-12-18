@@ -200,3 +200,60 @@ func TestVerifyEquivalentPinned_ExcludedOrForeignObjectsAreRefused(t *testing.T)
 	f.prove(t, f.h, nil)
 	wantRefused(t, f.verifyPinned(t, noteObject(t, f.dir, f.h)), "another tree")
 }
+
+// The commit a pinned record names is read from the blob, so it must be a
+// full object id: a signed "HEAD^" or "main" would mean whatever that name
+// is at verify time (#449 review).
+func TestVerifyTreePinned_RefusesARecordNamingARevision(t *testing.T) {
+	for name, refusal := range map[string]string{
+		"HEAD^": "not a full object id",
+		"UPPER": "not a full object id",
+		"a tag": "not a commit",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTreeFixture(t, treeConfig)
+			named := name
+			switch name {
+			case "UPPER":
+				named = strings.ToUpper(f.p)
+			case "a tag":
+				gitIn(t, f.dir, "tag", "-a", "-m", "P", "p-tag", f.p)
+				named = gitIn(t, f.dir, "rev-parse", "p-tag")
+			}
+			f.prove(t, "main", func(rec *domain.RunRecord) { rec.CommitSHA = named })
+			if got := gitIn(t, f.dir, "rev-parse", named+"^{commit}"); got != f.p {
+				t.Fatalf("fixture: %s resolves to %s, not P", named, got)
+			}
+			wantRefused(t, f.verifyPinned(t, noteObject(t, f.dir, f.p)), refusal)
+		})
+	}
+}
+
+// tamperC leaves on C a note whose signature no longer verifies.
+func tamperC(t *testing.T, svc *Service, c string) {
+	t.Helper()
+	rec := signAs(t, svc, attestRecord(c, "rC"))
+	rec.RunID = "rC-edited-after-signing"
+	if err := svc.Repo().WriteNote(c, rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A pinned verify does not let C's own note answer, but a broken signature
+// on it is evidence of tampering and refuses, as it does unpinned.
+func TestVerifyPinned_RefusesWhenTheCommitsOwnNoteIsTampered(t *testing.T) {
+	const tampered = "the commit's own note carries a signature that does not verify"
+	tf := newTreeFixture(t, treeConfig)
+	tf.prove(t, "main", nil)
+	a := noteObject(t, tf.dir, tf.p)
+	tamperC(t, tf.svc, tf.c)
+	wantRefused(t, tf.verify(t), tampered)
+	wantRefused(t, tf.verifyPinned(t, a), tampered)
+
+	ef := newEquivFixture(t, equivConfig, "")
+	ef.prove(t, ef.p, nil)
+	a = noteObject(t, ef.dir, ef.p)
+	tamperC(t, ef.svc, ef.c)
+	wantRefused(t, ef.verify(t), tampered)
+	wantRefused(t, ef.verifyPinned(t, a), tampered)
+}

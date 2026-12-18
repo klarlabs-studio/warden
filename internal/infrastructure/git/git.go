@@ -120,15 +120,29 @@ func (r *Repo) run(args ...string) (string, error) {
 }
 
 // noReplace is git's global option that reads every object as it is, not
-// as a replace ref (refs/replace/*) or graft would show it. A read that a
-// proof's trust rests on (a commit's tree, its parents, the anchor's line)
-// must see the commits themselves: a replace ref is local configuration a
-// fetch can bring in, not history.
+// as a replace ref (refs/replace/*) would show it. A read that a proof's
+// trust rests on (a commit's tree, its parents, the anchor's line) must see
+// the commits themselves: a replace ref is local configuration a fetch can
+// bring in, not history.
 const noReplace = "--no-replace-objects"
 
-// runObjects is run with noReplace.
+// noGrafts points git's graft file at the null device. Grafts
+// (<gitdir>/info/grafts) rewrite a commit's parents just as a replace ref
+// does, and --no-replace-objects leaves them in effect.
+var noGrafts = "GIT_GRAFT_FILE=" + os.DevNull
+
+// objectsCmd is gitCmd for a read that must see objects as they are: no
+// replace refs and no grafts.
+func objectsCmd(dir string, args ...string) *exec.Cmd {
+	cmd := gitCmd(dir, append([]string{noReplace}, args...)...)
+	cmd.Env = append(cmd.Env, noGrafts)
+	return cmd
+}
+
+// runObjects is run through objectsCmd.
 func (r *Repo) runObjects(args ...string) (string, error) {
-	return r.run(append([]string{noReplace}, args...)...)
+	out, err := runCmd(objectsCmd(r.Dir, args...), args)
+	return strings.TrimSpace(out), err
 }
 
 // runIn executes git with args in dir and returns trimmed stdout. It backs both
@@ -143,7 +157,11 @@ func runIn(dir string, args ...string) (string, error) {
 // byte-for-byte — trimming can strip a hunk's trailing blank context lines,
 // corrupting the patch's line counts — so diff/patch capture uses this.
 func runRawIn(dir string, args ...string) (string, error) {
-	cmd := gitCmd(dir, args...)
+	return runCmd(gitCmd(dir, args...), args)
+}
+
+// runCmd runs cmd, a git invocation with args, and returns its raw stdout.
+func runCmd(cmd *exec.Cmd, args []string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -337,8 +355,8 @@ func (r *Repo) DiffStatsBetween(base, commit string) (domain.DiffStats, error) {
 	if !domain.ValidTreeSHA(base) || !domain.ValidTreeSHA(commit) {
 		return domain.DiffStats{}, errors.New("diff stats: full object identities required")
 	}
-	args := append([]string{noReplace}, changedPathsArgs("--numstat", base+".."+commit)...)
-	out, err := runRawIn(r.Dir, args...)
+	args := changedPathsArgs("--numstat", base+".."+commit)
+	out, err := runCmd(objectsCmd(r.Dir, args...), args)
 	if err != nil {
 		return domain.DiffStats{}, err
 	}
@@ -499,7 +517,7 @@ func (r *Repo) TreesOf(commits []string) (map[string]string, error) {
 		req.WriteString(c)
 		req.WriteString("^{tree}\n")
 	}
-	cmd := gitCmd(r.Dir, noReplace, "cat-file", "--batch-check=%(objectname) %(objecttype)")
+	cmd := objectsCmd(r.Dir, "cat-file", "--batch-check=%(objectname) %(objecttype)")
 	cmd.Stdin = strings.NewReader(req.String())
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

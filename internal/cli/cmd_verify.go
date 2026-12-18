@@ -43,7 +43,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	proofKeyFlag := fs.String("proof-key", "commit", "commit: accept only the commit's own note; tree: also accept a trusted proof of another commit with the same tree and a matching fingerprint (needs --branch, --runner and --key); equivalent: also accept a trusted proof of a commit with the same tree and the same parents, such as a --merge-result proof of the merge a forge's update-branch made (needs --key)")
 	treeBranch := fs.String("branch", "", "with --proof-key tree: the branch the commit is gated for, which decides its effective policy")
 	treeRunner := fs.String("runner", "", "with --proof-key tree (required): the runner identity the proof must have recorded")
-	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, and must attest another commit with this commit's tree")
+	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
 	exclude := fs.String("exclude", "", "with --proof-key equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller; the next candidate is tried")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -765,7 +765,9 @@ type verifyExport struct {
 	ProofKey     string `json:"proof_key,omitempty"`
 	ProvenCommit string `json:"proven_commit,omitempty"`
 	// ProvenNote is the note object the proof was read from, set only when
-	// the caller pinned it with --note-object (kiln#239).
+	// the caller pinned it with --note-object (kiln#239). It names the object
+	// judged, not one any ref or remote holds: a consumer must also check
+	// proven_commit, and that the object is the one it expects to lend.
 	ProvenNote string `json:"proven_note,omitempty"`
 	// TreeRefusals are the tree-identical proofs that were refused, with
 	// every reason, so "refused" reads apart from "no proof". Under the

@@ -66,6 +66,7 @@ func TestCmdVerify_TreeKeyInvocations(t *testing.T) {
 		{"--runner", "kiln"}, // likewise
 		{"--note-object", strings.Repeat("a", 40), "--key", "abc"},                                            // a pinned note is lent only under tree or equivalent
 		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--note-object", "HEAD"}, // not an object id
+		{"--proof-key", "commit", "--note-object", strings.Repeat("a", 40), "--key", "abc"},                   // the commit key judges the commit's own note
 	} {
 		var out, errb bytes.Buffer
 		if code := cmdVerify(args, &out, &errb); code != 2 {

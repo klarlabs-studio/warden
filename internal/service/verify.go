@@ -67,7 +67,8 @@ type VerifyResult struct {
 	ProvenCommit string
 	// ProvenNote is the note object a validated proof was read from, set
 	// only when the caller pinned it (--note-object, kiln#239): the verify
-	// judged that object and no other.
+	// judged that object and no other. It says nothing about any ref or
+	// remote holding it: that, and ProvenCommit, are the caller's to check.
 	ProvenNote string
 	// TreeCandidates are the tree-identical proofs a tree-keyed verify
 	// refused, each with its reasons, and TreeRefusal a reason that refused

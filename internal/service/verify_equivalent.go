@@ -129,7 +129,7 @@ func (s *Service) equivalentStart(commitish, noteObject string, trustedKeys []st
 	case len(trustedKeys) == 0:
 		res.TreeRefusal = equivNeedsKey
 	case res.Signed && !res.SignatureValid:
-		res.TreeRefusal = "the commit's own note carries a signature that does not verify"
+		res.TreeRefusal = ownNoteTampered
 	}
 	return res, nil, nil
 }

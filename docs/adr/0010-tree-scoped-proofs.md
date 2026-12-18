@@ -284,17 +284,23 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
    - accepts only a full object id that names a blob holding a run record.
      An abbreviation, a revision, a missing object or anything that is not a
      record is an error, not a refusal;
-   - reads no notes ref. It does not fetch notes, and the commit's own note
-     does not answer: the caller asked whether this object stands for the
-     commit;
-   - takes as the only candidate the commit the record names. That commit
-     must be another commit, in this repository, with the same tree, read
-     from git. Otherwise the object is refused as a candidate, with the
-     commit it names;
+   - does not fetch notes, and reads none for a candidate from the ref. The
+     commit's own note does not answer: the caller asked whether this object
+     stands for the commit. It is still read for one check: a signature on
+     it that does not verify is evidence of tampering, and refuses as it
+     does unpinned;
+   - takes as the only candidate the commit the record names. The name is
+     read from the blob, so it must be a full lowercase object id (`HEAD^`
+     or `main` would mean whatever that name is at verify time), and it must
+     name a commit, not a tag that peels to one. That commit must be another
+     commit, in this repository, with the same tree, read from git ignoring
+     replace refs and grafts. Otherwise the object is refused as a
+     candidate, with the commit it names;
    - makes every check in §6 on that object's record.
 
-   The result names the object (`proven_note` in `--json`). The caller
-   requires `proven_note` and `proven_commit` to equal what it lends. The
+   The result names the object (`proven_note` in `--json`). It names the
+   object judged, not one any ref or remote holds. The caller requires
+   `proven_note` and `proven_commit` to equal what it lends. The
    pin does not replace the caller's own checks of the ref before and after,
    or of what the remote holds. It binds warden's tree-scope verdict to the
    object those checks are about. `--proof-key equivalent` takes the same

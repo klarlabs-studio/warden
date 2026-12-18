@@ -492,10 +492,11 @@ func (r *Repo) TreeSHA(commit string) (string, error) {
 // matching git's object namespace. This reads committed bytes at a trusted ref
 // (a range gate's base), never the working tree it is checking.
 func (r *Repo) FileAtRef(ref, path string) (data []byte, found bool, err error) {
-	// noReplace: the bytes committed at ref, not what a replace ref shows in
-	// its place. Trust decisions read configuration here (a base's
+	// objectsCmd: the bytes committed at ref, not what a replace ref or a
+	// graft shows in its place. Trust decisions read configuration here (a base's
 	// commit_scoped: list, a range gate's policy).
-	out, err := runRawIn(r.Dir, noReplace, "show", ref+":"+path)
+	args := []string{"show", ref + ":" + path}
+	out, err := runCmd(objectsCmd(r.Dir, args...), args)
 	if err != nil {
 		return nil, false, nil
 	}

@@ -266,3 +266,35 @@ func (r *Repo) foundThroughReplace(ref, path string) bool {
 	_, err := runRawIn(r.Dir, "show", ref+":"+path)
 	return err == nil
 }
+
+// Grafts (<gitdir>/info/grafts) rewrite a commit's parents like a replace
+// ref does, and --no-replace-objects does not turn them off: the reads a
+// proof's trust rests on must ignore them too (#449 review).
+func TestVerifyReadsIgnoreGrafts(t *testing.T) {
+	f := newMergeFixture(t, "feature.txt", "the change\n", "main.txt", "the base change\n")
+	m, _, err := f.repo.MergeResult(f.h, f.b, "Merge branch 'main' into feature")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitDir := f.git(t, "rev-parse", "--absolute-git-dir")
+	if err := os.MkdirAll(filepath.Join(gitDir, "info"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// M grafted onto [B, H]; main's tip grafted onto H.
+	tip := f.git(t, "rev-parse", "main")
+	grafts := m + " " + f.b + " " + f.h + "\n" + tip + " " + f.h + "\n"
+	if err := os.WriteFile(filepath.Join(gitDir, "info", "grafts"), []byte(grafts), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.git(t, "-c", "advice.graftFileDeprecated=false", "--no-replace-objects", "rev-parse", m+"^1"); got != f.b {
+		t.Fatalf("fixture: the graft is not in effect (M^1 = %s)", got)
+	}
+
+	if parents, err := f.repo.ParentsOf(m); err != nil || !slices.Equal(parents, []string{f.h, f.b}) {
+		t.Errorf("ParentsOf read the graft: %v %v", parents, err)
+	}
+	fork, found, err := f.repo.MainlineFork(f.h, "main")
+	if err != nil || !found || fork == f.h {
+		t.Errorf("MainlineFork followed the graft onto the feature branch: %s %v %v", fork, found, err)
+	}
+}

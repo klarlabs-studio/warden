@@ -972,7 +972,10 @@ A caller that lends a proof it has read can pin it: `--note-object <oid>`
 read from the object store, and never what `refs/notes/warden` names, so a
 note rewritten during the verify cannot be judged in its place. The object
 must attest another commit with the same tree; the commit's own note does not
-answer. The result names it as `proven_note`. See ADR 0010, item 8.
+answer, although a signature on it that does not verify still refuses. The
+result names it as `proven_note`: the object judged, not one any ref or
+remote holds. A consumer must also check `proven_commit`, and that the object
+is the one it expects to lend. See ADR 0010, item 8.
 
 ### Merge-result proofs
 
