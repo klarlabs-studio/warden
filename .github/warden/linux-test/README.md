@@ -154,6 +154,19 @@ images' versions as critical/high. Run `48267150320` republished both
 architectures from `6b6dc38` (#415, v0.48.0) on `golang:1.26.12-bookworm`: Go
 1.26.12 and linux-libc-dev 6.1.194-1, which clear the standard-library and
 kernel-headers advisories reported against the previous images.
+On 2026-12-16 new Debian advisories made that base stale again (#444):
+`linux` 6.1.194-1 (53 high/critical, fixed in 6.1.195-1) and `shadow`
+1:4.13+dfsg1-1+deb12u2 (CVE-2026-150246, fixed in 1:4.13.1+dfsg1-0+deb12u1).
+Both fixes are in bookworm-security, but upstream had not rebuilt
+`golang:1.26.12-bookworm`, so no newer digest existed to pin. Run `50369224235`
+republished both architectures from `5718ab6` (amd64
+`sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4`,
+arm64 `sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a`);
+each image's `/opt/warden-distro-packages.txt` records the fixed versions,
+installed by the recipe's `apt-get upgrade`. nox reads the base image, not the
+published one, so the 54 findings are waived in `.nox/baseline.json` as fixed,
+citing that run and those digests. Once upstream ships a base that carries the
+fixes, bump the `FROM` digest, drop those entries and re-pin the profiles (#444).
 
 ## Independently prepare per-commit expectations
 
