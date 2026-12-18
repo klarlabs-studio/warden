@@ -17,6 +17,10 @@ type EquivalentOptions struct {
 	// Exclusion only narrows: it never makes a candidate eligible and does
 	// not touch the commit's own note.
 	Exclude []string
+	// NoteObject, when set, is the one note object the proof may come from
+	// (kiln#239), as for the tree key: the commit its record names is the
+	// only candidate, and no notes ref is read.
+	NoteObject string
 }
 
 // equivExcluded is the refusal an excluded candidate is reported with, as
@@ -44,21 +48,9 @@ const equivExcluded = "excluded by the caller"
 // There is no fingerprint and no runner identity: the trust is the commit
 // key's. It is read-only.
 func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, trustedKeys ...string) (VerifyResult, error) {
-	res, err := s.VerifyWithPolicy(commitish, ExternalReject, trustedKeys...)
-	if err != nil {
+	res, pin, err := s.equivalentStart(commitish, opts.NoteObject, trustedKeys)
+	if err != nil || res.Validated || res.TreeRefusal != "" {
 		return res, err
-	}
-	if res.Validated {
-		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
-		return res, nil
-	}
-	switch {
-	case len(trustedKeys) == 0:
-		res.TreeRefusal = "an equivalent proof needs a pinned signer (--key): an unpinned proof could come from anyone, a fork's run included"
-		return res, nil
-	case res.Signed && !res.SignatureValid:
-		res.TreeRefusal = "the commit's own note carries a signature that does not verify"
-		return res, nil
 	}
 	excluded, err := s.resolveExcluded(opts.Exclude)
 	if err != nil {
@@ -71,9 +63,14 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 	if err != nil {
 		return res, fmt.Errorf("tree of %s: %w", res.SHA, err)
 	}
-	candidates, err := s.treeEqualNoted(res.SHA, tree)
-	if err != nil || len(candidates) == 0 {
+	var candidates []string
+	if pin != nil {
+		candidates, res.TreeCandidates = pin.candidates(s, res.SHA, tree)
+	} else if candidates, err = s.treeEqualNoted(res.SHA, tree); err != nil {
 		return res, err
+	}
+	if len(candidates) == 0 {
+		return res, nil
 	}
 	parents, err := s.repo.ParentsOf(res.SHA)
 	if err != nil {
@@ -95,7 +92,7 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{equivExcluded}})
 			continue
 		}
-		rec, refusals := s.equivalenceRefusals(p, parents, scoped, trustedKeys)
+		rec, refusals := s.equivalenceRefusals(p, pin, parents, scoped, trustedKeys)
 		if s.equivalenceJudged != nil {
 			s.equivalenceJudged(p)
 		}
@@ -109,14 +106,35 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 	if lent == nil {
 		return res, nil
 	}
-	res.Validated, res.Trusted = true, true
-	res.Record = lent
-	res.Signed, res.SignatureValid, res.Signer = true, true, lent.SignerFingerprint()
-	res.CarriedTrust, res.External, res.ExternalRefused, res.Affected, res.ScopeRefused = false, false, false, false, false
-	res.NotRechecked, res.RecheckWhy, res.RecheckRefused = nil, nil, false
-	res.ProofKey, res.ProvenCommit = domain.ProofKeyEquivalent, lentFrom
+	lend(&res, lent, lentFrom, domain.ProofKeyEquivalent, pin)
 	return res, nil
 }
+
+// equivalentStart is treeStart for the equivalent key.
+func (s *Service) equivalentStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *pinnedNote, error) {
+	if noteObject != "" {
+		res, pin, err := s.pinnedStart(commitish, noteObject)
+		if err == nil && len(trustedKeys) == 0 {
+			res.TreeRefusal = equivNeedsKey
+		}
+		return res, pin, err
+	}
+	res, err := s.VerifyWithPolicy(commitish, ExternalReject, trustedKeys...)
+	if err != nil {
+		return res, nil, err
+	}
+	switch {
+	case res.Validated:
+		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
+	case len(trustedKeys) == 0:
+		res.TreeRefusal = equivNeedsKey
+	case res.Signed && !res.SignatureValid:
+		res.TreeRefusal = "the commit's own note carries a signature that does not verify"
+	}
+	return res, nil, nil
+}
+
+const equivNeedsKey = "an equivalent proof needs a pinned signer (--key): an unpinned proof could come from anyone, a fork's run included"
 
 // equivalenceBasis checks what is about C alone: it is a two-parent merge,
 // its base parent is on the anchor's first-parent line, and the base's
@@ -165,11 +183,12 @@ func (s *Service) equivalenceBasis(c string, parents []string) (scoped map[domai
 	return scoped, ""
 }
 
-// equivalenceRefusals reads the note on p once and names every reason it may
+// equivalenceRefusals reads the note on p once (the pinned object, when there
+// is one) and names every reason it may
 // not stand for a commit with parents cParents. Empty means accept, and the
 // record returned is the one judged: the only one that may be lent.
-func (s *Service) equivalenceRefusals(p string, cParents []string, scoped map[domain.StepName]bool, trustedKeys []string) (rec *domain.RunRecord, refusals []string) {
-	rec, err := s.repo.ReadNote(p)
+func (s *Service) equivalenceRefusals(p string, pin *pinnedNote, cParents []string, scoped map[domain.StepName]bool, trustedKeys []string) (rec *domain.RunRecord, refusals []string) {
+	rec, err := s.candidateNote(p, pin)
 	if err != nil || rec == nil {
 		return nil, []string{"the note cannot be read"}
 	}

@@ -677,3 +677,43 @@ func (r *Repo) CommitSignature(sha string) (keyID, fingerprint string, good bool
 	}
 	return keyID, fingerprint, good, nil
 }
+
+// ReadNoteObject returns the run record stored in the note object oid, read
+// from the object store alone: no notes ref is consulted (kiln#239). oid must
+// be a full object id, not a revision, and must name a blob; replace refs are
+// ignored, so the bytes judged are the object's own.
+func (r *Repo) ReadNoteObject(oid string) (*domain.RunRecord, error) {
+	if !IsObjectID(oid) {
+		return nil, fmt.Errorf("git: note object %q is not a full object id", oid)
+	}
+	kind, err := r.runObjects("cat-file", "-t", oid)
+	if err != nil {
+		return nil, fmt.Errorf("git: note object %s cannot be read: %w", oid, err)
+	}
+	if kind != "blob" {
+		return nil, fmt.Errorf("git: note object %s is a %s, not a note", oid, kind)
+	}
+	out, err := r.runObjects("cat-file", "blob", oid)
+	if err != nil {
+		return nil, fmt.Errorf("git: note object %s cannot be read: %w", oid, err)
+	}
+	var rec domain.RunRecord
+	if err := json.Unmarshal([]byte(out), &rec); err != nil {
+		return nil, fmt.Errorf("git: note object %s is not a run record: %w", oid, err)
+	}
+	return &rec, nil
+}
+
+// IsObjectID reports whether s is a full SHA-1 or SHA-256 object id in
+// lowercase hex, which git reads as that object and nothing else.
+func IsObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}

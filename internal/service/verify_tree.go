@@ -19,6 +19,11 @@ type TreeProofOptions struct {
 	// Runner is the runner identity the caller declares; it must equal the
 	// one the proof recorded.
 	Runner string
+	// NoteObject, when set, is the one note object the proof may come from
+	// (kiln#239): it is read from the object store, the commit it names is
+	// the only candidate, and no notes ref is read, the commit's own note
+	// included.
+	NoteObject string
 }
 
 // TreeCandidate is a tree-identical, noted commit that a tree-keyed verify
@@ -43,29 +48,22 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 	if strings.TrimSpace(opts.Runner) == "" {
 		return VerifyResult{}, errors.New("the tree proof key needs --runner: the runner identity covers what the tool probe cannot see")
 	}
-	res, err := s.VerifyWithPolicy(commitish, ExternalReject, trustedKeys...)
-	if err != nil {
+	res, pin, err := s.treeStart(commitish, opts.NoteObject, trustedKeys)
+	if err != nil || res.Validated || res.TreeRefusal != "" {
 		return res, err
-	}
-	if res.Validated {
-		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
-		return res, nil
-	}
-	switch {
-	case len(trustedKeys) == 0:
-		res.TreeRefusal = "tree reuse needs a pinned signer (--key): an unpinned proof could come from anyone, a fork's run included"
-		return res, nil
-	case res.Signed && !res.SignatureValid:
-		res.TreeRefusal = "the commit's own note carries a signature that does not verify"
-		return res, nil
 	}
 	tree, err := s.repo.TreeSHA(res.SHA)
 	if err != nil {
 		return res, fmt.Errorf("tree of %s: %w", res.SHA, err)
 	}
-	candidates, err := s.treeEqualNoted(res.SHA, tree)
-	if err != nil || len(candidates) == 0 {
+	var candidates []string
+	if pin != nil {
+		candidates, res.TreeCandidates = pin.candidates(s, res.SHA, tree)
+	} else if candidates, err = s.treeEqualNoted(res.SHA, tree); err != nil {
 		return res, err
+	}
+	if len(candidates) == 0 {
+		return res, nil
 	}
 	want, resolved, err := s.treeFingerprint(res.SHA, opts.Branch, opts.Runner)
 	if err != nil {
@@ -78,7 +76,7 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		return res, nil
 	}
 	for _, p := range candidates {
-		rec, err := s.repo.ReadNote(p)
+		rec, err := s.candidateNote(p, pin)
 		if err != nil || rec == nil {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{"the note cannot be read"}})
 			continue
@@ -92,15 +90,48 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
 			continue
 		}
-		res.Validated, res.Trusted = true, true
-		res.Record = rec
-		res.Signed, res.SignatureValid, res.Signer = true, true, rec.SignerFingerprint()
-		res.CarriedTrust, res.External, res.ExternalRefused, res.Affected, res.ScopeRefused = false, false, false, false, false
-		res.NotRechecked, res.RecheckRefused = nil, false
-		res.ProofKey, res.ProvenCommit = domain.ProofKeyTree, p
+		lend(&res, rec, p, domain.ProofKeyTree, pin)
 		return res, nil
 	}
 	return res, nil
+}
+
+// treeStart is where a tree-keyed verify begins: the commit's own note under
+// the commit key, then the refusals made before any candidate is considered.
+// With a pinned note object the own note is not read (pinnedStart). A
+// validated result or a TreeRefusal is the answer.
+func (s *Service) treeStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *pinnedNote, error) {
+	if noteObject != "" {
+		res, pin, err := s.pinnedStart(commitish, noteObject)
+		if err == nil && len(trustedKeys) == 0 {
+			res.TreeRefusal = treeNeedsKey
+		}
+		return res, pin, err
+	}
+	res, err := s.VerifyWithPolicy(commitish, ExternalReject, trustedKeys...)
+	if err != nil {
+		return res, nil, err
+	}
+	switch {
+	case res.Validated:
+		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
+	case len(trustedKeys) == 0:
+		res.TreeRefusal = treeNeedsKey
+	case res.Signed && !res.SignatureValid:
+		res.TreeRefusal = "the commit's own note carries a signature that does not verify"
+	}
+	return res, nil, nil
+}
+
+const treeNeedsKey = "tree reuse needs a pinned signer (--key): an unpinned proof could come from anyone, a fork's run included"
+
+// candidateNote is the note a candidate is judged on: the pinned object when
+// there is one, otherwise what refs/notes/warden names for p.
+func (s *Service) candidateNote(p string, pin *pinnedNote) (*domain.RunRecord, error) {
+	if pin != nil {
+		return pin.rec, nil
+	}
+	return s.repo.ReadNote(p)
 }
 
 // treeEqualNoted lists the noted commits other than target whose tree is

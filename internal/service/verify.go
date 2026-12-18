@@ -65,6 +65,10 @@ type VerifyResult struct {
 	// every other verify, which only ever accepts SHA's own note.
 	ProofKey     domain.ProofKey
 	ProvenCommit string
+	// ProvenNote is the note object a validated proof was read from, set
+	// only when the caller pinned it (--note-object, kiln#239): the verify
+	// judged that object and no other.
+	ProvenNote string
 	// TreeCandidates are the tree-identical proofs a tree-keyed verify
 	// refused, each with its reasons, and TreeRefusal a reason that refused
 	// tree reuse before any candidate was considered. Kept apart from "no

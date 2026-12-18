@@ -164,6 +164,15 @@ their history. Only the commit id, message, author, committer and dates differ.
    that metadata and such steps are rare in a gate. A repository whose gate
    has one declares it, or does not use this key.
 
+### Pinning the note object
+
+`--proof-key equivalent --note-object <oid>` judges exactly one note object,
+as for the tree key (ADR 0010, Decision item 8; kiln#239). warden reads it from the
+object store and reads no notes ref, not even the commit's own note. The commit
+the record names is the only candidate, and every check above is made on that
+record. `--exclude` still applies: a pinned object of an excluded commit is
+refused. The result names the object as `proven_note`.
+
 ## Threat model
 
 The question is what a proof of M′ lets anyone claim about a commit that was
