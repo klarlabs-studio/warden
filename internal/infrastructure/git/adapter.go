@@ -24,6 +24,16 @@ func (a *Adapter) DiffStats(base string) (domain.DiffStats, error) {
 	return a.repo.DiffStats(base)
 }
 
+// MergeBaseOf implements application.Git.
+func (a *Adapter) MergeBaseOf(commit, ref string) (string, error) {
+	return a.repo.MergeBaseOf(commit, ref)
+}
+
+// DiffStatsBetween implements application.Git.
+func (a *Adapter) DiffStatsBetween(base, commit string) (domain.DiffStats, error) {
+	return a.repo.DiffStatsBetween(base, commit)
+}
+
 // StagedDiffStats reports the index's change stats (the git package names this
 // StagedPaths, but it returns full DiffStats).
 func (a *Adapter) StagedDiffStats() (domain.DiffStats, error) { return a.repo.StagedPaths() }

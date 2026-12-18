@@ -87,6 +87,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 	}
 	svc := &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}
 	runner.Reuse = reuseJudge{svc}
+	runner.ConfigAt = svc.configAt
 	return svc, nil
 }
 

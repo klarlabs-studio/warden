@@ -967,6 +967,37 @@ from a hash of its box config, toolchain pins and relevant environment.
 Reuse also trusts the pinned key completely: never sign a run of untrusted
 code, such as a fork PR, with a key you pin. See ADR 0010.
 
+### Merge-result proofs
+
+When the base branch moves after a pull request was gated, the forge's "update
+branch" makes a merge commit M with parents `[head, base]`, and no note covers
+it. `--merge-result` lets the operator prove that merge ahead of time, on the
+gate they already trust, so a verifier need not run the checks again
+(ADR 0012).
+
+```sh
+# on the PR branch, after the base moved: gate M' = merge(HEAD, origin/main)
+warden run pre-push --merge-result origin/main
+# after `gh pr update-branch`, the forge's merge verifies through M'
+warden verify --commit "$M" --proof-key equivalent --key <fingerprint>
+```
+
+The run builds M′ exactly as update-branch would (parents `[HEAD, base]`, the
+tree of git's merge), gates it in its own worktree as an attest-only run, and
+publishes its note and the commit, as `refs/warden/merge/<M′>`. Nothing else
+moves: HEAD is not gated or pushed again. When HEAD already contains the base
+there is nothing to do; when the merge conflicts nothing is attested. A
+verifier fetches `refs/warden/merge/*` with the notes.
+
+`--proof-key equivalent` accepts M′'s record for M only when the record is a
+local, full-scope run signed by a pinned `--key`, M and M′ have the same tree
+and the same ordered two parents, the base parent is on the remote default
+branch's first-parent line, and no step that ran is listed under
+`commit_scoped:` (in M's configuration or the base's). There is no fingerprint
+and no runner identity: only commit metadata differs, which a step reads only
+when it stamps or lints the commit itself, and such a step belongs under
+`commit_scoped:`. `--exclude` rules out candidates the caller rejects.
+
 ### Step cache
 
 Declare a step's input globs under `cache:` and warden skips it when every

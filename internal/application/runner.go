@@ -162,6 +162,52 @@ type Runner struct {
 	// Environ is the gating process's environment, read for agent harness
 	// markers under a profile (see authorship.go). Nil means os.Environ.
 	Environ func() []string
+	// ConfigAt reads the configuration committed at a revision. It backs a
+	// run of Settings.Commit, which has no checkout of its own to load from.
+	ConfigAt func(rev string) (domain.Config, error)
+}
+
+// ErrCommitNeedsAttestOnly refuses a run of Settings.Commit that could move
+// or push a branch: the commit is on none.
+var ErrCommitNeedsAttestOnly = errors.New("gating a named commit needs attest-only: it is on no branch, so there is nothing to move or push")
+
+// loadConfig is the configuration a run gates under: the checkout's, or for
+// a run of Settings.Commit the one committed there.
+func (r *Runner) loadConfig() (domain.Config, error) {
+	if r.Settings.Commit == "" {
+		return r.Configs.Load()
+	}
+	if !r.Settings.AttestOnly {
+		return domain.Config{}, ErrCommitNeedsAttestOnly
+	}
+	if r.ConfigAt == nil {
+		return domain.Config{}, errors.New("this runner cannot read a configuration at a commit")
+	}
+	return r.ConfigAt(r.Settings.Commit)
+}
+
+// tip is the commit a pre-push run gates: HEAD, or Settings.Commit.
+func (r *Runner) tip() (string, error) {
+	if r.Settings.Commit != "" {
+		return r.Settings.Commit, nil
+	}
+	return r.Git.HeadSHA()
+}
+
+// mergeBase is MergeBase measured from the commit the run gates.
+func (r *Runner) mergeBase(ref string) (string, error) {
+	if r.Settings.Commit != "" {
+		return r.Git.MergeBaseOf(r.Settings.Commit, ref)
+	}
+	return r.Git.MergeBase(ref)
+}
+
+// diffStats is DiffStats measured to the commit the run gates.
+func (r *Runner) diffStats(base string) (domain.DiffStats, error) {
+	if r.Settings.Commit != "" {
+		return r.Git.DiffStatsBetween(base, r.Settings.Commit)
+	}
+	return r.Git.DiffStats(base)
 }
 
 // Settings carries run-invariant configuration.
@@ -194,6 +240,13 @@ type Settings struct {
 	// RunnerID is the runner identity the caller declared, bound into the
 	// tree scope's fingerprint. Empty is allowed and must match empty.
 	RunnerID string
+	// Commit, when set, is the commit a pre-push run gates instead of HEAD:
+	// a merge result the gate built (ADR 0012). It is on no branch, so the
+	// run needs AttestOnly: nothing moves and nothing is pushed but the
+	// note. Its configuration is the one committed at Commit (Runner.ConfigAt),
+	// its diff is measured from Commit, its worktree is seeded at Commit, and
+	// the note is bound to Commit. A run that ends anywhere else is refused.
+	Commit string
 }
 
 // Run executes the pipeline for hook against the repository.
@@ -299,7 +352,10 @@ func LiveChecks(resolved domain.ResolvedPolicy) (domain.ResolvedPolicy, error) {
 }
 
 func (r *Runner) run(ctx context.Context, hook domain.Hook, predictOnly bool) (RunResult, error) {
-	cfg, err := r.Configs.Load()
+	if r.Settings.Commit != "" && (hook != domain.PrePush || predictOnly) {
+		return RunResult{}, errors.New("only a pre-push run gates a named commit")
+	}
+	cfg, err := r.loadConfig()
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -366,14 +422,14 @@ func (r *Runner) diffForRisk(hook domain.Hook, branch, prBase string) (domain.Di
 	if hook == domain.PreCommit {
 		return r.Git.StagedDiffStats()
 	}
-	base, err := r.Git.MergeBase(r.Settings.Remote + "/" + branch)
+	base, err := r.mergeBase(r.Settings.Remote + "/" + branch)
 	if err != nil {
 		base, err = r.firstPushBase(prBase)
 		if err != nil {
 			return domain.DiffStats{}, err
 		}
 	}
-	return r.Git.DiffStats(base)
+	return r.diffStats(base)
 }
 
 // firstPushBase resolves what to diff against when a branch has no upstream.
@@ -389,14 +445,14 @@ func (r *Runner) firstPushBase(prBase string) (string, error) {
 
 	// 1. The repo said where PRs from here go; that is the integration point.
 	if prBase = strings.TrimSpace(prBase); prBase != "" {
-		if base, err := r.Git.MergeBase(remote + "/" + prBase); err == nil && base != "" {
+		if base, err := r.mergeBase(remote + "/" + prBase); err == nil && base != "" {
 			return base, nil
 		}
 	}
 	// 2. The remote's default head, e.g. origin/HEAD -> origin/main.
 	if ref, err := r.Git.DefaultBranchRef(remote); err == nil {
 		if ref = strings.TrimSpace(ref); ref != "" {
-			if base, err := r.Git.MergeBase(ref); err == nil && base != "" {
+			if base, err := r.mergeBase(ref); err == nil && base != "" {
 				return base, nil
 			}
 		}
@@ -466,7 +522,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		}
 	}()
 	prCfg := cfg.PR
-	seedTip, err := r.Git.HeadSHA()
+	seedTip, err := r.tip()
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -528,7 +584,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			// the checks passed on a tree they never saw — precisely the false claim
 			// this whole mode exists to avoid making. There is no branch to push the
 			// fix onto here, so the honest outcome is to fail.
-			repoHead, headErr := r.Git.HeadSHA()
+			repoHead, headErr := r.tip()
 			if headErr == nil && repoHead != finalSHA {
 				return domain.StepResult{}, fmt.Errorf(
 					"%w: a step rewrote the tree (checked %s, HEAD is %s); "+
@@ -594,7 +650,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// is covered by the signature and the note can't be transplanted to another
 	// commit. The same SHA is the note key. If HEAD can't be read the record stays
 	// unbound and no note is written (best-effort provenance never fails the gate).
-	finalSHA, shaErr := r.Git.HeadSHA()
+	finalSHA, shaErr := r.tip()
 	// Attach the SBOM before signing so the dependency digests are covered by the
 	// signature. It is read from finalSHA's tree — the commit the note attests —
 	// and not from the worktree, where a step may have generated or rewritten a
@@ -773,7 +829,10 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// Publishing the verdict is best-effort and post-push for the same reason
 	// as PR creation, and matters most where CI cannot run: without it the
 	// commit is gated but looks ungated to branch protection.
-	if provenance == "published" && cfg.Status.IsEnabled() && r.Forge != nil && r.Forge.Available() && finalSHA != "" {
+	// A named commit (a merge result) is on no branch and is not the commit
+	// the forge will build: a status or a PR comment for it would describe
+	// something nobody looks at, so neither is posted.
+	if provenance == "published" && r.Settings.Commit == "" && cfg.Status.IsEnabled() && r.Forge != nil && r.Forge.Available() && finalSHA != "" {
 		// The forge refuses a status for a commit it has never seen, and when
 		// git is completing the push the branch has not reached it yet. Put the
 		// commit there under its anchor ref first — explicitly, and checked,
@@ -792,7 +851,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	}
 	// PR creation is best-effort and post-push: a forge failure never unwinds a
 	// push that already succeeded (§4.3). Only run it when enabled and usable.
-	if willOpenPR && provenance == "published" {
+	if willOpenPR && provenance == "published" && r.Settings.Commit == "" {
 		if pr, err := r.Forge.EnsurePR(ctx, branch, prCfg.Base); err == nil {
 			res.PR = &pr
 			if pr.URL != "" {
@@ -927,10 +986,19 @@ func (r *Runner) seedWorktree(hook domain.Hook, branch string, p domain.Resolved
 		if !ok {
 			return nil, fmt.Errorf("git adapter cannot create dependency-free container worktrees")
 		}
-		return git.SeedDependencyFreeWorktree(hook, branch)
+		return git.SeedDependencyFreeWorktree(hook, r.seedRef(branch))
 	}
 	if hook == domain.PreCommit {
 		return r.Git.SeedWorktreeFromHead(p.MaterializeDeps)
 	}
-	return r.Git.SeedWorktreeFromBranch(branch, p.MaterializeDeps)
+	return r.Git.SeedWorktreeFromBranch(r.seedRef(branch), p.MaterializeDeps)
+}
+
+// seedRef is what a pre-push worktree is seeded at: the branch's tip, or
+// Settings.Commit. Both are revisions git checks out detached.
+func (r *Runner) seedRef(branch string) string {
+	if r.Settings.Commit != "" {
+		return r.Settings.Commit
+	}
+	return branch
 }

@@ -12,9 +12,10 @@ import (
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/service"
 )
 
-const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key tree --runner ID]"
+const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key tree --runner ID] [--merge-result REMOTE/BASE]"
 
 // runOptions are the flags `warden run` takes after the hook name.
 type runOptions struct {
@@ -27,6 +28,10 @@ type runOptions struct {
 	// identity that scope binds, and means nothing without it.
 	proofKey domain.ProofKey
 	runner   string
+	// mergeResult, "<remote>/<base>", makes a pre-push run gate the merge
+	// result a forge's update-branch would make of HEAD and that base, in
+	// place of HEAD (ADR 0012). A caller's flag, never a .warden.yaml key.
+	mergeResult string
 }
 
 // flagValue reads a "--name VALUE" or "--name=VALUE" flag at args[*i],
@@ -67,6 +72,16 @@ func parseRunArgs(args []string) (runOptions, error) {
 			}
 			continue
 		}
+		if v, ok, err := flagValue(args, &i, "--merge-result"); ok {
+			if err != nil {
+				return opts, err
+			}
+			if _, _, err := service.ParseMergeBase(v); err != nil {
+				return opts, err
+			}
+			opts.mergeResult = v
+			continue
+		}
 		if v, ok, err := flagValue(args, &i, "--runner"); ok {
 			if err != nil {
 				return opts, err
@@ -91,6 +106,9 @@ func parseRunArgs(args []string) (runOptions, error) {
 		default:
 			return opts, fmt.Errorf("unknown argument %q", a)
 		}
+	}
+	if opts.proofKey == domain.ProofKeyEquivalent {
+		return opts, errors.New("--proof-key equivalent is a verify key: a run proves a merge result with --merge-result <remote>/<base>")
 	}
 	if opts.runner != "" && opts.proofKey != domain.ProofKeyTree {
 		return opts, errors.New("--runner binds a tree-scoped proof; it needs --proof-key tree")

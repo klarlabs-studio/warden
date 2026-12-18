@@ -24,6 +24,11 @@ const (
 	// ProofKeyTree also lets a proof cover another commit with the same tree,
 	// when its fingerprint matches and no step is commit-scoped.
 	ProofKeyTree ProofKey = "tree"
+	// ProofKeyEquivalent also lets the proof of a commit P cover a commit C
+	// that differs from P only in its own metadata: the same tree and the
+	// same ordered parents (ADR 0012). It is a verify key only: the proof it
+	// lends is an ordinary commit-bound record.
+	ProofKeyEquivalent ProofKey = "equivalent"
 )
 
 // ParseProofKey reads a --proof-key value. Empty means the default.
@@ -33,8 +38,10 @@ func ParseProofKey(s string) (ProofKey, error) {
 		return ProofKeyCommit, nil
 	case string(ProofKeyTree):
 		return ProofKeyTree, nil
+	case string(ProofKeyEquivalent):
+		return ProofKeyEquivalent, nil
 	default:
-		return "", fmt.Errorf("unknown proof key %q: use commit or tree", s)
+		return "", fmt.Errorf("unknown proof key %q: use commit, tree or equivalent", s)
 	}
 }
 
