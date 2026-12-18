@@ -96,8 +96,8 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 			continue
 		}
 		rec, refusals := s.equivalenceRefusals(p, parents, scoped, trustedKeys)
-		if equivalenceJudged != nil {
-			equivalenceJudged(p)
+		if s.equivalenceJudged != nil {
+			s.equivalenceJudged(p)
 		}
 		switch {
 		case len(refusals) > 0:
@@ -117,11 +117,6 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 	res.ProofKey, res.ProvenCommit = domain.ProofKeyEquivalent, lentFrom
 	return res, nil
 }
-
-// equivalenceJudged, when set, is called after each candidate's note has
-// been read and judged. It is a test seam, nil in production, for the
-// window in which another process can change the note.
-var equivalenceJudged func(p string)
 
 // equivalenceBasis checks what is about C alone: it is a two-parent merge,
 // its base parent is on the anchor's first-parent line, and the base's

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -39,6 +40,21 @@ func (o MergeResultOutcome) Attested() bool {
 	return o.Commit != "" && o.Run.Outcome == domain.OutcomePassed && o.Run.Provenance == "published" && o.Ref != ""
 }
 
+// What stops a merge-result run before any gate runs, classified so the
+// caller can tell the machine from the invocation (errors.Is). An error that
+// is none of these (histories that share nothing, say) is about the change.
+var (
+	// ErrMergeResultUsage: the request itself is wrong (a base on another
+	// remote than the gate's, a ref git does not accept).
+	ErrMergeResultUsage = errors.New("invalid --merge-result")
+	// ErrMergeBaseUnavailable: the base could not be fetched or resolved,
+	// which a retry can fix (the network, the remote).
+	ErrMergeBaseUnavailable = errors.New("the base could not be fetched")
+	// ErrMergeResultCheckout: the checkout cannot build a merge result (no
+	// commit, a detached HEAD), which a retry cannot fix.
+	ErrMergeResultCheckout = errors.New("the checkout has no branch head to merge into")
+)
+
 // ParseMergeBase splits a --merge-result value, "<remote>/<branch>", at its
 // first slash; the branch may contain more. Both must form a ref git
 // accepts: the branch is spliced into a refspec and a ref name.
@@ -67,30 +83,30 @@ func (s *Service) AttestMergeResult(ctx context.Context, baseRef string) (MergeR
 	out := MergeResultOutcome{BaseRef: baseRef}
 	remote, base, err := ParseMergeBase(baseRef)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("%w: %w", ErrMergeResultUsage, err)
 	}
 	// The note and the merge ref are published to the gate's remote, and a
 	// verifier fetches them from there. A base on another remote would put
 	// the proof where nobody looks, beside a base nobody there reviews.
 	gateRemote := s.runner.Settings.Remote
 	if remote != gateRemote {
-		return out, fmt.Errorf("--merge-result %s: the base must be on %s, the remote this gate publishes its proofs to", baseRef, gateRemote)
+		return out, fmt.Errorf("%w %s: the base must be on %s, the remote this gate publishes its proofs to", ErrMergeResultUsage, baseRef, gateRemote)
 	}
 	if err := s.repo.FetchBranch(remote, base); err != nil {
-		return out, fmt.Errorf("fetch %s: %w", baseRef, err)
+		return out, fmt.Errorf("%w: fetch %s: %w", ErrMergeBaseUnavailable, baseRef, err)
 	}
 	if out.Head, err = s.repo.HeadSHA(); err != nil {
-		return out, err
+		return out, fmt.Errorf("%w: %w", ErrMergeResultCheckout, err)
 	}
 	if out.Base, err = s.repo.ResolveSHA("refs/remotes/" + remote + "/" + base); err != nil {
-		return out, err
+		return out, fmt.Errorf("%w: %s: %w", ErrMergeBaseUnavailable, baseRef, err)
 	}
 	if out.UpToDate, err = s.repo.IsAncestor(out.Base, out.Head); err != nil || out.UpToDate {
 		return out, err
 	}
 	branch, err := s.repo.CurrentBranch()
-	if err != nil {
-		return out, fmt.Errorf("current branch: %w", err)
+	if err != nil || branch == "" || branch == "HEAD" {
+		return out, fmt.Errorf("%w: current branch: %v", ErrMergeResultCheckout, err)
 	}
 	// The message a forge writes for update-branch. It is metadata, which the
 	// equivalence ignores; matching it only keeps a step that reads it as

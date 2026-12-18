@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -222,6 +223,9 @@ func TestMergeResultExitCode(t *testing.T) {
 		{"toolchain missing, with an error", ran(domain.OutcomeFailed, domain.BlockerEnvironment, ""), machine, exitEnvironment},
 		{"config cannot run, with an error", ran(domain.OutcomeFailed, domain.BlockerConfig, ""), machine, exitEnvironment},
 		{"no run, an error", service.MergeResultOutcome{}, machine, 1},
+		{"no run, the base unreachable", service.MergeResultOutcome{}, fmt.Errorf("%w: network down", service.ErrMergeBaseUnavailable), exitContention},
+		{"no run, a detached HEAD", service.MergeResultOutcome{}, fmt.Errorf("%w: detached", service.ErrMergeResultCheckout), exitEnvironment},
+		{"no run, another remote", service.MergeResultOutcome{}, fmt.Errorf("%w: upstream", service.ErrMergeResultUsage), 2},
 		{"note not published", ran(domain.OutcomePassed, domain.BlockerNone, "missing"), nil, exitProvenanceIncomplete},
 		{"note local only", ran(domain.OutcomePassed, domain.BlockerNone, "local"), nil, exitProvenanceIncomplete},
 		{"merge ref not published", ran(domain.OutcomePassed, domain.BlockerNone, "published"), nil, exitProvenanceIncomplete},

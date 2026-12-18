@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -174,7 +175,7 @@ func TestAttestMergeResult_RefusesAnotherRemotesBase(t *testing.T) {
 	r := newMergeRepo(t, "main.txt", "main moved on\n", "feature.txt", "the change\n")
 	gitIn(t, r.dir, "remote", "add", "upstream", r.remote)
 	out, err := r.svc.AttestMergeResult(context.Background(), "upstream/main")
-	if err == nil || !strings.Contains(err.Error(), "origin") {
+	if !errors.Is(err, ErrMergeResultUsage) || !strings.Contains(err.Error(), "origin") {
 		t.Fatalf("a base on upstream was accepted for a gate that publishes to origin: %+v %v", out, err)
 	}
 	if out.Commit != "" || gitTry(r.dir, "rev-parse", "-q", "--verify", "refs/remotes/upstream/main") != "" {
@@ -214,6 +215,27 @@ func TestAttestMergeResult_RunsWithoutTheCheckoutsDependencies(t *testing.T) {
 	}
 	if len(rec.DependenciesDrifted) != 0 {
 		t.Errorf("drift against packages the run never used: %+v", rec.DependenciesDrifted)
+	}
+}
+
+// What stops a merge-result run before any gate runs is classified, so the
+// CLI can tell the machine from the invocation: an unreachable base is
+// retryable, a detached HEAD is not, and neither is the change's fault.
+func TestAttestMergeResult_ClassifiesWhatStopsItBeforeTheRun(t *testing.T) {
+	r := newMergeRepo(t, "main.txt", "main moved on\n", "feature.txt", "the change\n")
+	gitIn(t, r.dir, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
+	if _, err := r.svc.AttestMergeResult(context.Background(), "origin/main"); !errors.Is(err, ErrMergeBaseUnavailable) {
+		t.Errorf("base fetch failed: err = %v, want ErrMergeBaseUnavailable", err)
+	}
+
+	d := newMergeRepo(t, "main.txt", "main moved on\n", "feature.txt", "the change\n")
+	gitIn(t, d.dir, "checkout", "-q", "--detach")
+	if _, err := d.svc.AttestMergeResult(context.Background(), "origin/main"); !errors.Is(err, ErrMergeResultCheckout) {
+		t.Errorf("detached HEAD: err = %v, want ErrMergeResultCheckout", err)
+	}
+
+	if _, err := d.svc.AttestMergeResult(context.Background(), "origin/ma..in"); !errors.Is(err, ErrMergeResultUsage) {
+		t.Errorf("bad ref: err = %v, want ErrMergeResultUsage", err)
 	}
 }
 

@@ -43,6 +43,10 @@ type Service struct {
 	toolchain application.Toolchain
 	version   string
 	remote    string
+	// equivalenceJudged, when set, is called after each equivalence
+	// candidate's note has been read and judged: a test seam, nil in
+	// production, for the window in which another process can change it.
+	equivalenceJudged func(p string)
 }
 
 // New opens the repository containing startDir and wires the full pipeline.

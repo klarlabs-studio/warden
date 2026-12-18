@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -294,6 +295,12 @@ func mergeResultExitCode(out service.MergeResultOutcome, err error) int {
 		return 1
 	case ran && out.Run.Outcome != domain.OutcomePassed:
 		return prePushExitCode(out.Run)
+	case errors.Is(err, service.ErrMergeResultUsage):
+		return 2
+	case errors.Is(err, service.ErrMergeBaseUnavailable):
+		return exitContention // the remote or the network: retry later
+	case errors.Is(err, service.ErrMergeResultCheckout):
+		return exitEnvironment // the checkout: a retry fails the same way
 	case err != nil:
 		return 1
 	case out.UpToDate, out.Attested():

@@ -301,12 +301,11 @@ func TestVerifyEquivalent_LendsTheRecordItJudged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newEquivFixture(t, equivConfig, "")
 			f.prove(t, f.p, nil)
-			equivalenceJudged = func(p string) {
+			f.svc.equivalenceJudged = func(p string) {
 				if p == f.p {
 					swap(f)
 				}
 			}
-			t.Cleanup(func() { equivalenceJudged = nil })
 
 			res := f.verify(t)
 			if !res.Validated || res.Record == nil || res.Record.RunID != "rM" || slices.Contains(res.Record.StepsRun, "never-judged") {
@@ -387,6 +386,16 @@ func TestVerifyEquivalent_RefusesABaseOnlyOnAMergesSecondParent(t *testing.T) {
 // whichever order the notes list them.
 func TestVerifyEquivalent_ReportsARefusedCandidateBesideTheLentOne(t *testing.T) {
 	f := newEquivFixture(t, equivConfig, "")
+	// The notes list commits by id. Take a P from the middle of the id
+	// range, so refused candidates land on both sides of it quickly: each
+	// try then has at least a one-in-four chance per side.
+	for i := 0; !strings.ContainsRune("456789ab", rune(f.p[0])); i++ {
+		p, _, err := f.svc.Repo().MergeResult(f.h, f.b, "Merge branch 'main' into feature, take "+strconv.Itoa(i))
+		if err != nil || i > 256 {
+			t.Fatalf("fixture: no merge result in the middle of the id range: %v", err)
+		}
+		f.p = p
+	}
 	f.prove(t, f.p, nil)
 	tree := gitIn(t, f.dir, "rev-parse", f.c+"^{tree}")
 	// Refused candidates (swapped parents) until one sorts before P and one

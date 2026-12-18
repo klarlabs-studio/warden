@@ -240,3 +240,29 @@ func TestVerifyReadsIgnoreReplaceRefs(t *testing.T) {
 		t.Errorf("MainlineFork followed the replacement onto the feature branch: %s %v %v", fork, found, err)
 	}
 }
+
+// The equivalence reads .warden.yaml at C and at the base for their
+// commit-scoped steps: a replace ref must not swap the configuration read.
+func TestFileAtRefIgnoresReplaceRefs(t *testing.T) {
+	f := newMergeFixture(t, "feature.txt", "the change\n", "main.txt", "the base change\n")
+	f.git(t, "checkout", "-q", "main")
+	cfg := f.commitFile(t, ".warden.yaml", "commit_scoped: [test]\n", "declare test commit-scoped")
+	f.git(t, "rm", "-q", ".warden.yaml")
+	f.git(t, "commit", "-q", "--no-verify", "-m", "no config")
+	without := f.git(t, "rev-parse", "HEAD")
+	f.git(t, "replace", cfg, without)
+	if (&Repo{Dir: f.dir}).foundThroughReplace(cfg, ".warden.yaml") {
+		t.Fatal("fixture: the replace ref is not in effect")
+	}
+	data, found, err := f.repo.FileAtRef(cfg, ".warden.yaml")
+	if err != nil || !found || string(data) != "commit_scoped: [test]\n" {
+		t.Fatalf("FileAtRef read the replacement: %q found %v err %v", data, found, err)
+	}
+}
+
+// foundThroughReplace is git show without --no-replace-objects: the
+// fixture's proof that the replace ref is in effect.
+func (r *Repo) foundThroughReplace(ref, path string) bool {
+	_, err := runRawIn(r.Dir, "show", ref+":"+path)
+	return err == nil
+}

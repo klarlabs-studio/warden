@@ -58,9 +58,14 @@ their history. Only the commit id, message, author, committer and dates differ.
      bound to M′. The worktree exposes no installed dependencies from the
      checkout (`node_modules` and the like): those were installed for H, and
      M′ carries the base's lockfiles. Its steps get the tree alone, as a fresh
-     CI checkout does, so a step that needs packages installs them itself or
-     fails; it never passes on packages M′ does not specify. No drift against
-     the checkout is recorded, because none of it was used. A step that
+     CI checkout does. **A merge-result run must install its own
+     dependencies**: a JavaScript repository whose `test` relies on the
+     host's `node_modules` (say `vitest run` with no `npm ci` before it)
+     fails the M′ gate. That failure is closed, not open: M′ is not attested,
+     and the verifier runs the gate itself. It never passes on packages M′
+     does not specify. Such a repository makes the step install first
+     (`npm ci && vitest run`), or does not use `--merge-result`. No drift
+     against the checkout is recorded, because none of it was used. A step that
      rewrites the tree is refused, as under
      `--attest-only`. No commit status or PR comment is posted for M′: no forge
      builds it;
@@ -75,8 +80,11 @@ their history. Only the commit id, message, author, committer and dates differ.
    a flag, so the run is always a direct invocation by the caller.
 
    Exit codes are a pre-push run's: 0 attested (or up to date), 1 rejected by
-   the gate or a conflict, 4 passed but not fully published (the note or the
-   ref), 75/78 the machine.
+   the gate or a conflict, 2 a bad invocation (a base on another remote),
+   4 passed but not fully published (the note or the ref), 75/78 the
+   machine. That includes what stops the run before any gate: a base that
+   cannot be fetched is 75 (retry), a checkout with no branch head
+   (detached, unborn) is 78.
 
 2. **The record format does not change.** M′'s note is an ordinary
    commit-bound `RunRecord` for M′. Nothing in it says "merge result", and no
@@ -125,16 +133,24 @@ their history. Only the commit id, message, author, committer and dates differ.
    not hold), reported as `excluded by the caller`, as #443 proposes for the
    tree key. Exclusion only narrows.
 
-4. **Commit-scoped, narrowly.** Unlike tree reuse, steps that read history or
-   the diff (`rebase`, `credentials`, a delta security scan, agent review, a
-   script reading `WARDEN_BRANCH` or `WARDEN_CHANGED_FILES`) stay valid: M and
-   M′ have the same parents, so the same history, the same diff against the
-   base, and the same branch. What differs is the commit's own id, message,
-   author and dates. A step reads those in one of two ways:
-   - **visibly**: its command line runs git on history or refs (`git
-     rev-parse HEAD`, `git log -1`, `git describe`; any git subcommand outside
-     the worktree-only set ADR 0010 §5 uses). Such a step is commit-scoped
-     without a declaration, and the equivalence is refused;
+4. **Commit-scoped, narrowly.** Unlike tree reuse, warden's built-in steps
+   that read history or the diff (`rebase`, `credentials`, a delta security
+   scan, agent review) and scripts reading `WARDEN_BRANCH` or
+   `WARDEN_CHANGED_FILES` stay valid: M and M′ have the same parents, so the
+   same history, the same diff against the base, and the same branch. What
+   differs is the commit's own id, message, author and dates. A step reads
+   those in one of two ways:
+   - **visibly**: its command line runs git on anything but the worktree.
+     Every git subcommand outside the worktree-only set ADR 0010 §5 uses
+     (`diff`, `status`, `ls-files`, `ls-tree`, `grep` and a few more) counts,
+     with or without a declaration, and the equivalence is refused. That
+     includes `git rev-parse HEAD`, `git log -1` and `git describe`, and it
+     also includes history reads that would give M and M′ the same answer,
+     such as `git log origin/main..HEAD` or `git merge-base`. warden reads
+     the command line, not what the command prints, so it cannot tell the
+     two apart; a gate with such a command does not get this key. (An
+     earlier draft of this section called history reads valid without that
+     exception: for a configured command they are not.)
    - **opaquely**: a script, a make target or a test reads them where the
      command line does not show it (`make check` stamping `git rev-parse
      HEAD`). warden cannot see this. Such a step must be listed under
