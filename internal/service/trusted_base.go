@@ -80,15 +80,16 @@ func (s *Service) baseAgainst(commit string, a declAnchor) (declBase, error) {
 		b.base = fork
 		return b, nil
 	}
-	parent, found, err := s.repo.CommitAt(commit + "^1")
+	// The parent from the commit's own verified bytes (warden#456).
+	parents, err := s.repo.ParentsOf(commit)
 	if err != nil {
 		return b, fmt.Errorf("parent of %s: %w", shortSHA(commit), err)
 	}
-	if !found {
+	if len(parents) == 0 {
 		b.why = shortSHA(commit) + " is a root commit: nothing came before it"
 		return b, nil
 	}
-	b.base = parent
+	b.base = parents[0]
 	return b, nil
 }
 

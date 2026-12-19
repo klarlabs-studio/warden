@@ -504,35 +504,115 @@ func (r *Repo) MergeBaseOf(a, b string) (string, error) {
 	return r.run("merge-base", a, b)
 }
 
-// TreesOf maps each commit to its tree in one `git cat-file --batch-check`,
-// so a search over every noted commit costs one process, not one per note. A
-// commit that no longer exists is left out of the map.
+// TreesOf maps each commit to its tree, every commit read hash-verified
+// through one `cat-file --batch` (warden#456): a tree-keyed proof is lent on
+// this answer, so a candidate's tree is named by its own verified bytes. A
+// commit that no longer exists, or an id that names no commit, is left out
+// of the map; an object whose bytes do not hash to its id is an error.
 func (r *Repo) TreesOf(commits []string) (map[string]string, error) {
 	out := make(map[string]string, len(commits))
 	if len(commits) == 0 {
 		return out, nil
 	}
-	var req strings.Builder
+	o, err := r.openObjects()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = o.Close() }()
 	for _, c := range commits {
-		req.WriteString(c)
-		req.WriteString("^{tree}\n")
-	}
-	cmd := objectsCmd(r.Dir, "cat-file", "--batch-check=%(objectname) %(objecttype)")
-	cmd.Stdin = strings.NewReader(req.String())
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git cat-file --batch-check: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	lines := strings.Split(strings.TrimRight(stdout.String(), "\n"), "\n")
-	if len(lines) != len(commits) {
-		return nil, fmt.Errorf("git cat-file --batch-check: %d answers for %d commits", len(lines), len(commits))
-	}
-	for i, line := range lines {
-		// "<tree> tree" for a commit that exists; "<input> missing" otherwise.
-		if f := strings.Fields(line); len(f) == 2 && f[1] == "tree" {
-			out[commits[i]] = f[0]
+		if !IsObjectID(c) {
+			continue
 		}
+		_, content, err := o.peelCommit(c)
+		var mismatch *HashMismatchError
+		switch {
+		case errors.As(err, &mismatch):
+			return nil, err
+		case err != nil:
+			continue
+		}
+		tree, _, err := commitHeaders(content)
+		if err != nil {
+			return nil, err
+		}
+		out[c] = tree
 	}
 	return out, nil
+}
+
+// VerifiedMergeBaseOf is MergeBaseOf over verified objects only
+// (warden#456): both histories are read hash-verified into a private
+// repository and git computes the merge base there. A verify computes the
+// fingerprint a lent proof must match from it; the gate itself keeps
+// MergeBaseOf.
+//
+// "No merge base" is ("", nil), and only for the two cases a gate falls
+// back from: a revision that does not resolve (a branch not yet on the
+// remote) and two histories with no common ancestor, the latter only when
+// the walk met no shallow boundary (a shallow clone, or a planted
+// .git/shallow, cuts the history short: refusing costs a shallow clone
+// reuse, never a proof). Anything else (an
+// object missing from the history, bytes that do not hash to their id, git
+// failing in the view) is an error, so a caller never falls back to another
+// base because a walk could not be trusted.
+func (r *Repo) VerifiedMergeBaseOf(a, b string) (string, error) {
+	v, err := r.openVerifiedView()
+	if err != nil {
+		return "", err
+	}
+	defer v.Close()
+	ao, found, err := v.commitTip(a)
+	if err != nil || !found {
+		return "", err
+	}
+	bo, found, err := v.commitTip(b)
+	if err != nil || !found {
+		return "", err
+	}
+	if err := v.addCommits(ao, bo); err != nil {
+		return "", err
+	}
+	base, err := v.git("merge-base", ao, bo)
+	if exitedWithOne(err) && base == "" {
+		if v.reachedShallow {
+			// The walk stopped at a shallow boundary: the common history
+			// may lie behind it. A shallow file names its boundary, and a
+			// planted one would choose the gate's fallback base.
+			return "", fmt.Errorf("git: no merge base of %s and %s within this repository's shallow history: the history is cut short, so it is not the gate's no-common-ancestor case", ao, bo)
+		}
+		return "", nil // no common ancestor
+	}
+	return base, err
+}
+
+// VerifiedDiffStatsBetween is DiffStatsBetween over verified objects only
+// (warden#456): the two commits (or trees), and every tree and blob that
+// differs between them, are read hash-verified into a private repository and
+// git diffs them there.
+func (r *Repo) VerifiedDiffStatsBetween(base, commit string) (domain.DiffStats, error) {
+	if !domain.ValidTreeSHA(base) || !domain.ValidTreeSHA(commit) {
+		return domain.DiffStats{}, errors.New("diff stats: full object identities required")
+	}
+	v, err := r.openVerifiedView()
+	if err != nil {
+		return domain.DiffStats{}, err
+	}
+	defer v.Close()
+	baseTree, err := v.rootTree(base)
+	if err != nil {
+		return domain.DiffStats{}, err
+	}
+	tree, err := v.rootTree(commit)
+	if err != nil {
+		return domain.DiffStats{}, err
+	}
+	if err := v.addTreeDiff(baseTree, tree); err != nil {
+		return domain.DiffStats{}, err
+	}
+	args := changedPathsArgs("--numstat", base+".."+commit)
+	out, err := runCmd(v.cmd(args...), args)
+	if err != nil {
+		return domain.DiffStats{}, err
+	}
+	return parseNumstatZ(out), nil
 }

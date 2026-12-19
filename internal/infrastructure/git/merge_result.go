@@ -23,7 +23,7 @@ func (r *Repo) MergeResult(head, base, message string) (sha string, conflict boo
 	}
 	tree, err := r.run("merge-tree", "--write-tree", "--no-messages", head, base)
 	switch {
-	case exitedWith(err, 1):
+	case exitedWithOne(err):
 		return "", true, nil
 	case err != nil:
 		return "", false, err
@@ -60,15 +60,19 @@ func (r *Repo) ParentsOf(commit string) ([]string, error) {
 	if err := refuseOption(commit); err != nil {
 		return nil, err
 	}
-	out, err := r.runObjects("rev-list", "--parents", "-n", "1", commit+"^{commit}", "--")
+	// Read hash-verified, parents from the commit's own bytes (warden#456):
+	// the equivalent key lends a proof on "same parents", and rev-list may
+	// answer from a commit-graph file without reading the commit at all.
+	o, err := r.openObjects()
 	if err != nil {
 		return nil, err
 	}
-	fields := strings.Fields(out)
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("git: no commit %s", commit)
+	defer func() { _ = o.Close() }()
+	_, parents, err := r.commitOf(o, commit)
+	if err != nil {
+		return nil, fmt.Errorf("git: no commit %s: %w", commit, err)
 	}
-	return fields[1:], nil
+	return parents, nil
 }
 
 // IsAncestor reports whether a is an ancestor of b (a commit is its own). A
@@ -81,7 +85,7 @@ func (r *Repo) IsAncestor(a, b string) (bool, error) {
 	switch {
 	case err == nil:
 		return true, nil
-	case exitedWith(err, 1):
+	case exitedWithOne(err):
 		return false, nil
 	default:
 		return false, err

@@ -240,27 +240,39 @@ func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerp
 
 // pushDiff is the diff a pre-push gate of commit on branch measures, with the
 // same base fallbacks as Runner.diffForRisk and Runner.firstPushBase.
+// Its walks run over hash-verified objects only (warden#456): the diff and
+// risk feed the effective policy a lent proof's fingerprint must match.
+//
+// It falls back to another base only where the gate does: no such branch on
+// the remote, or no common ancestor (VerifiedMergeBaseOf's ("", nil)). Any
+// error refuses. A walk that failed on a missing or forged object says
+// nothing about where the gate's base was, and a fallback would let whoever
+// broke the walk choose the diff the effective policy is resolved from.
 func (s *Service) pushDiff(commit, branch, prBase string) (domain.DiffStats, error) {
-	base, err := s.repo.MergeBaseOf(commit, s.remote+"/"+branch)
-	if err != nil || base == "" {
-		base, err = s.firstPushBaseOf(commit, prBase)
-		if err != nil {
+	base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+branch)
+	if err != nil {
+		return domain.DiffStats{}, err
+	}
+	if base == "" {
+		if base, err = s.firstPushBaseOf(commit, prBase); err != nil {
 			return domain.DiffStats{}, err
 		}
 	}
-	return s.repo.DiffStatsBetween(base, commit)
+	return s.repo.VerifiedDiffStatsBetween(base, commit)
 }
 
 func (s *Service) firstPushBaseOf(commit, prBase string) (string, error) {
 	if prBase = strings.TrimSpace(prBase); prBase != "" {
-		if base, err := s.repo.MergeBaseOf(commit, s.remote+"/"+prBase); err == nil && base != "" {
-			return base, nil
+		base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+prBase)
+		if err != nil || base != "" {
+			return base, err
 		}
 	}
 	if ref, err := s.repo.DefaultBranchRef(s.remote); err == nil {
 		if ref = strings.TrimSpace(ref); ref != "" {
-			if base, err := s.repo.MergeBaseOf(commit, ref); err == nil && base != "" {
-				return base, nil
+			base, err := s.repo.VerifiedMergeBaseOf(commit, ref)
+			if err != nil || base != "" {
+				return base, err
 			}
 		}
 	}
