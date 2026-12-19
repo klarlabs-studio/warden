@@ -545,24 +545,35 @@ func (r *Repo) TreesOf(commits []string) (map[string]string, error) {
 // repository and git computes the merge base there. A verify computes the
 // fingerprint a lent proof must match from it; the gate itself keeps
 // MergeBaseOf.
+//
+// "No merge base" is ("", nil), and only for the two cases a gate falls
+// back from: a revision that does not resolve (a branch not yet on the
+// remote) and two histories with no common ancestor. Anything else (an
+// object missing from the history, bytes that do not hash to their id, git
+// failing in the view) is an error, so a caller never falls back to another
+// base because a walk could not be trusted.
 func (r *Repo) VerifiedMergeBaseOf(a, b string) (string, error) {
 	v, err := r.openVerifiedView()
 	if err != nil {
 		return "", err
 	}
 	defer v.Close()
-	ao, err := v.commitTip(a)
-	if err != nil {
+	ao, found, err := v.commitTip(a)
+	if err != nil || !found {
 		return "", err
 	}
-	bo, err := v.commitTip(b)
-	if err != nil {
+	bo, found, err := v.commitTip(b)
+	if err != nil || !found {
 		return "", err
 	}
 	if err := v.addCommits(ao, bo); err != nil {
 		return "", err
 	}
-	return v.git("merge-base", ao, bo)
+	base, err := v.git("merge-base", ao, bo)
+	if exitedWithOne(err) && base == "" {
+		return "", nil // no common ancestor
+	}
+	return base, err
 }
 
 // VerifiedDiffStatsBetween is DiffStatsBetween over verified objects only
@@ -590,9 +601,7 @@ func (r *Repo) VerifiedDiffStatsBetween(base, commit string) (domain.DiffStats, 
 		return domain.DiffStats{}, err
 	}
 	args := changedPathsArgs("--numstat", base+".."+commit)
-	cmd := objectsCmd(v.dir, args...)
-	cmd.Env = withoutAlternates(cmd.Env)
-	out, err := runCmd(cmd, args)
+	out, err := runCmd(v.cmd(args...), args)
 	if err != nil {
 		return domain.DiffStats{}, err
 	}

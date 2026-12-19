@@ -276,7 +276,11 @@ func (r *Repo) openVerifiedView() (*verifiedView, error) {
 		return nil, err
 	}
 	v := &verifiedView{src: r, objects: objects, dir: dir, written: map[string]bool{}}
-	if _, err := v.git("init", "-q", "--bare", "--object-format="+objects.format, dir); err != nil {
+	// --template= copies no template: a template (GIT_TEMPLATE_DIR, or
+	// init.templateDir in any config) can carry objects/info/alternates, a
+	// commit-graph or a shallow file, and would point the view's walks at
+	// objects nobody verified.
+	if _, err := v.git("init", "-q", "--bare", "--template=", "--object-format="+objects.format, dir); err != nil {
 		v.Close()
 		return nil, err
 	}
@@ -300,12 +304,41 @@ func (v *verifiedView) Close() {
 	_ = os.RemoveAll(v.dir)
 }
 
-// git runs git in the view: its objects only, never another store's.
+// git runs git in the view: its objects only, never another store's, and
+// steered by no configuration but the view's own.
 func (v *verifiedView) git(args ...string) (string, error) {
-	cmd := objectsCmd(v.dir, args...)
-	cmd.Env = withoutAlternates(cmd.Env)
+	cmd := v.cmd(args...)
 	out, err := runCmd(cmd, args)
 	return strings.TrimSpace(out), err
+}
+
+// viewConfig is set on every command in the view: it reads no commit-graph
+// and no multi-pack index, whatever a file or a config says.
+var viewConfig = []string{"-c", "core.commitGraph=false", "-c", "core.multiPackIndex=false"}
+
+func (v *verifiedView) cmd(args ...string) *exec.Cmd {
+	cmd := exec.Command("git", append(append([]string{noReplace}, viewConfig...), args...)...)
+	cmd.Dir = v.dir
+	cmd.Env = viewEnv(os.Environ())
+	return cmd
+}
+
+// viewEnv is env with every GIT_* variable removed, then only what the view
+// needs set: no system configuration, an empty global one, no grafts. Any
+// GIT_* variable could steer the view's git elsewhere: alternates
+// (GIT_ALTERNATE_OBJECT_DIRECTORIES), another object store or repository
+// (GIT_OBJECT_DIRECTORY, GIT_DIR), a shallow file (GIT_SHALLOW_FILE),
+// grafts, a template (GIT_TEMPLATE_DIR), or injected configuration
+// (GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT). Global and system
+// configuration (init.templateDir, core settings) are shut out the same way.
+func viewEnv(env []string) []string {
+	out := make([]string, 0, len(env)+3)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "GIT_") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, noGrafts)
 }
 
 // write stores a verified object in the view as a loose object.
@@ -475,12 +508,17 @@ func (v *verifiedView) rootTree(rev string) (tree string, err error) {
 	return "", fmt.Errorf("git: %s is a %s, not a commit or a tree", oid, typ)
 }
 
-// commitTip resolves rev to a commit, verified, through any tags.
-func (v *verifiedView) commitTip(rev string) (string, error) {
-	oid, err := v.src.resolveObject(rev)
-	if err != nil {
-		return "", err
+// commitTip resolves rev to a commit, verified, through any tags. found is
+// false only when rev does not resolve at all; a ref naming an object the
+// store does not hold, or bytes that do not hash to their id, are errors.
+func (v *verifiedView) commitTip(rev string) (oid string, found bool, err error) {
+	oid, err = v.src.resolveObject(rev)
+	switch {
+	case exitedWithOne(err) || (err == nil && oid == ""):
+		return "", false, nil
+	case err != nil:
+		return "", false, err
 	}
 	oid, _, err = v.objects.peelCommit(oid)
-	return oid, err
+	return oid, err == nil, err
 }

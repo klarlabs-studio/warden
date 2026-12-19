@@ -244,3 +244,43 @@ func TestVerifyTree_TrustedBaseIgnoresAForgedCommitGraph(t *testing.T) {
 		t.Fatalf("a forged commit-graph changed the trusted base: %+v %q", res.TreeCandidates, res.TreeRefusal)
 	}
 }
+
+// A commit missing from the release branch's history leaves the verified
+// merge base unknowable: the walk fails. That must refuse, not fall back to
+// another base: whoever removed the object would choose the diff the
+// effective policy is resolved from. Intact, the lend is accepted.
+func TestVerifyTree_RefusesWhenTheMergeBaseWalkIsMissingAnObject(t *testing.T) {
+	f := newBaseFixture(t, checkConfig+declareCheckTreeSafe, checkConfig+declareCheckTreeSafe)
+	base := strings.TrimSpace(gitIn(t, f.dir, "rev-parse", "refs/remotes/origin/main"))
+	r1 := strings.TrimSpace(gitIn(t, f.dir, "commit-tree", base+"^{tree}", "-p", base, "-m", "release: cut"))
+	r2 := strings.TrimSpace(gitIn(t, f.dir, "commit-tree", base+"^{tree}", "-p", r1, "-m", "release: fix"))
+	gitIn(t, f.dir, "update-ref", "refs/remotes/origin/release", r2)
+	opts := f.opts
+	opts.Branch = "release"
+	if res, err := f.svc.VerifyTreeKeyed(f.c, opts, f.keys...); err != nil || !res.Validated {
+		t.Fatalf("the fixture is wrong: the lend should be accepted intact: %v %+v %q", err, res.TreeCandidates, res.TreeRefusal)
+	}
+
+	if err := os.Remove(filepath.Join(f.dir, ".git", "objects", r1[:2], r1[2:])); err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.svc.VerifyTreeKeyed(f.c, opts, f.keys...)
+	if err == nil && res.Validated {
+		t.Fatalf("validated after falling back past a broken merge-base walk: proven %s", res.ProvenCommit)
+	}
+}
+
+// A release branch that does not exist on the remote yet is the gate's own
+// fallback case, and stays one: the lend is still judged.
+func TestVerifyTree_FallsBackWhenTheBranchIsNotOnTheRemote(t *testing.T) {
+	f := newBaseFixture(t, checkConfig+declareCheckTreeSafe, checkConfig+declareCheckTreeSafe)
+	opts := f.opts
+	opts.Branch = "not-pushed-yet"
+	res, err := f.svc.VerifyTreeKeyed(f.c, opts, f.keys...)
+	if err != nil {
+		t.Fatalf("a branch not on the remote must fall back, not error: %v", err)
+	}
+	if !res.Validated {
+		t.Fatalf("refused: %+v %q", res.TreeCandidates, res.TreeRefusal)
+	}
+}
