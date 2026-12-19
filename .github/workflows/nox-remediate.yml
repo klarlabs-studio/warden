@@ -21,8 +21,13 @@
 # until either a CVE lands or somebody bumps it by hand. `nox scan` reports the
 # installed graph, so the drift is visible rather than silent.
 #
-# All logic lives in the reusable workflow — bump the pinned nox version there,
-# once, org-wide.
+# All logic lives in the reusable workflow, and the nox version is pinned there.
+# This caller pins that workflow to a reviewed commit, not @main: with a mutable
+# ref, anyone who can push to klarlabs-studio/.github could change the code that
+# runs here with contents/pull-requests write and NOX_TOKEN. A nox bump there
+# reaches this repository only when the SHA below is moved, in a reviewable
+# diff; `nox fix --actions` also proposes that bump. Pin updates:
+# workflow-templates/nox-remediate.md in klarlabs-studio/.github.
 name: Nox Remediate
 
 on:
@@ -30,9 +35,8 @@ on:
     - cron: "17 6 * * 1" # Mondays 06:17 UTC
   workflow_dispatch: {}
 
-permissions:
-  contents: write
-  pull-requests: write
+# Nothing by default; each job asks for what it needs.
+permissions: {}
 
 jobs:
   # A job that calls a reusable workflow cannot name an environment, so a
@@ -51,8 +55,14 @@ jobs:
     # Skipped means the schedule; success means an approved dispatch. A
     # rejected approval fails the approval job and runs nothing.
     if: ${{ !cancelled() && (needs.approve.result == 'success' || needs.approve.result == 'skipped') }}
-    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@main
-    secrets: inherit
+    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@c58ae7c54554e5ee1202d72328c89e15a641380b # main (nox 1.71.0)
+    permissions:
+      contents: write
+      pull-requests: write
+    # Only the one secret the reusable workflow declares, never `inherit`: the
+    # called workflow must not see every repository secret.
+    secrets:
+      NOX_TOKEN: ${{ secrets.NOX_TOKEN }}
     # with:
     #   include-major: true   # also apply major-version action bumps
 
@@ -64,6 +74,9 @@ jobs:
     # scheduled runs, which would skip this cleanup every week.
     if: ${{ !cancelled() && needs.remediate.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # close superseded remediation PRs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Verify cleanup scope
