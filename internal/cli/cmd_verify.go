@@ -44,7 +44,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	treeBranch := fs.String("branch", "", "with --proof-key tree: the branch the commit is gated for, which decides its effective policy")
 	treeRunner := fs.String("runner", "", "with --proof-key tree (required): the runner identity the proof must have recorded")
 	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, and --json reports proven_note_hash_verified: true, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
-	exclude := fs.String("exclude", "", "with --proof-key equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller; the next candidate is tried")
+	exclude := fs.String("exclude", "", "with --proof-key tree or equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller (kiln#216); the next candidate is tried. Each is resolved like --commit, read hash-verified, and must name a commit, or the verify fails. With --note-object the only candidate is the commit the pinned note attests: excluding it lends nothing, it never falls through to another note")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -127,7 +127,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	var res service.VerifyResult
 	switch {
 	case proofKey == domain.ProofKeyTree:
-		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner, NoteObject: *noteObject}, trusted...)
+		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner, Exclude: treeReq.exclude, NoteObject: *noteObject}, trusted...)
 	case proofKey == domain.ProofKeyEquivalent:
 		res, err = svc.VerifyEquivalent(*commit, service.EquivalentOptions{Exclude: treeReq.exclude, NoteObject: *noteObject}, trusted...)
 	case requirementsSet:

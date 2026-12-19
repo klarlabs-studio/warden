@@ -25,8 +25,8 @@ type treeVerifyRequest struct {
 // commit, an explicitly pinned key (a roster read from the checkout under
 // test cannot vouch for reuse onto that checkout), and a local proof.
 func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external bool) string {
-	if r.key != domain.ProofKeyEquivalent && len(r.exclude) > 0 {
-		return "--exclude applies only with --proof-key equivalent"
+	if r.key != domain.ProofKeyTree && r.key != domain.ProofKeyEquivalent && len(r.exclude) > 0 {
+		return "--exclude applies only with --proof-key tree or equivalent: it rules out candidates a proof could be lent from"
 	}
 	if r.noteObject != "" {
 		switch {

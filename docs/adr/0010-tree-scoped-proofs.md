@@ -265,6 +265,18 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
    is reported with its reasons, so that "refused" and "no proof" read as
    different outcomes.
 
+   Candidates are tried in the order git lists notes, and the first that
+   qualifies is lent. A caller can rule candidates out with `--exclude`, for a
+   reason warden cannot see: kiln#216 excludes a proof whose note never
+   reached the remote, which nobody else could check, and asks again so a
+   published proof of the same tree can stand instead. An excluded candidate
+   is reported as `excluded by the caller`. Exclusion only narrows reuse and
+   never touches the commit's own note. One `--exclude` serves the tree and
+   equivalent keys alike; each exclusion is read hash-verified (#456). With a
+   pinned `--note-object` (kiln#239) the only candidate is the commit the
+   note attests, so excluding it lends nothing; it never falls through to
+   another note.
+
 7. **Re-attestation drops the tree scope.** The scope's signature binds the
    record digest, which re-attestation changes. A copied scope would read as
    tampered, and tree reuse of a re-attestation is refused anyway.

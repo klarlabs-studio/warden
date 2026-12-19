@@ -46,6 +46,14 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **`verify --proof-key tree --exclude` (kiln#216).** A caller can rule out
+  tree-identical candidates warden would otherwise lend first, for reasons
+  warden cannot see, such as a note that never reached the remote. Each
+  excluded commit is reported in `tree_refusals` as `excluded by the caller`,
+  and the next candidate is tried. Exclusion only narrows reuse, and it
+  never affects the commit's own note. A commit that does not resolve fails
+  the verify.
+
 - **Merge-result proofs (#446).** `warden run pre-push --merge-result
   <remote>/<base>` builds the commit a forge's update-branch would make from
   HEAD and the fetched base (parents `[HEAD, base]`, git's merge tree), gates

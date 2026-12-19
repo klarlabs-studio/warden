@@ -199,7 +199,7 @@ func TestVerifyEquivalentPinned_ExcludedOrForeignObjectsAreRefused(t *testing.T)
 	a := noteObject(t, f.dir, f.p)
 
 	f.opts.Exclude = []string{f.p}
-	wantRefused(t, f.verifyPinned(t, a), equivExcluded)
+	wantRefused(t, f.verifyPinned(t, a), excludedByCaller)
 	f.opts.Exclude = nil
 
 	f.prove(t, f.h, nil)

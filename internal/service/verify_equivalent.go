@@ -23,10 +23,6 @@ type EquivalentOptions struct {
 	NoteObject string
 }
 
-// equivExcluded is the refusal an excluded candidate is reported with, as
-// for the tree key.
-const equivExcluded = "excluded by the caller"
-
 // VerifyEquivalent verifies a commit C under the equivalent proof key: it
 // accepts C's own note as Verify does and, failing that, the record of a
 // noted commit P that differs from C only in its own metadata (ADR 0012).
@@ -89,7 +85,7 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 	var lentFrom string
 	for _, p := range candidates {
 		if excluded[p] {
-			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{equivExcluded}})
+			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{excludedByCaller}})
 			continue
 		}
 		rec, refusals := s.equivalenceRefusals(p, pin, parents, scoped, trustedKeys)
@@ -237,19 +233,25 @@ func (s *Service) equivalenceRefusals(p string, pin *pinnedNote, cParents []stri
 	return rec, out
 }
 
-// resolveExcluded resolves each commit-ish to its full commit id. One that
-// does not resolve is an error: an exclusion that silently matched nothing
-// would lend the very proof the caller ruled out.
+// resolveExcluded resolves each commit-ish to its full commit id, for the
+// tree and equivalent keys alike. One that does not name a commit is an
+// error: an exclusion that silently matched nothing would lend the very proof
+// the caller ruled out. The commit is read hash-verified (#456), so an object
+// store holding other bytes under its id fails the verify instead of naming
+// something else.
 func (s *Service) resolveExcluded(commitish []string) (map[string]bool, error) {
 	out := make(map[string]bool, len(commitish))
 	for _, c := range commitish {
-		// ResolveSHA reads "" as HEAD and passes an option through to git.
+		// CommitAt would read "" as nothing at all and an option as a flag.
 		if c = strings.TrimSpace(c); c == "" || strings.HasPrefix(c, "-") {
 			return nil, fmt.Errorf("excluded commit %q is not a commit", c)
 		}
-		sha, err := s.repo.ResolveSHA(c + "^{commit}")
-		if err != nil {
+		sha, found, err := s.repo.CommitAt(c)
+		switch {
+		case err != nil:
 			return nil, fmt.Errorf("cannot resolve excluded commit %q: %w", c, err)
+		case !found:
+			return nil, fmt.Errorf("cannot resolve excluded commit %q: no such commit", c)
 		}
 		out[sha] = true
 	}
