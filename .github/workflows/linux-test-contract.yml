@@ -23,12 +23,12 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            image: ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4
-            config: sha256:e543e8343e24404c7f5b1e6041c42f2dd56a66607f9facaad5b0e11d300e3e18
+            image: ghcr.io/klarlabs-studio/warden/linux-test@sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9
+            config: sha256:e588dcc8316594936eced2b8a8fbd31127f6a7c7e56b75facf79c3c62a23d7e8
           - arch: arm64
             runner: ubuntu-24.04-arm
-            image: ghcr.io/klarlabs-studio/warden/linux-test@sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a
-            config: sha256:f34efe562a9fa8e6993e8a8e54fd55b568569360056c3a22137301e0893c5213
+            image: ghcr.io/klarlabs-studio/warden/linux-test@sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9
+            config: sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d
     env:
       IMAGE: ${{ matrix.image }}
       IMAGE_CONFIG: ${{ matrix.config }}

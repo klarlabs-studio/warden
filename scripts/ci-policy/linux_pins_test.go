@@ -116,7 +116,7 @@ func TestPinnedLinuxPolicies(t *testing.T) {
 				}
 			}
 			readJSON("publication.json", &receipt)
-			if receipt.Source != "5718ab6a78fca689aa179253bab1d65dd112bdb8" ||
+			if receipt.Source != "b434168f5d90e3f39a0192f14e4b892ea8f80ca2" ||
 				receipt.Platform != "linux/"+arch || cfg.Execution.Image != receipt.Reference ||
 				!domain.ValidContainerImageID(receipt.ConfigID) {
 				t.Fatal("publication and local environment differ")
