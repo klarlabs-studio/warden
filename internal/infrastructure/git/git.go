@@ -548,7 +548,10 @@ func (r *Repo) TreesOf(commits []string) (map[string]string, error) {
 //
 // "No merge base" is ("", nil), and only for the two cases a gate falls
 // back from: a revision that does not resolve (a branch not yet on the
-// remote) and two histories with no common ancestor. Anything else (an
+// remote) and two histories with no common ancestor, the latter only when
+// the walk met no shallow boundary (a shallow clone, or a planted
+// .git/shallow, cuts the history short: refusing costs a shallow clone
+// reuse, never a proof). Anything else (an
 // object missing from the history, bytes that do not hash to their id, git
 // failing in the view) is an error, so a caller never falls back to another
 // base because a walk could not be trusted.
@@ -571,6 +574,12 @@ func (r *Repo) VerifiedMergeBaseOf(a, b string) (string, error) {
 	}
 	base, err := v.git("merge-base", ao, bo)
 	if exitedWithOne(err) && base == "" {
+		if v.reachedShallow {
+			// The walk stopped at a shallow boundary: the common history
+			// may lie behind it. A shallow file names its boundary, and a
+			// planted one would choose the gate's fallback base.
+			return "", fmt.Errorf("git: no merge base of %s and %s within this repository's shallow history: the history is cut short, so it is not the gate's no-common-ancestor case", ao, bo)
+		}
 		return "", nil // no common ancestor
 	}
 	return base, err

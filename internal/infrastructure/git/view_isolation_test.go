@@ -284,3 +284,26 @@ func TestVerifiedView_IgnoresGlobalConfiguration(t *testing.T) {
 		t.Fatalf("VerifiedDiffStatsBetween under a global config = %+v, %v; want %+v", got, err, truth)
 	}
 }
+
+// warden#457 re-review: a planted .git/shallow naming M1 makes M1 a
+// boundary the view accepts, so M2 and F share no history inside it and
+// merge-base answers "no merge base", the gate's fallback case, which
+// lets whoever wrote the shallow file choose the base. When the walk
+// reached a shallow boundary, "no merge base" cannot be told from a
+// history cut short, so it is an error.
+func TestVerifiedView_NoMergeBaseBehindAShallowBoundaryIsAnError(t *testing.T) {
+	c := newChain(t)
+	if err := os.WriteFile(filepath.Join(c.r.Dir, ".git", "shallow"), c.shallowListing(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.r.MergeBaseOf(c.m2, c.f); got != "" {
+		t.Fatalf("the fixture is wrong: with M1 shallow, git should find no merge base, found %s", got)
+	}
+	got, err := c.r.VerifiedMergeBaseOf(c.m2, c.f)
+	if err == nil {
+		t.Fatalf("VerifiedMergeBaseOf = (%q, nil) behind a shallow boundary; want an error, not the fallback case", got)
+	}
+	if !strings.Contains(err.Error(), "shallow") {
+		t.Errorf("the error must say the history is cut short by a shallow boundary: %v", err)
+	}
+}

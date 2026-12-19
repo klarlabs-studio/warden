@@ -266,6 +266,10 @@ type verifiedView struct {
 	// shallow are the clone's shallow commits: their parents are not in the
 	// clone, and git does not read them.
 	shallow map[string]bool
+	// reachedShallow says a walk copied a shallow commit: the history it
+	// holds is cut short there, so an absence of common history in it
+	// proves nothing about the commits' real history.
+	reachedShallow bool
 }
 
 func (r *Repo) openVerifiedView() (*verifiedView, error) {
@@ -402,7 +406,9 @@ func (v *verifiedView) addCommits(tips ...string) error {
 		if err := v.write(oid, typ, content); err != nil {
 			return err
 		}
-		if !v.shallow[oid] {
+		if v.shallow[oid] {
+			v.reachedShallow = true
+		} else {
 			queue = append(queue, parents...)
 		}
 	}
