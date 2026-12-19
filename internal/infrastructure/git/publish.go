@@ -2,8 +2,13 @@ package git
 
 import (
 	"bytes"
+	"crypto/sha1" //nolint:gosec // git object ids
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"hash"
 	"path/filepath"
 	"strings"
 
@@ -292,8 +297,8 @@ const reflogScanLimit = 50
 // numbers but NOT the context lines quoted around a hunk, so rebasing onto a
 // base that edited anything within three lines of our change alters the patch-id
 // even though the change itself is untouched. That is the ordinary case: a
-// branch goes BEHIND, warden's own pre-push rebase step replays it onto the
-// updated base, the patch-id moves, and git cherry reports our own pre-rewrite
+// branch goes BEHIND and is rebased onto the updated base (by warden's own
+// pre-push rebase step before #462, by the developer since), the patch-id moves, and git cherry reports our own pre-rewrite
 // commit as work that exists only on the remote. The push is then refused, and
 // the advice it prints (`git pull --rebase`) cannot break the cycle because the
 // next push rebases again and diverges again. The branch becomes unpushable
@@ -481,8 +486,17 @@ func (r *Repo) CommitsSince(ref, adoptionSHA string) ([]string, error) {
 // independent of history or commit metadata. Two commits with the same TreeSHA
 // have byte-identical working trees, which is what lets a squash-merge commit be
 // re-attested from the already-validated commit it reproduces.
+//
+// The commit is read hash-verified (warden#456), and its tree named from its
+// own bytes: a tree-keyed proof is lent on this answer.
 func (r *Repo) TreeSHA(commit string) (string, error) {
-	return r.run("rev-parse", commit+"^{tree}")
+	o, err := r.openObjects()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = o.Close() }()
+	tree, _, err := r.commitOf(o, commit)
+	return tree, err
 }
 
 // FileAtRef returns the bytes of the repo-relative path as committed at ref.
@@ -492,11 +506,89 @@ func (r *Repo) TreeSHA(commit string) (string, error) {
 // matching git's object namespace. This reads committed bytes at a trusted ref
 // (a range gate's base), never the working tree it is checking.
 func (r *Repo) FileAtRef(ref, path string) (data []byte, found bool, err error) {
-	out, err := runRawIn(r.Dir, "show", ref+":"+path)
+	// Read hash-verified, commit, trees and blob (warden#456): trust decisions
+	// read configuration here (a base's tree_safe and commit_scoped lists, a
+	// range gate's policy), and git does not check the objects behind
+	// `show ref:path`. A ref that does not resolve, or names no commit, and a
+	// path that is not there are "not found", as before; bytes that do not
+	// hash to their id are an error, never "no committed policy".
+	o, err := r.openObjects()
 	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = o.Close() }()
+	oid, err := r.resolveObject(ref)
+	if err != nil || oid == "" {
 		return nil, false, nil
 	}
-	return []byte(out), true, nil
+	_, content, err := o.peelCommit(oid)
+	var mismatch *HashMismatchError
+	switch {
+	case errors.As(err, &mismatch):
+		return nil, false, err
+	case err != nil:
+		return nil, false, nil // missing, or not a commit: nothing committed there
+	}
+	tree, _, err := commitHeaders(content)
+	if err != nil {
+		return nil, false, err
+	}
+	return r.fileInTree(o, tree, path)
+}
+
+// fileInTree walks tree to path, every object read verified.
+func (r *Repo) fileInTree(o *objectReader, tree, path string) (data []byte, found bool, err error) {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return nil, false, nil
+		}
+		typ, content, err := o.read(tree)
+		if errors.Is(err, errObjectMissing) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		if typ != "tree" {
+			return nil, false, fmt.Errorf("git: %s is a %s, not a tree", tree, typ)
+		}
+		entries, err := treeEntries(o.format, content)
+		if err != nil {
+			return nil, false, err
+		}
+		var entry *treeEntry
+		for j := range entries {
+			if entries[j].name == part {
+				entry = &entries[j]
+				break
+			}
+		}
+		switch {
+		case entry == nil:
+			return nil, false, nil
+		case i < len(parts)-1:
+			if !entryIsTree(entry.mode) {
+				return nil, false, nil
+			}
+			tree = entry.oid
+		case !entryIsFile(entry.mode):
+			return nil, false, fmt.Errorf("git: %s is not a file", path)
+		default:
+			typ, data, err := o.read(entry.oid)
+			if errors.Is(err, errObjectMissing) {
+				return nil, false, nil
+			}
+			if err != nil {
+				return nil, false, err
+			}
+			if typ != "blob" {
+				return nil, false, fmt.Errorf("git: %s is a %s, not a file", path, typ)
+			}
+			return data, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 // NotedCommits returns the commits that carry a refs/notes/warden record — the
@@ -673,4 +765,115 @@ func (r *Repo) CommitSignature(sha string) (keyID, fingerprint string, good bool
 		fingerprint = "" // never hand back an unvalidated identity
 	}
 	return keyID, fingerprint, good, nil
+}
+
+// ReadNoteObject returns the run record stored in the note object oid, read
+// from the object store alone: no notes ref is consulted (kiln#239). oid must
+// be a full object id of this repository's object format, not a revision, and
+// must name a blob; replace refs are ignored.
+//
+// The object is read once, and its bytes must hash to oid. git does not
+// verify a loose object on read: a process that can write .git/objects can
+// put another object's file under oid's path, and git then serves that
+// object's bytes as oid's. Without the check, warden would judge one note
+// while reporting another as the one it proved. One read also leaves no
+// window between learning the object's type and reading its content.
+func (r *Repo) ReadNoteObject(oid string) (*NoteObject, error) {
+	if !IsObjectID(oid) {
+		return nil, fmt.Errorf("git: note object %q is not a full object id", oid)
+	}
+	format, err := r.ObjectFormat()
+	if err != nil {
+		return nil, err
+	}
+	if len(oid) != hashHexLen(format) {
+		return nil, fmt.Errorf("git: note object %s is not a %s object id, the format of this repository", oid, format)
+	}
+	// cat-file blob refuses anything that is not a blob: one read is the
+	// type check and the content together.
+	out, err := runCmd(objectsCmd(r.Dir, "cat-file", "blob", oid), []string{"cat-file", "blob", oid})
+	if err != nil {
+		return nil, fmt.Errorf("git: note object %s cannot be read as a note (a blob): %w", oid, err)
+	}
+	content := []byte(out)
+	hashed := blobID(format, content)
+	if hashed != oid {
+		return nil, fmt.Errorf("git: note object %s does not hash to its id: the object store holds the bytes of blob %s under it, so it is refused", oid, hashed)
+	}
+	var rec domain.RunRecord
+	if err := json.Unmarshal(content, &rec); err != nil {
+		return nil, fmt.Errorf("git: note object %s is not a run record: %w", oid, err)
+	}
+	return &NoteObject{Record: &rec, HashedID: hashed}, nil
+}
+
+// NoteObject is a note object as ReadNoteObject read it.
+type NoteObject struct {
+	Record *domain.RunRecord
+	// HashedID is the blob id recomputed from the bytes read. It is what
+	// lets a verdict say the object was hash-verified: a caller compares it
+	// with the id it asked for, so only a read that hashed can make the claim.
+	HashedID string
+}
+
+// ObjectFormat is the repository's object format: "sha1" or "sha256".
+func (r *Repo) ObjectFormat() (string, error) {
+	format, err := r.run("rev-parse", "--show-object-format")
+	if err != nil {
+		return "", fmt.Errorf("git: object format: %w", err)
+	}
+	if hashHexLen(format) == 0 {
+		return "", fmt.Errorf("git: unknown object format %q", format)
+	}
+	return format, nil
+}
+
+// hashHexLen is the length of a full object id in format, or 0 for a format
+// warden does not know.
+func hashHexLen(format string) int {
+	switch format {
+	case "sha1":
+		return 40
+	case "sha256":
+		return 64
+	}
+	return 0
+}
+
+// blobID is git's object id of a blob holding content, in format.
+func blobID(format string, content []byte) string {
+	return objectID(format, "blob", content)
+}
+
+// objectID is git's object id of an object of type typ holding content, in
+// format: the hash of "<type> <length>\x00" followed by the content.
+func objectID(format, typ string, content []byte) string {
+	var h hash.Hash
+	if format == "sha256" {
+		h = sha256.New()
+	} else {
+		// A sha1 repository's object ids are SHA-1: verifying one needs
+		// SHA-1, and nothing stronger can stand in. Substituting another
+		// object under an existing id takes a second preimage.
+		// nox:ignore CRYPTO-001 -- git's sha1 object format dictates the hash; checked, not chosen
+		h = sha1.New() //nolint:gosec // git's object id, not a security primitive chosen here
+	}
+	// hash.Hash.Write never returns an error.
+	_, _ = fmt.Fprintf(h, "%s %d\x00", typ, len(content))
+	_, _ = h.Write(content)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// IsObjectID reports whether s is a full SHA-1 or SHA-256 object id in
+// lowercase hex, which git reads as that object and nothing else.
+func IsObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

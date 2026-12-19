@@ -922,7 +922,11 @@ Several commits can share a tree, and verify lends the first one that
 qualifies. A caller that rules that proof out for a reason warden cannot see,
 such as a note that never reached the remote, passes `--exclude P[,P…]` and
 asks again: the excluded commits are listed as `excluded by the caller`, and
-the next candidate gets its turn. Excluding only narrows reuse.
+the next candidate gets its turn. Excluding only narrows reuse. The same
+flag serves `--proof-key equivalent`. Each excluded commit is read
+hash-verified and must name a commit, or the verify fails. With
+`--note-object` the only candidate is the commit the pinned note attests:
+excluding it lends nothing, and never falls through to another note.
 
 A step is commit-scoped when its verdict reads the commit and not only its
 tree. Detection **fails closed**: every shell step is handed `WARDEN_BRANCH`
@@ -972,6 +976,59 @@ and toolchains fetched at run time. A runner such as Kiln should derive it
 from a hash of its box config, toolchain pins and relevant environment.
 Reuse also trusts the pinned key completely: never sign a run of untrusted
 code, such as a fork PR, with a key you pin. See ADR 0010.
+
+A caller that lends a proof it has read can pin it: `--note-object <oid>`
+(with `--proof-key tree` or `equivalent`) judges exactly that note object,
+read from the object store, and never what `refs/notes/warden` names, so a
+note rewritten during the verify cannot be judged in its place. The object
+must attest another commit with the same tree; the commit's own note does not
+answer, although a signature on it that does not verify still refuses. The
+result names it as `proven_note`: the object judged, not one any ref or
+remote holds. A consumer must also check `proven_commit`, and that the object
+is the one it expects to lend. See ADR 0010, item 8.
+
+### Merge-result proofs
+
+When the base branch moves after a pull request was gated, the forge's "update
+branch" makes a merge commit M with parents `[head, base]`, and no note covers
+it. `--merge-result` lets the operator prove that merge ahead of time, on the
+gate they already trust, so a verifier need not run the checks again
+(ADR 0012).
+
+```sh
+# on the PR branch, after the base moved: gate M' = merge(HEAD, origin/main)
+warden run pre-push --merge-result origin/main
+# after `gh pr update-branch`, the forge's merge verifies through M'
+warden verify --commit "$M" --proof-key equivalent --key <fingerprint>
+```
+
+The run builds M′ exactly as update-branch would (parents `[HEAD, base]`, the
+tree of git's merge), gates it in its own worktree as an attest-only run, and
+publishes its note and the commit, as `refs/warden/merge/<M′>`. Nothing else
+moves: HEAD is not gated or pushed again. When HEAD already contains the base
+there is nothing to do; when the merge conflicts nothing is attested. A
+verifier fetches `refs/warden/merge/*` with the notes. The base must be on the
+gate's own remote, where the proof is published. M′'s worktree exposes no
+installed dependencies from your checkout (they were installed for HEAD, and
+M′ carries the base's lockfiles), so **a merge-result run must install its own
+dependencies**: a JavaScript repo whose `test` relies on your `node_modules`
+fails the M′ gate, closed rather than open (nothing is attested, and the
+verifier runs the gate itself). Install in the step (`npm ci && vitest run`).
+A base that cannot be fetched exits 75, a detached HEAD 78, and a base on
+another remote 2.
+
+`--proof-key equivalent` accepts M′'s record for M only when the record is a
+local, full-scope run signed by a pinned `--key` with no dependency drift, M
+and M′ have the same tree and the same ordered two parents, the base parent is
+on the remote default branch's first-parent line, and no step that ran is
+commit-scoped in M's configuration or the base's. There is no fingerprint and
+no runner identity: only commit metadata differs, which a step reads only when
+it stamps or lints the commit itself. A command that visibly runs git on
+anything but the worktree is refused on its own: `git rev-parse HEAD` and
+`git log -1`, and also history reads such as `git log origin/main..HEAD`,
+which warden cannot tell apart from them. One that hides it in
+a script or a make target must be listed under `commit_scoped:`, or its verdict
+on M′ is lent to M. `--exclude` rules out candidates the caller rejects.
 
 ### Step cache
 
@@ -1313,23 +1370,35 @@ failure — offline, moved, renamed, no pin in the file — degrades to "no pin
 found" rather than blocking a push. `warden status` reports when the check is
 inert, so a silent check is never mistaken for a passing one.
 
-### What `rebase` rebases onto
+### What the `rebase` step checks
 
-The `rebase` step targets the branch's **integration base** — the ref it is
-meant to merge into — resolved in order:
+**It never rebases, and warden never pushes a commit you did not push (#462).**
+The step checks the branch you pushed against its integration base, in memory
+(`git merge-tree`), and changes nothing:
+
+- a branch that already contains its base, or is behind it but merges cleanly,
+  passes, and the commit that is checked, attested and pushed is your own;
+- a branch that conflicts with its base is refused, naming the conflicting
+  files and the commands that bring it up to date: `git fetch origin` and
+  `git merge origin/main`, or, if you want to rewrite it yourself,
+  `git rebase origin/main` and `git push --force-with-lease`.
+
+The step keeps the name `rebase` so existing configurations load unchanged.
+Older wardens rebased the branch here and published the rebased commit in
+place of yours, which rewrote reviewed history and dropped merge commits.
+
+It checks against the branch's **integration base** — the ref it is meant to
+merge into — resolved in order:
 
 1. `pr.base` when the repo configures one (`origin/<base>`),
 2. otherwise the remote's default head (`origin/HEAD` → e.g. `origin/main`),
 3. otherwise an explicitly-set `@{upstream}`, but only when it points somewhere
    other than this branch's own remote ref.
 
-It deliberately never rebases onto `origin/<this-branch>`. That was the original
-behaviour and it is correct only until the branch is rewritten: after a local
-rebase onto an updated `main` — the standard way to satisfy *"head branch is not
-up to date with the base branch"* — `origin/<branch>` still holds the commit you
-just replaced, so `origin/<branch>..HEAD` contains **main's** commits. The step
-would then replay main onto the superseded tip and fail on main's own conflicts,
-refusing a push that was never wrong.
+It deliberately never uses `origin/<this-branch>`. After a local rebase onto an
+updated `main`, `origin/<branch>` still holds the commit you just replaced, so
+checking against it would report main's own changes as conflicts and refuse a
+push that was never wrong.
 
 When no integration base exists (a brand-new branch, or a repo whose only branch
 is the one being pushed) the step passes and says so, rather than failing.
@@ -1671,15 +1740,13 @@ push:
 An ordinary fast-forward never forces, whatever the setting — the flag is
 reserved for the case that needs it.
 
-**The gate never force-pushes a rewrite of its own.** If the commit you pushed
-fast-forwards the remote but the gate's result does not — its rebase step
-replayed a branch that was behind its base — publishing it would be a
-force-update you did not ask for. Warden refuses instead, before anything
-moves: nothing is pushed, your branch is unchanged, and the message names both
-commits. Bring the branch up to date with `git merge <base>` and push again,
-or rebase it yourself and push with `--force-with-lease`. A branch that already
-contains its base (for example, one you merged main into) is not rebased at
-all, so its merge commit is pushed as you made it.
+**The gate never rewrites or force-pushes on its own.** The `rebase` step only
+checks the branch (see [What the `rebase` step checks](#what-the-rebase-step-checks)),
+so a branch behind its base is pushed as you made it, merge commits included.
+As a second line, if any step that writes (an opted-in auto-fix or agent step)
+produced a commit that would not fast-forward the remote while yours does,
+warden refuses before anything moves: nothing is pushed, your branch is
+unchanged, and the message names both commits.
 
 **Why `lease` is the default.** Because warden owns the push, refusing to
 rewrite doesn't leave you with git's usual "use `--force`" nudge; it leaves you

@@ -27,6 +27,11 @@ type TreeProofOptions struct {
 	// Exclusion only narrows reuse: it never makes a candidate eligible, and
 	// it does not touch the commit's own note.
 	Exclude []string
+	// NoteObject, when set, is the one note object the proof may come from
+	// (kiln#239): it is read from the object store, the commit it names is
+	// the only candidate, and no notes ref is read, the commit's own note
+	// included.
+	NoteObject string
 }
 
 // excludedByCaller is the refusal an excluded candidate is reported with.
@@ -54,33 +59,26 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 	if strings.TrimSpace(opts.Runner) == "" {
 		return VerifyResult{}, errors.New("the tree proof key needs --runner: the runner identity covers what the tool probe cannot see")
 	}
-	res, err := s.VerifyWithPolicy(commitish, ExternalReject, trustedKeys...)
-	if err != nil {
+	res, pin, err := s.treeStart(commitish, opts.NoteObject, trustedKeys)
+	if err != nil || res.Validated || res.TreeRefusal != "" {
 		return res, err
-	}
-	if res.Validated {
-		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
-		return res, nil
-	}
-	switch {
-	case len(trustedKeys) == 0:
-		res.TreeRefusal = "tree reuse needs a pinned signer (--key): an unpinned proof could come from anyone, a fork's run included"
-		return res, nil
-	case res.Signed && !res.SignatureValid:
-		res.TreeRefusal = "the commit's own note carries a signature that does not verify"
-		return res, nil
 	}
 	tree, err := s.repo.TreeSHA(res.SHA)
 	if err != nil {
 		return res, fmt.Errorf("tree of %s: %w", res.SHA, err)
 	}
-	excluded, err := s.resolveAll(opts.Exclude)
+	excluded, err := s.resolveExcluded(opts.Exclude)
 	if err != nil {
 		return res, err
 	}
-	candidates, err := s.treeEqualNoted(res.SHA, tree)
-	if err != nil || len(candidates) == 0 {
+	var candidates []string
+	if pin != nil {
+		candidates, res.TreeCandidates = pin.candidates(s, res.SHA, tree)
+	} else if candidates, err = s.treeEqualNoted(res.SHA, tree); err != nil {
 		return res, err
+	}
+	if len(candidates) == 0 {
+		return res, nil
 	}
 	want, resolved, err := s.treeFingerprint(res.SHA, opts.Branch, opts.Runner)
 	if err != nil {
@@ -97,7 +95,7 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{excludedByCaller}})
 			continue
 		}
-		rec, err := s.repo.ReadNote(p)
+		rec, err := s.candidateNote(p, pin)
 		if err != nil || rec == nil {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{"the note cannot be read"}})
 			continue
@@ -111,34 +109,48 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
 			continue
 		}
-		res.Validated, res.Trusted = true, true
-		res.Record = rec
-		res.Signed, res.SignatureValid, res.Signer = true, true, rec.SignerFingerprint()
-		res.CarriedTrust, res.External, res.ExternalRefused, res.Affected, res.ScopeRefused = false, false, false, false, false
-		res.NotRechecked, res.RecheckRefused = nil, false
-		res.ProofKey, res.ProvenCommit = domain.ProofKeyTree, p
+		lend(&res, rec, p, domain.ProofKeyTree, pin)
 		return res, nil
 	}
 	return res, nil
 }
 
-// resolveAll resolves each commit-ish to its full commit id. One that does
-// not resolve is an error: an exclusion that silently matched nothing would
-// lend the very proof the caller ruled out.
-func (s *Service) resolveAll(commitish []string) (map[string]bool, error) {
-	out := make(map[string]bool, len(commitish))
-	for _, c := range commitish {
-		// ResolveSHA reads "" as HEAD and passes an option through to git.
-		if c = strings.TrimSpace(c); c == "" || strings.HasPrefix(c, "-") {
-			return nil, fmt.Errorf("excluded commit %q is not a commit", c)
+// treeStart is where a tree-keyed verify begins: the commit's own note under
+// the commit key, then the refusals made before any candidate is considered.
+// With a pinned note object the own note is not read (pinnedStart). A
+// validated result or a TreeRefusal is the answer.
+func (s *Service) treeStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *pinnedNote, error) {
+	if noteObject != "" {
+		res, pin, err := s.pinnedStart(commitish, noteObject)
+		if err == nil && len(trustedKeys) == 0 {
+			res.TreeRefusal = treeNeedsKey
 		}
-		sha, err := s.repo.ResolveSHA(c + "^{commit}")
-		if err != nil {
-			return nil, fmt.Errorf("cannot resolve excluded commit %q: %w", c, err)
-		}
-		out[sha] = true
+		return res, pin, err
 	}
-	return out, nil
+	res, err := s.VerifyWithPolicy(commitish, ExternalReject, trustedKeys...)
+	if err != nil {
+		return res, nil, err
+	}
+	switch {
+	case res.Validated:
+		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
+	case len(trustedKeys) == 0:
+		res.TreeRefusal = treeNeedsKey
+	case res.Signed && !res.SignatureValid:
+		res.TreeRefusal = ownNoteTampered
+	}
+	return res, nil, nil
+}
+
+const treeNeedsKey = "tree reuse needs a pinned signer (--key): an unpinned proof could come from anyone, a fork's run included"
+
+// candidateNote is the note a candidate is judged on: the pinned object when
+// there is one, otherwise what refs/notes/warden names for p.
+func (s *Service) candidateNote(p string, pin *pinnedNote) (*domain.RunRecord, error) {
+	if pin != nil {
+		return pin.rec, nil
+	}
+	return s.repo.ReadNote(p)
 }
 
 // treeEqualNoted lists the noted commits other than target whose tree is
@@ -247,27 +259,39 @@ func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerp
 
 // pushDiff is the diff a pre-push gate of commit on branch measures, with the
 // same base fallbacks as Runner.diffForRisk and Runner.firstPushBase.
+// Its walks run over hash-verified objects only (warden#456): the diff and
+// risk feed the effective policy a lent proof's fingerprint must match.
+//
+// It falls back to another base only where the gate does: no such branch on
+// the remote, or no common ancestor (VerifiedMergeBaseOf's ("", nil)). Any
+// error refuses. A walk that failed on a missing or forged object says
+// nothing about where the gate's base was, and a fallback would let whoever
+// broke the walk choose the diff the effective policy is resolved from.
 func (s *Service) pushDiff(commit, branch, prBase string) (domain.DiffStats, error) {
-	base, err := s.repo.MergeBaseOf(commit, s.remote+"/"+branch)
-	if err != nil || base == "" {
-		base, err = s.firstPushBaseOf(commit, prBase)
-		if err != nil {
+	base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+branch)
+	if err != nil {
+		return domain.DiffStats{}, err
+	}
+	if base == "" {
+		if base, err = s.firstPushBaseOf(commit, prBase); err != nil {
 			return domain.DiffStats{}, err
 		}
 	}
-	return s.repo.DiffStatsBetween(base, commit)
+	return s.repo.VerifiedDiffStatsBetween(base, commit)
 }
 
 func (s *Service) firstPushBaseOf(commit, prBase string) (string, error) {
 	if prBase = strings.TrimSpace(prBase); prBase != "" {
-		if base, err := s.repo.MergeBaseOf(commit, s.remote+"/"+prBase); err == nil && base != "" {
-			return base, nil
+		base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+prBase)
+		if err != nil || base != "" {
+			return base, err
 		}
 	}
 	if ref, err := s.repo.DefaultBranchRef(s.remote); err == nil {
 		if ref = strings.TrimSpace(ref); ref != "" {
-			if base, err := s.repo.MergeBaseOf(commit, ref); err == nil && base != "" {
-				return base, nil
+			base, err := s.repo.VerifiedMergeBaseOf(commit, ref)
+			if err != nil || base != "" {
+				return base, err
 			}
 		}
 	}

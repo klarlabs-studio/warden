@@ -6,6 +6,33 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **The pre-push gate never rebases or pushes on its own (#462).** The
+  `rebase` step used to rebase a branch that was behind its base, and warden
+  then pushed the rebased commit in place of the one you pushed, moving your
+  local branch with it: a history rewrite nobody asked for, which invalidates
+  reviewed commits and drops merge commits. The step now checks the branch
+  against its base in memory (`git merge-tree`) and changes nothing. A branch
+  that merges cleanly is pushed as you made it, by git; one that conflicts is
+  refused with the conflicting files and the exact commands (`git merge
+  <base>`, or `git rebase <base>` then `git push --force-with-lease`). A
+  fast-forward push of a branch behind its base, which 0.48.2 refused, now
+  passes. The step keeps its name, so configurations are unchanged. It needs
+  git 2.38 or later, and fails closed with an older git.
+- **Pinned note objects for lent proofs (kiln#239).** `warden verify
+  --proof-key tree|equivalent --note-object <oid>` judges exactly that note
+  object, read from the object store ignoring replace refs, instead of what
+  `refs/notes/warden` names. No notes ref is read or fetched, and the commit's
+  own note does not answer. The only candidate is the commit the record names,
+  which must be another commit with the same tree. The object must be a full
+  object id naming a blob that holds a run record; anything else is an error.
+  The record's commit must be a full lowercase object id naming a commit, a
+  signature on the commit's own note that does not verify still refuses, and
+  every object read a proof rests on now ignores grafts as well as replace
+  refs. `--json` names it as `proven_note`: the object judged, not one any
+  ref or remote holds. A caller that reads the ref before and
+  after the verify can then rely on warden's tree-scope checks (fingerprint,
+  runner, commit-scoped steps) having been made on the object it lends.
+
 ### Added
 
 - **`verify --proof-key tree --exclude` (kiln#216).** A caller can rule out
@@ -16,6 +43,23 @@ All notable changes to warden are documented here. The format follows
   never affects the commit's own note. A commit that does not resolve fails
   the verify.
 
+- **Merge-result proofs (#446).** `warden run pre-push --merge-result
+  <remote>/<base>` builds the commit a forge's update-branch would make from
+  HEAD and the fetched base (parents `[HEAD, base]`, git's merge tree), gates
+  it attest-only in its own worktree, and publishes its note and the commit as
+  `refs/warden/merge/<sha>`. HEAD is not gated or pushed again; a conflict
+  attests nothing. The base must be on the gate's remote, and the worktree
+  exposes none of the checkout's installed dependencies. `warden verify
+  --proof-key equivalent --key K` then accepts that proof for the forge's
+  merge when the two share their tree and ordered parents (read ignoring
+  replace refs), the base parent is on the default branch's first-parent
+  line, the record is a local full-scope run by a pinned key with no
+  dependency drift, and no step that ran is commit-scoped: declared
+  `commit_scoped:`, or with a command that visibly reads the commit (`git
+  rev-parse HEAD`, `git log -1`), by the commit or its base. It names
+  `proven_commit`, lists refused candidates, and takes `--exclude`. No record
+  field changes. Kiln is one consumer (kiln ADR 0016); the threat model is in
+  ADR 0012.
 - **Step timings (#432).** Every run records each step's start, finish and
   duration. Failed and skipped steps are included, and a step that a failure
   pre-empted is listed as `not run`. A parallel batch also gets its own span.

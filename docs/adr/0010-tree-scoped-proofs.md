@@ -271,11 +271,65 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
    reached the remote, which nobody else could check, and asks again so a
    published proof of the same tree can stand instead. An excluded candidate
    is reported as `excluded by the caller`. Exclusion only narrows reuse and
-   never touches the commit's own note.
+   never touches the commit's own note. One `--exclude` serves the tree and
+   equivalent keys alike; each exclusion is read hash-verified (#456). With a
+   pinned `--note-object` (kiln#239) the only candidate is the commit the
+   note attests, so excluding it lends nothing; it never falls through to
+   another note.
 
 7. **Re-attestation drops the tree scope.** The scope's signature binds the
    record digest, which re-attestation changes. A copied scope would read as
    tampered, and tree reuse of a re-attestation is refused anyway.
+
+8. **A pinned note object (kiln#239).** A caller that lends a proof reads
+   P's note from its own notes ref before the verify and again after it, and
+   lends the object it read. Without a pin, the checks above run on whatever
+   `refs/notes/warden` names *during* the verify. A gate, or a process a gate
+   left behind, can point the ref at another trusted, signed note for P and
+   back again in between. Both notes pass the commit-key checks the caller
+   makes on its own object. Only one of them matches this machine's
+   fingerprint and runner. The caller would then lend the other, whose tree
+   scope was never judged: a fingerprint or runner downgrade.
+
+   `warden verify --proof-key tree --note-object <oid>` closes this. warden:
+   - reads that object from the object store, ignoring replace refs;
+   - reads it once and hash-verifies it. Its bytes must hash to the id, in
+     the repository's object format, or it is refused. git does not check a
+     loose object when it reads it: a process that can write `.git/objects`
+     can put another signed note's file under the id's path and restore it
+     afterwards. Without this check, warden would judge that other note
+     while reporting the pinned one as `proven_note`. The same holds for a
+     forged pack index that maps the id to other bytes, and for an
+     annotated tag's id, which `cat-file blob` peels to the note it names.
+     `verify -h` says `hash-verified` in the `-note-object` text, so a
+     caller can refuse a warden that does not check before running it.
+     Each verdict that ran the check reports `proven_note_hash_verified:
+     true` in `--json`, set from the id recomputed from the bytes read. A
+     caller lending a pinned proof should require that field;
+   - accepts only a full object id that names a blob holding a run record.
+     An abbreviation, a revision, a missing object or anything that is not a
+     record is an error, not a refusal;
+   - does not fetch notes, and reads none for a candidate from the ref. The
+     commit's own note does not answer: the caller asked whether this object
+     stands for the commit. It is still read for one check: a signature on
+     it that does not verify is evidence of tampering, and refuses as it
+     does unpinned;
+   - takes as the only candidate the commit the record names. The name is
+     read from the blob, so it must be a full lowercase object id (`HEAD^`
+     or `main` would mean whatever that name is at verify time), and it must
+     name a commit, not a tag that peels to one. That commit must be another
+     commit, in this repository, with the same tree, read from git ignoring
+     replace refs and grafts. Otherwise the object is refused as a
+     candidate, with the commit it names;
+   - makes every check in §6 on that object's record.
+
+   The result names the object (`proven_note` in `--json`). It names the
+   object judged, not one any ref or remote holds. The caller requires
+   `proven_note` and `proven_commit` to equal what it lends. The
+   pin does not replace the caller's own checks of the ref before and after,
+   or of what the remote holds. It binds warden's tree-scope verdict to the
+   object those checks are about. `--proof-key equivalent` takes the same
+   flag with the same meaning (ADR 0012).
 
 ## Consequences
 

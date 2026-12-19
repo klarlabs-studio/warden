@@ -252,7 +252,7 @@ func TestPolicyDigest(t *testing.T) {
 }
 
 func TestParseProofKey(t *testing.T) {
-	for in, want := range map[string]ProofKey{"": ProofKeyCommit, "commit": ProofKeyCommit, "tree": ProofKeyTree} {
+	for in, want := range map[string]ProofKey{"": ProofKeyCommit, "commit": ProofKeyCommit, "tree": ProofKeyTree, "equivalent": ProofKeyEquivalent} {
 		got, err := ParseProofKey(in)
 		if err != nil || got != want {
 			t.Errorf("%q: got %q, %v", in, got, err)

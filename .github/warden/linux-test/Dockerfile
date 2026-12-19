@@ -7,7 +7,16 @@ FROM docker.io/library/golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411
 # The base image trails Debian security updates (pam, zlib, libzstd, ...), so
 # apply them before installing: the published image must not carry advisories
 # whose fixes were already available when it was built.
+#
+# libexpat1 is pinned to the bookworm-security fix for DEBIAN-CVE-2026-113351
+# (2.5.0-1+deb12u6, published 2026-12-19): no golang:1.26.12-bookworm digest
+# carries it yet (the rebuilt d82c8c8... still ships deb12u5). --only-upgrade
+# installs nothing new, and the exact version fails the build rather than
+# shipping anything older. Drop the pin when the base image carries the fix,
+# and before Debian supersedes deb12u6, which would make this version
+# unavailable and fail the build.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends --only-upgrade libexpat1=2.5.0-1+deb12u6 \
     && apt-get install -y --no-install-recommends python3 nodejs jq libnss-wrapper \
     && dpkg -L libnss-wrapper | awk '/\/libnss_wrapper.so$/ { print; exit }' > /opt/warden-nss-wrapper-path \
     && test -s /opt/warden-nss-wrapper-path \

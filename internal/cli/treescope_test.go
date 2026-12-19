@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"runtime"
 	"strings"
 	"testing"
@@ -65,6 +66,9 @@ func TestCmdVerify_TreeKeyInvocations(t *testing.T) {
 		{"--branch", "main"}, // only means something under the tree key
 		{"--runner", "kiln"}, // likewise
 		{"--exclude", "abc"}, // likewise
+		{"--note-object", strings.Repeat("a", 40), "--key", "abc"},                                            // a pinned note is lent only under tree or equivalent
+		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--note-object", "HEAD"}, // not an object id
+		{"--proof-key", "commit", "--note-object", strings.Repeat("a", 40), "--key", "abc"},                   // the commit key judges the commit's own note
 	} {
 		var out, errb bytes.Buffer
 		if code := cmdVerify(args, &out, &errb); code != 2 {
@@ -136,6 +140,25 @@ func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
 		t.Fatalf("excluded P: exit %d, %+v", code, exp)
 	}
 
+	// kiln#239: a pinned note object is the one judged, and is named back.
+	// The ref may name another note for P; the answer is the object's.
+	note := strings.TrimSpace(gitOut(t, dir, "notes", "--ref", "warden", "list", p))
+	gitIn(t, dir, "update-ref", "-d", "refs/notes/warden")
+	code, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--note-object", note)
+	if code != 0 || !exp.Validated || exp.ProvenCommit != p || exp.ProvenNote != note || !exp.ProvenNoteHashVerified {
+		t.Fatalf("pinned note: exit %d, %+v", code, exp)
+	}
+	// The field kiln requires is in the JSON itself, by its wire name.
+	var raw bytes.Buffer
+	if code := cmdVerify([]string{"--commit", c, "--key", key, "--json", "--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--note-object", note}, &raw, io.Discard); code != 0 ||
+		!strings.Contains(raw.String(), `"proven_note_hash_verified": true`) && !strings.Contains(raw.String(), `"proven_note_hash_verified":true`) {
+		t.Fatalf("exit %d: no proven_note_hash_verified true in:\n%s", code, raw.String())
+	}
+	gitIn(t, dir, "notes", "--ref", "warden", "add", "-C", note, p)
+	if code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner"); code != 0 || exp.ProvenNote != "" || exp.ProvenNoteHashVerified {
+		t.Fatalf("unpinned: exit %d, proven_note %q hash-verified %v; only a pinned verify names one", code, exp.ProvenNote, exp.ProvenNoteHashVerified)
+	}
+
 	// The human output names the proven commit.
 	var human, errh bytes.Buffer
 	if code := cmdVerify([]string{"--commit", c, "--key", key, "--proof-key", "tree", "--branch", branch, "--runner", "test-runner"}, &human, &errh); code != 0 ||
@@ -155,4 +178,48 @@ func signerFingerprint(t *testing.T) string {
 		t.Fatal("no signing key")
 	}
 	return domain.KeyFingerprint(pub)
+}
+
+// kiln reads `warden verify -h` to decide what this warden does (kiln#239):
+// -note-object must be scoped to the keys it serves ("with --proof-key tree
+// or equivalent:") and must state that the object is hash-verified, so kiln
+// can refuse to lend a proof through a warden that would judge whatever
+// bytes the object store serves under the id. Changing either phrase breaks
+// that contract; this test is the reminder.
+func TestVerifyUsage_NoteObjectStatesItIsHashVerified(t *testing.T) {
+	var out, errb bytes.Buffer
+	cmdVerify([]string{"-h"}, &out, &errb)
+	usage := out.String() + errb.String()
+	_, after, ok := strings.Cut(usage, "  -note-object string\n")
+	if !ok {
+		t.Fatalf("no -note-object flag in:\n%s", usage)
+	}
+	desc, _, _ := strings.Cut(after, "\n  -")
+	desc = strings.Join(strings.Fields(desc), " ")
+	if !strings.HasPrefix(desc, "with --proof-key tree or equivalent:") {
+		t.Errorf("-note-object no longer opens with the keys it serves: %q", desc)
+	}
+	if !strings.Contains(desc, "hash-verified") {
+		t.Errorf("-note-object no longer states the object is hash-verified: %q", desc)
+	}
+}
+
+// kiln#216/#260: kiln sends -exclude on a tree-keyed verify only when its
+// usage scopes it to the tree key, so one flag serves both keys and says so.
+func TestVerifyUsage_ExcludeServesTreeAndEquivalent(t *testing.T) {
+	var out, errb bytes.Buffer
+	cmdVerify([]string{"-h"}, &out, &errb)
+	usage := out.String() + errb.String()
+	_, after, ok := strings.Cut(usage, "  -exclude string\n")
+	if !ok {
+		t.Fatalf("no -exclude flag in:\n%s", usage)
+	}
+	desc, _, _ := strings.Cut(after, "\n  -")
+	desc = strings.Join(strings.Fields(desc), " ")
+	if !strings.HasPrefix(desc, "with --proof-key tree or equivalent:") {
+		t.Errorf("-exclude does not open with the keys it serves: %q", desc)
+	}
+	if strings.Count(usage, "  -exclude ") != 1 {
+		t.Errorf("want exactly one -exclude flag:\n%s", usage)
+	}
 }

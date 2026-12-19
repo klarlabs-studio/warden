@@ -2,6 +2,8 @@ package steps
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 
@@ -9,10 +11,15 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 )
 
-// RebaseStep rebases the worktree onto the branch's INTEGRATION BASE so
-// conflicts surface inside the disposable worktree — never the developer's live
-// checkout (§4.3). A conflict is aborted cleanly and reported as a finding
-// rather than left half-applied.
+// RebaseStep checks the branch against its INTEGRATION BASE: a branch that
+// would conflict with it is refused with the commands to bring it up to date.
+//
+// It never rewrites the branch (#462). It used to rebase the worktree onto the
+// base, and warden then published the rebased commit in place of the one the
+// developer pushed: a history rewrite nobody asked for, which invalidates every
+// reviewed sha and drops merge commits the developer chose. The commit checked
+// is now always the commit pushed, and rewriting it stays the developer's own,
+// explicit act. The step keeps its name so existing configurations still load.
 type RebaseStep struct{}
 
 // NewRebaseStep returns the rebase step.
@@ -54,21 +61,75 @@ func (RebaseStep) Run(ctx context.Context, sc application.StepContext) (domain.S
 		}, nil
 	}
 
-	if out, err := gitOut(ctx, sc.WorktreeDir, "rebase", base); err != nil {
-		// Abort so the worktree is left clean; the run fails and the developer
-		// resolves the conflict before re-pushing.
-		_, _ = gitOut(ctx, sc.WorktreeDir, "rebase", "--abort")
+	// Histories with nothing in common (an orphan branch such as gh-pages)
+	// have nothing to merge: merge-tree refuses them, and so would a review.
+	if _, err := gitOut(ctx, sc.WorktreeDir, "merge-base", base, "HEAD"); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			why := "no history in common with " + base
+			return domain.StepResult{
+				Step: domain.StepRebase, Status: domain.StepPass,
+				Outcome: domain.StepSkipped, OutcomeReason: why,
+				Summary: "rebase: " + why + ", skipped",
+			}, nil
+		}
+	}
+
+	// Merge the base in memory: no commit, no ref, no worktree change.
+	out, err := gitOut(ctx, sc.WorktreeDir, "merge-tree", "--write-tree", "--name-only", "--no-messages", base, "HEAD")
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return domain.StepResult{
+			Step: domain.StepRebase, Status: domain.StepPass,
+			Summary: "behind " + base + " and merges cleanly; not rebased (warden checks the commit you push and never rewrites it)",
+		}, nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return domain.StepResult{
+			Step:     domain.StepRebase,
+			Status:   domain.StepFail,
+			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: conflictMessage(sc, base, out)}},
+			Summary:  "conflicts with " + base,
+		}, nil
+	default:
+		// Fail closed: an unchecked branch is not a branch that merges cleanly.
 		return domain.StepResult{
 			Step:   domain.StepRebase,
 			Status: domain.StepFail,
 			Findings: []domain.Finding{{
 				Severity: domain.SeverityHigh,
-				Message:  "rebase onto " + base + " failed: " + strings.TrimSpace(out),
+				Message:  "could not check the branch against " + base + " (git merge-tree --write-tree needs git 2.38 or later): " + strings.TrimSpace(out),
 			}},
-			Summary: "rebase failed",
+			Summary: "could not check against " + base,
 		}, nil
 	}
-	return domain.StepResult{Step: domain.StepRebase, Status: domain.StepPass, Summary: "rebased onto " + base}, nil
+}
+
+// conflictMessage names the conflicting files and the exact commands that
+// bring the branch up to date. The default keeps the published history (a
+// merge); rewriting it is offered only as the developer's own explicit act.
+func conflictMessage(sc application.StepContext, base, mergeTreeOut string) string {
+	remote := sc.Remote
+	if remote == "" {
+		remote = "origin"
+	}
+	branch := sc.Branch
+	if branch == "" {
+		branch = "this branch"
+	}
+	var files []string
+	for i, line := range strings.Split(strings.TrimSpace(mergeTreeOut), "\n") {
+		if line = strings.TrimSpace(line); i > 0 && line != "" {
+			files = append(files, line) // the first line is the merged tree's id
+		}
+	}
+	return fmt.Sprintf("%s conflicts with %s (%s). warden does not rebase or push for you; bring the branch up to date, resolve the conflict, and push again:\n"+
+		"  git fetch %s\n"+
+		"  git merge %s\n"+
+		"or, to rewrite the branch yourself:\n"+
+		"  git rebase %s\n"+
+		"  git push --force-with-lease",
+		branch, base, strings.Join(files, ", "), remote, base, base)
 }
 
 // resolveIntegrationBase names the ref this branch is meant to merge INTO, or

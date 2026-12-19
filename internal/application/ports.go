@@ -52,6 +52,11 @@ type Git interface {
 	// See Repo.DiffStats for what that overload cost.
 	DiffStats(base string) (domain.DiffStats, error)
 	StagedDiffStats() (domain.DiffStats, error)
+	// MergeBaseOf and DiffStatsBetween are MergeBase and DiffStats for a
+	// named commit instead of HEAD: a run that gates a merge result
+	// (Settings.Commit) measures that commit, not the checkout.
+	MergeBaseOf(commit, ref string) (string, error)
+	DiffStatsBetween(base, commit string) (domain.DiffStats, error)
 	// DefaultBranchRef is the remote's default head ("origin/main"): the
 	// integration point, and the only sensible diff base for a branch that has
 	// no upstream of its own yet.

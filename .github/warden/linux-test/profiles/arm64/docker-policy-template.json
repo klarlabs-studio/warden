@@ -6,10 +6,10 @@
       "steps": {
         "test": {
           "command": "/usr/local/bin/warden-linux-test",
-          "configuration_digest": "sha256:fec0307470714313d24b041827f6fa71b0ee995edcf98ccee9b9d457a598810c",
+          "configuration_digest": "sha256:28e77079621a3f5d8f77e4a821e63a5e129ba652fb77abd4900e92fc104ecae0",
           "context_digest": "",
           "inputs": null,
-          "image_id": "sha256:1d92983ef5a27e8d24ec4b7efe92f3d4d57f5d6bd320683350ec4c68a1098923",
+          "image_id": "sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d",
           "image_id_kind": "config",
           "platform": "linux/arm64",
           "network": "none"

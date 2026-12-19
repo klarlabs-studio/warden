@@ -94,11 +94,10 @@ func TestE2E_PushOfAMergeCommitIsNotRewritten(t *testing.T) {
 	}
 }
 
-// A branch behind its base whose own commit fast-forwards the remote. The gate's
-// rebase step would produce a commit that does NOT fast-forward it, so pushing
-// that would be a force-update nobody asked for. It must refuse, leave the
-// remote and the local branch alone, and say how to proceed.
-func TestE2E_GateNeverForcePushesARewriteOfItsOwn(t *testing.T) {
+// A branch behind its base whose own commit fast-forwards the remote (#409,
+// #462). The gate checks it against the base without rewriting it, so the
+// developer's own commit is what lands: no force-update, no refusal.
+func TestE2E_GateNeverRewritesABranchBehindItsBase(t *testing.T) {
 	h, remote := pushRepo(t)
 	published := publishFeature(t, h)
 	advanceMain(t, h)
@@ -108,22 +107,20 @@ func TestE2E_GateNeverForcePushesARewriteOfItsOwn(t *testing.T) {
 	tip := h.git("rev-parse", "HEAD")
 
 	out, code := h.gitTry("push", "origin", "feature")
-	if code == 0 {
-		t.Fatalf("a push the gate could only complete by force-updating the remote must not pass:\n%s", out)
+	if code != 0 {
+		t.Fatalf("a fast-forward push of a branch behind its base must pass, got %d:\n%s", code, out)
 	}
-	if got := remoteFeature(t, remote); got != published {
-		t.Fatalf("remote feature = %s, want it untouched at %s: the gate force-updated it:\n%s", got, published, out)
+	if _, c := h.gitTry("merge-base", "--is-ancestor", published, remoteFeature(t, remote)); c != 0 {
+		t.Fatalf("the remote no longer contains the published %s: the push rewrote it:\n%s", published, out)
+	}
+	if got := remoteFeature(t, remote); got != tip {
+		t.Fatalf("remote feature = %s, want the developer's %s:\n%s", got, tip, out)
 	}
 	if got := h.git("rev-parse", "feature"); got != tip {
 		t.Errorf("local feature moved to %s, want it left at the developer's %s", got, tip)
 	}
 	if st := h.git("status", "--porcelain", "--untracked-files=no"); st != "" {
-		t.Errorf("the refused push left the worktree dirty:\n%s", st)
-	}
-	for _, want := range []string{tip[:12], "force", "git merge"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the refusal should mention %q:\n%s", want, out)
-		}
+		t.Errorf("the push left the worktree dirty:\n%s", st)
 	}
 }
 

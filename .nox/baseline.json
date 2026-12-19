@@ -338,6 +338,549 @@
       "reason": "required: the shadow-plan job signs an attestation of the plan artifact (Sigstore via OIDC) that ci-shadow verifies; no repository write access",
       "owner": "warden-maintainers",
       "created_at": "2026-12-09T22:28:25.258935Z"
+    },
+    {
+      "fingerprint": "00f13966953ac1a6ead3c8ad6dceba708ce4f2c7ae1910e9b459ea295b26779e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228321Z"
+    },
+    {
+      "fingerprint": "08f6a17fa96693ccd906ae46d56f18f6d1f401220cb7173bb0f76078c329ad74",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228323Z"
+    },
+    {
+      "fingerprint": "0bd4907faab0be4456602bb350850d34d1aa50ded18b5c08e10b13e52485913f",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228325Z"
+    },
+    {
+      "fingerprint": "0c7eef3415548a2e35fdb595b2d9cdb93dcad487857b78d07ca61f92849924a5",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228326Z"
+    },
+    {
+      "fingerprint": "0cdc26fa4b36f545cb062ad347302bcf97dbfa87f5369d4b96145c08eeb76dfd",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228328Z"
+    },
+    {
+      "fingerprint": "1306845f06f3a6cc16d3134bc3042ba5f4b9c0ce0e5ec049982e4a67657bd4b9",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.22833Z"
+    },
+    {
+      "fingerprint": "13223fb0246f7a6b7203b218ff2009f9630669e08b25049ac7a9a2f6d75c7ae0",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228332Z"
+    },
+    {
+      "fingerprint": "1554779f54051ed4cc953890b28926756dc0e369313feb56b9b97364fb08f022",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228333Z"
+    },
+    {
+      "fingerprint": "1702df562e0d0df3ce9f360b4124c87a71a040e1a1519cea5e144a13cba04889",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228335Z"
+    },
+    {
+      "fingerprint": "310996e13bd99aa1229655c5e057c91701e6cae0d753be87694b52aefb93bd4c",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228337Z"
+    },
+    {
+      "fingerprint": "39e7ba30c70966eeace142a08771def66dac32f402139c5ebd6a9fab81210611",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228338Z"
+    },
+    {
+      "fingerprint": "40e28739436bb8c4bd31332a05d0e3c97cf488a36e9d5770f6725b8c8ab0664d",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.22834Z"
+    },
+    {
+      "fingerprint": "43a8e61d0e3fc38778022e94e57ba901d34552bc3feee15dce9274b6d02c41cf",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228342Z"
+    },
+    {
+      "fingerprint": "4dc143b694bf41cd8cb079bb48728310f1dbf6222c31e55eb08f4221a94bf22a",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228343Z"
+    },
+    {
+      "fingerprint": "5df43290f03cbafa3188e417dd467ef3405a38558ddc5e5f20c5055893c34623",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228345Z"
+    },
+    {
+      "fingerprint": "6376292581866a530d0df8b3db35c68073e7331405aa937f9896f70e969e213d",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228347Z"
+    },
+    {
+      "fingerprint": "6b3a7f33a91e8cefae44870026de6c3c058030c9172893bd8299a110ccb98ab5",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228348Z"
+    },
+    {
+      "fingerprint": "73163360e69ecc204bbf55e896721f97f03aa8b12a83ea465bda6e04b3edb11a",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.22835Z"
+    },
+    {
+      "fingerprint": "7a4405e97a1d3f5d1dd7219441d5627abb4f3513ce00a0e828a79fe09f83a380",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228352Z"
+    },
+    {
+      "fingerprint": "7a4412957874fdd1968010291cd54be70be9a0168825c8d5daa8a4c669cede30",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228354Z"
+    },
+    {
+      "fingerprint": "7a55895f8c0bb967ab7243fa92a2336f7bdb6461a7d1ad520b71ba39de38ff5e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228355Z"
+    },
+    {
+      "fingerprint": "85a484c599abdff632afbb0bf0899c5d9a88d1e6c3abfce10f7018aa570646bf",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228357Z"
+    },
+    {
+      "fingerprint": "86b8a530b62954063f41a8604b18195d10bf895bc3d6466d1f631073040849e4",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228359Z"
+    },
+    {
+      "fingerprint": "89cd573a2f69148cfe23718077790416d7641dc1cb17e2f988c9c1a578751e5d",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.22836Z"
+    },
+    {
+      "fingerprint": "8acc2b2b4e579689000278d241e0198c1e164c0ecc42ba625ea20e1b698487c6",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228362Z"
+    },
+    {
+      "fingerprint": "90e450d0a69f68fb51c9741c1d530389c1d6cf812aa6baa325538486c7e23a7d",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228364Z"
+    },
+    {
+      "fingerprint": "95e017227fa8406099de9ba78e4040a6741fb8d3ce21ba0e6ff0afc9d257cff4",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228366Z"
+    },
+    {
+      "fingerprint": "9e13e54b44476ecc63d5d257f3951abbdded0ac2308c22e10526028f70883051",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228368Z"
+    },
+    {
+      "fingerprint": "a3222d73a980440e9e02e3bce8da50be844cc0fc31eda39eeb47863cb1b69121",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228369Z"
+    },
+    {
+      "fingerprint": "a5fc59bbfa024dd6a7393bc44c274fbb9f301ed7b2d236c77a79deee0ebf4b80",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228372Z"
+    },
+    {
+      "fingerprint": "aaf68ec0f618a39fd509f8190c611d4cfab56fd24cb96d9591dab3132484e75e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228373Z"
+    },
+    {
+      "fingerprint": "ba0809862579c22b7991a643aa2e7046832637f91c699b07a1ecfb4cac333bb2",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228375Z"
+    },
+    {
+      "fingerprint": "bd56949c82a61ae0d9503ad09fa6f4108ff0c4388d6441c4396ad8554764b5c2",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228378Z"
+    },
+    {
+      "fingerprint": "bdb9f6816f25ac6edf636026531c437a25f6bb13a2647f85bdd96548f3dfd5b5",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.22838Z"
+    },
+    {
+      "fingerprint": "c60f9c2399bf39759eea86647cf8dccae6373c850a52947b94c2409b91828b1b",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228382Z"
+    },
+    {
+      "fingerprint": "c6f6dcb600b02b10ec5130c1ff1e4a73af94a2d23bd64774c883672adc6154f5",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228384Z"
+    },
+    {
+      "fingerprint": "cb363e63490bc65262be74ffea41ed2a8d1562c1edb6d69d414c5e23c0713189",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228386Z"
+    },
+    {
+      "fingerprint": "ccd5d1be3bfd5e1cee6dc6ecc5677ab5d1ad9534cd3f8da31dc157263a0e4b76",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228392Z"
+    },
+    {
+      "fingerprint": "cdf3f3e395af2c29ca0fca59bcc60bd265feecb39ca2517b06dea6e9bc05b797",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228394Z"
+    },
+    {
+      "fingerprint": "d62e5fee761202e51fdbd42a891cc5f8284d2182ffe4c6de22fa3292e65754e3",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228396Z"
+    },
+    {
+      "fingerprint": "da00113b27bc96310018d215877323ddcc78a0e20520cf5d71553f71a8dce902",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228398Z"
+    },
+    {
+      "fingerprint": "da7a8bd99421de641e1e396f0e3e7f54e38d3a03fb04bd80b7428ab682ad31dd",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.2284Z"
+    },
+    {
+      "fingerprint": "db3b82a67fe279a4fb64de998bdc1c55f388b4c1c9a51f71148201b11d0ef894",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228403Z"
+    },
+    {
+      "fingerprint": "dfdf175af02265101fc4885316a615674d1fde837d33f2397a0308b27efa3746",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228405Z"
+    },
+    {
+      "fingerprint": "e1e5d559ba581c8e4bdbd0fedc9ab2dafeeb0aee952710b7a3a0501c9e610c3a",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228407Z"
+    },
+    {
+      "fingerprint": "e702857a14ed2d0169750f8cdaff59d0436e57c4bf9c7da54df9f9cf3c9dac40",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.22841Z"
+    },
+    {
+      "fingerprint": "ea91247ab2f7c244f676713e85e56846f1ba218dcd7166f492f560f254a119a4",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228412Z"
+    },
+    {
+      "fingerprint": "eaad53e5484cb20cf1a7e5a3f620eefbff7b76650212437b62d45d0c99336b9c",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228415Z"
+    },
+    {
+      "fingerprint": "ed9203b0b44038452c72d7a33597c50c6ebabe1e05f501efd55e12a8126fd93d",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228417Z"
+    },
+    {
+      "fingerprint": "f3306071b818642494b00bf7d7ade20e99f8da639954c785c568b3e3bfd8fa0a",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228419Z"
+    },
+    {
+      "fingerprint": "fbffca2458b18001fae9c3b779edc8c388890132acdf0070cdf695456613ffb0",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228422Z"
+    },
+    {
+      "fingerprint": "fc3e6a6704a5388343e006ea0b61b7a10dde4db3d850e750285167cd136cf248",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228424Z"
+    },
+    {
+      "fingerprint": "ff096195f8c7a47d13b9e99ea331d2a8f1104517977a1011b935abe4b672ccf1",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: linux-libc-dev 6.1.194-1 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 6.1.195-1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Headers only, no kernel in the image. Remove once upstream golang:1.26.x-bookworm carries linux \u003e= 6.1.195-1 (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.228427Z"
+    },
+    {
+      "fingerprint": "d07c624374d77d9c64d2c7e3b120e795f638fdd5e91b0b4487c2595e3ab72a6c",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "VEX fixed: CVE-2026-150246 (shadow usermod --prefix). shadow 1:4.13+dfsg1-1+deb12u2 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 1:4.13.1+dfsg1-0+deb12u1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Remove once upstream golang:1.26.x-bookworm carries it (#444).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-18T20:17:34.260751Z"
+    },
+    {
+      "fingerprint": "0fe2d0c176ccbcaabc3fa65b88c816fcd0ecb7e3ada4192d1e3dcb467b6565f1",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive (Nox-HQ/nox#1310): internal/infrastructure/steps/shell.go runs a shell step's configured command (commands: in .warden.yaml). Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T08:55:08.397212Z"
+    },
+    {
+      "fingerprint": "73d58388f1bd5d990cbb23d660ec365053e2a56f96237b3923a4f103a078637f",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive (Nox-HQ/nox#1310): internal/infrastructure/steps/agent.go runs the configured agent command of an agent step (.warden.yaml). Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T08:55:08.457154Z"
+    },
+    {
+      "fingerprint": "31a4ade5c60776bec6670095981a26623526d66a68f2c2efaa798d93205d8e25",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive (Nox-HQ/nox#1310): internal/cli/cmd_watch.go reruns the configured pre-commit commands (.warden.yaml) on save for warden watch. Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T08:55:08.514818Z"
+    },
+    {
+      "fingerprint": "44f7e899839063ad4e70536bc19ec0110aec77920dfadb658404bf89c843bbb2",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published images carry the fix and are the ones CI runs: Publish Linux test image run 50526914076 (attempt 1) from main b434168, amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9 (config sha256:e588dcc8316594936eced2b8a8fbd31127f6a7c7e56b75facf79c3c62a23d7e8), arm64 @sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9 (config sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d), both cosign-signed by linux-test-image.yml@refs/heads/main, each with libexpat1 2.5.0-1+deb12u6 read by dpkg-query inside the image.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T18:31:37.587012Z",
+      "expires_at": "2027-01-02T00:00:00Z"
+    },
+    {
+      "fingerprint": "10863c98c7a096a07a9058bf13e46c3ddfb06d8203bbe9215d9ae6b5210b8da7",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published images carry the fix and are the ones CI runs: Publish Linux test image run 50526914076 (attempt 1) from main b434168, amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9 (config sha256:e588dcc8316594936eced2b8a8fbd31127f6a7c7e56b75facf79c3c62a23d7e8), arm64 @sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9 (config sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d), both cosign-signed by linux-test-image.yml@refs/heads/main, each with libexpat1 2.5.0-1+deb12u6 read by dpkg-query inside the image.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T18:31:37.587015Z",
+      "expires_at": "2027-01-02T00:00:00Z"
+    },
+    {
+      "fingerprint": "fd5465e2677dacad2520e35679460b82f380414ba4b451b79d66a40ea038361e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published images carry the fix and are the ones CI runs: Publish Linux test image run 50526914076 (attempt 1) from main b434168, amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9 (config sha256:e588dcc8316594936eced2b8a8fbd31127f6a7c7e56b75facf79c3c62a23d7e8), arm64 @sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9 (config sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d), both cosign-signed by linux-test-image.yml@refs/heads/main, each with libexpat1 2.5.0-1+deb12u6 read by dpkg-query inside the image.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T18:31:37.587017Z",
+      "expires_at": "2027-01-02T00:00:00Z"
     }
   ]
 }

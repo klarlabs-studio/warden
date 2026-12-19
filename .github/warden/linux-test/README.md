@@ -154,6 +154,38 @@ images' versions as critical/high. Run `48267150320` republished both
 architectures from `6b6dc38` (#415, v0.48.0) on `golang:1.26.12-bookworm`: Go
 1.26.12 and linux-libc-dev 6.1.194-1, which clear the standard-library and
 kernel-headers advisories reported against the previous images.
+On 2026-12-16 new Debian advisories made that base stale again (#444):
+`linux` 6.1.194-1 (53 high/critical, fixed in 6.1.195-1) and `shadow`
+1:4.13+dfsg1-1+deb12u2 (CVE-2026-150246, fixed in 1:4.13.1+dfsg1-0+deb12u1).
+Both fixes are in bookworm-security, but upstream had not rebuilt
+`golang:1.26.12-bookworm`, so no newer digest existed to pin. Run `50369224235`
+republished both architectures from `5718ab6` (amd64
+`sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4`,
+arm64 `sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a`);
+each image's `/opt/warden-distro-packages.txt` records the fixed versions,
+installed by the recipe's `apt-get upgrade`. nox reads the base image, not the
+published one, so the 54 findings are waived in `.nox/baseline.json` as fixed,
+citing that run and those digests. Those images are now the pinned ones: the
+profiles, receipts (byte-identical to the run's `receipt.json`), policy
+templates and the CI contract name them. Read from each image's
+`/var/lib/dpkg/status` (amd64) and package receipt (both), they also carry
+glibc 2.36-9+deb12u15 and util-linux 2.38.1-5+deb12u4, which the earlier
+baseline entries for those packages require. Before this re-pin, CI ran the run
+`48267150320` images, which carry none of the fixes the waivers describe. Once
+upstream ships a base that carries the fixes, bump the `FROM` digest and drop
+those entries.
+On 2026-12-19 three expat advisories followed (DEBIAN-CVE-2026-113351,
+-117610, -118370; expat 2.5.0-1+deb12u5, fixed in 2.5.0-1+deb12u6). Upstream's
+rebuilt `golang:1.26.12-bookworm` (`d82c8c8...`) still shipped deb12u5, so the
+recipe pins `libexpat1=2.5.0-1+deb12u6` (#458). Run `50526914076` republished
+both architectures from `b434168` (amd64
+`sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9`,
+arm64 `sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9`).
+Both carry libexpat1 2.5.0-1+deb12u6, read with `dpkg-query` inside each image,
+along with every fix above, and are now the pinned images. The three findings
+are waived in `.nox/baseline.json` as expiring entries (2027-01-02) that cite
+this run and these digests; drop them with the `FROM` bump to a base that ships
+deb12u6, and drop the recipe's pin then too.
 
 ## Independently prepare per-commit expectations
 
@@ -175,7 +207,7 @@ Pull the pinned image before running Warden; hook validation never needs to
 download a runtime or image. For Apple silicon:
 
 ```sh
-container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:8fea9e69545bae8c95483f745dbf2f164eef4ad77b6da29073ce18318db818e2
+container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9
 # In a disposable checkout, copy profiles/arm64/.warden.yaml to .warden.yaml,
 # commit it, then run the test-only pre-push gate.
 warden run pre-push --attest-only
@@ -229,7 +261,7 @@ production job or measured CI savings. Cross-architecture compiler failures on
 an Apple silicon host cannot substitute for this native execution.
 
 The read-only `Verify protected test reuse` job builds the verifier and preparer
-from reviewed commit `14f3fdaaa3c746c10fd447ec4203d25252ae494a`, outside the
+from reviewed commit `b5f00a1f8c99d88c0b8a2c8961af444cb0fdfb0b`, outside the
 candidate checkout. It executes no candidate code. Its protected amd64 Docker
 policy and publication receipt must match the exact contract supplied to shared
 CI: image, config identity, platform, command, network and publisher.

@@ -115,6 +115,22 @@ type fakeGit struct {
 	ancestors      []AnchorCandidate
 	anchorSearches []string
 	anchorErr2     error
+	// seededAt records the revision each pre-push worktree was seeded at;
+	// mergeBasesOf and diffsBetween record the commit-relative questions a
+	// run of Settings.Commit asks, as "commit ref" and "base..commit".
+	seededAt     []string
+	mergeBasesOf []string
+	diffsBetween []string
+}
+
+func (g *fakeGit) MergeBaseOf(commit, ref string) (string, error) {
+	g.mergeBasesOf = append(g.mergeBasesOf, commit+" "+ref)
+	return "base", nil
+}
+
+func (g *fakeGit) DiffStatsBetween(base, commit string) (domain.DiffStats, error) {
+	g.diffsBetween = append(g.diffsBetween, base+".."+commit)
+	return domain.DiffStats{FilesTouched: 1, LinesChanged: 2, Paths: []string{"main.txt"}}, nil
 }
 
 func (g *fakeGit) Root() string                   { return g.root }
@@ -172,7 +188,8 @@ func (g *fakeGit) EmptyTree() (string, error) {
 }
 func (g *fakeGit) StagedDiffStats() (domain.DiffStats, error)  { return domain.DiffStats{}, nil }
 func (g *fakeGit) SeedWorktreeFromHead(bool) (Worktree, error) { return g.wt, nil }
-func (g *fakeGit) SeedWorktreeFromBranch(string, bool) (Worktree, error) {
+func (g *fakeGit) SeedWorktreeFromBranch(ref string, _ bool) (Worktree, error) {
+	g.seededAt = append(g.seededAt, ref)
 	return g.wt, nil
 }
 func (g *fakeGit) FastForwardTo(_, _, _ string) error { return g.ffErr }

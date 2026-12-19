@@ -53,7 +53,7 @@ func gitCapture(t *testing.T, dir string, args ...string) string {
 // up to date with the base branch". `origin/feature` now holds the commit that
 // was just replaced, so rebasing onto it would replay MAIN's commits onto a
 // superseded tip and fail on main's own conflicts.
-func TestRebaseStep_LocallyRebasedBranchStillRebases(t *testing.T) {
+func TestRebaseStep_LocallyRebasedBranchIsCheckedAgainstItsBase(t *testing.T) {
 	work := repoWithRemote(t)
 
 	// A feature branch, pushed.
@@ -95,7 +95,7 @@ func TestRebaseStep_LocallyRebasedBranchStillRebases(t *testing.T) {
 	}
 	// Already current with main, so the rebase changed nothing.
 	if now := gitCapture(t, work, "rev-parse", "HEAD"); now != rebased {
-		t.Errorf("HEAD moved from %s to %s; rebasing onto main should be a no-op here", rebased, now)
+		t.Errorf("HEAD moved from %s to %s; the step must never move HEAD", rebased, now)
 	}
 }
 

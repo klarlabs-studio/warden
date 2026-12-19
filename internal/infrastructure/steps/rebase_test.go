@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -60,47 +61,99 @@ func TestRebaseStepNoUpstream(t *testing.T) {
 	}
 }
 
-func TestRebaseStepCleanRebase(t *testing.T) {
+// behindBase builds feature one commit ahead of main's old tip, with main
+// advanced by a commit feature lacks; upstream tracks main. conflict makes
+// both sides edit README.md.
+func behindBase(t *testing.T, conflict bool) string {
+	t.Helper()
 	dir := newGitRepo(t)
-
-	// Build an upstream that has advanced with a non-conflicting commit, and a
-	// feature branch tracking it that adds a different file. Rebasing the feature
-	// branch onto the advanced upstream should apply cleanly.
 	runGit(t, dir, "branch", "upstream", "main")
 	runGit(t, dir, "checkout", "-q", "-b", "feature", "main")
-	// Configure feature's upstream to the local upstream branch.
 	runGit(t, dir, "branch", "--set-upstream-to=upstream", "feature")
-
-	// Advance upstream with its own file.
 	runGit(t, dir, "checkout", "-q", "upstream")
-	if err := os.WriteFile(filepath.Join(dir, "up.txt"), []byte("up\n"), 0o644); err != nil {
+	upFile := "up.txt"
+	if conflict {
+		upFile = "README.md"
+	}
+	if err := os.WriteFile(filepath.Join(dir, upFile), []byte("upstream\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, dir, "add", "up.txt")
+	runGit(t, dir, "add", upFile)
 	runGit(t, dir, "commit", "-q", "-m", "upstream advance")
-
-	// Add a distinct commit on feature.
 	runGit(t, dir, "checkout", "-q", "feature")
-	if err := os.WriteFile(filepath.Join(dir, "feat.txt"), []byte("feat\n"), 0o644); err != nil {
+	featFile := "feat.txt"
+	if conflict {
+		featFile = "README.md"
+	}
+	if err := os.WriteFile(filepath.Join(dir, featFile), []byte("feature\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, dir, "add", "feat.txt")
+	runGit(t, dir, "add", featFile)
 	runGit(t, dir, "commit", "-q", "-m", "feature work")
+	return dir
+}
+
+// #462: the gate never rewrites the branch it was handed. A branch behind its
+// base that merges cleanly passes as it is: the commit checked is the commit
+// the developer pushes.
+func TestRebaseStepNeverRewritesABranchBehindItsBase(t *testing.T) {
+	dir := behindBase(t, false)
+	before := gitHead(t, dir)
 
 	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
+	if after := gitHead(t, dir); after != before {
+		t.Fatalf("the step moved HEAD from %s to %s: it rewrote the branch", before, after)
+	}
 	if res.Status != domain.StepPass {
 		t.Fatalf("status = %s, want pass; summary=%q findings=%+v", res.Status, res.Summary, res.Findings)
 	}
-	if !strings.Contains(res.Summary, "rebased onto") {
-		t.Errorf("summary = %q, want it to mention rebased onto", res.Summary)
+	if !strings.Contains(res.Summary, "upstream") || !strings.Contains(res.Summary, "not rebased") {
+		t.Errorf("summary = %q, want it to name the base and say the branch was not rebased", res.Summary)
 	}
-	// After the rebase the upstream file must be present in the worktree.
-	if _, err := os.Stat(filepath.Join(dir, "up.txt")); err != nil {
-		t.Errorf("upstream file missing after rebase: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, "up.txt")); err == nil {
+		t.Error("the base's file appeared in the worktree: the branch was rewritten")
 	}
+}
+
+// A branch that conflicts with its base is refused with the exact commands to
+// bring it up to date, and left exactly as it was.
+func TestRebaseStepRefusesAConflictWithTheCommandAndLeavesTheBranch(t *testing.T) {
+	dir := behindBase(t, true)
+	before := gitHead(t, dir)
+
+	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if after := gitHead(t, dir); after != before {
+		t.Fatalf("the step moved HEAD from %s to %s", before, after)
+	}
+	if res.Status != domain.StepFail || len(res.Findings) == 0 {
+		t.Fatalf("want a failing step with a finding, got status=%s findings=%+v", res.Status, res.Findings)
+	}
+	msg := res.Findings[0].Message
+	for _, want := range []string{"conflicts with upstream", "git merge upstream", "git rebase upstream", "git push --force-with-lease", "README.md"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the refusal should contain %q:\n%s", want, msg)
+		}
+	}
+	if st := gitStatus(t, dir); st != "" {
+		t.Errorf("the refused step left the worktree dirty:\n%s", st)
+	}
+}
+
+func gitStatus(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "status", "--porcelain")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // An attest-only run attests the commit it was handed. Rebasing it would check
@@ -199,4 +252,58 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v", args, err)
 	}
 	return string(out)
+}
+
+// An orphan branch shares no history with the base: nothing to check, so the
+// step skips and says why, and changes nothing.
+func TestRebaseStepSkipsABranchWithNoHistoryInCommon(t *testing.T) {
+	dir := newGitRepo(t)
+	runGit(t, dir, "branch", "upstream", "main")
+	runGit(t, dir, "checkout", "-q", "--orphan", "pages")
+	runGit(t, dir, "rm", "-rq", "--cached", ".")
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("pages\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, dir, "add", "index.html")
+	runGit(t, dir, "commit", "-q", "-m", "pages")
+	runGit(t, dir, "branch", "--set-upstream-to=upstream", "pages")
+	before := gitHead(t, dir)
+
+	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if after := gitHead(t, dir); after != before {
+		t.Fatalf("the step moved HEAD from %s to %s", before, after)
+	}
+	if res.Status != domain.StepPass || res.Outcome != domain.StepSkipped || !strings.Contains(res.OutcomeReason, "no history in common") {
+		t.Errorf("want a skipped pass naming the missing common history, got status=%s outcome=%q reason=%q", res.Status, res.Outcome, res.OutcomeReason)
+	}
+}
+
+// A git that cannot run the check (older than 2.38, no merge-tree
+// --write-tree) fails the step: an unchecked branch is not a clean one.
+func TestRebaseStepFailsClosedWhenGitCannotCheck(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake git is a POSIX shell script")
+	}
+	dir := behindBase(t, false)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	bin := t.TempDir()
+	fake := "#!/bin/sh\nif [ \"$1\" = merge-tree ]; then echo \"error: unknown option \\`write-tree'\" >&2; exit 129; fi\nexec \"" + realGit + "\" \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != domain.StepFail || len(res.Findings) == 0 || !strings.Contains(res.Findings[0].Message, "git 2.38") {
+		t.Errorf("want a failing step that names the git it needs, got status=%s findings=%+v", res.Status, res.Findings)
+	}
 }
