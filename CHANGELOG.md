@@ -6,6 +6,18 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **The pre-push gate never rebases or pushes on its own (#462).** The
+  `rebase` step used to rebase a branch that was behind its base, and warden
+  then pushed the rebased commit in place of the one you pushed, moving your
+  local branch with it: a history rewrite nobody asked for, which invalidates
+  reviewed commits and drops merge commits. The step now checks the branch
+  against its base in memory (`git merge-tree`) and changes nothing. A branch
+  that merges cleanly is pushed as you made it, by git; one that conflicts is
+  refused with the conflicting files and the exact commands (`git merge
+  <base>`, or `git rebase <base>` then `git push --force-with-lease`). A
+  fast-forward push of a branch behind its base, which 0.48.2 refused, now
+  passes. The step keeps its name, so configurations are unchanged. It needs
+  git 2.38 or later, and fails closed with an older git.
 - **Pinned note objects for lent proofs (kiln#239).** `warden verify
   --proof-key tree|equivalent --note-object <oid>` judges exactly that note
   object, read from the object store ignoring replace refs, instead of what
