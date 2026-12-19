@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash"
 	"path/filepath"
@@ -485,8 +486,17 @@ func (r *Repo) CommitsSince(ref, adoptionSHA string) ([]string, error) {
 // independent of history or commit metadata. Two commits with the same TreeSHA
 // have byte-identical working trees, which is what lets a squash-merge commit be
 // re-attested from the already-validated commit it reproduces.
+//
+// The commit is read hash-verified (warden#456), and its tree named from its
+// own bytes: a tree-keyed proof is lent on this answer.
 func (r *Repo) TreeSHA(commit string) (string, error) {
-	return r.runObjects("rev-parse", commit+"^{tree}")
+	o, err := r.openObjects()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = o.Close() }()
+	tree, _, err := r.commitOf(o, commit)
+	return tree, err
 }
 
 // FileAtRef returns the bytes of the repo-relative path as committed at ref.
@@ -496,15 +506,89 @@ func (r *Repo) TreeSHA(commit string) (string, error) {
 // matching git's object namespace. This reads committed bytes at a trusted ref
 // (a range gate's base), never the working tree it is checking.
 func (r *Repo) FileAtRef(ref, path string) (data []byte, found bool, err error) {
-	// objectsCmd: the bytes committed at ref, not what a replace ref or a
-	// graft shows in its place. Trust decisions read configuration here (a base's
-	// commit_scoped: list, a range gate's policy).
-	args := []string{"show", ref + ":" + path}
-	out, err := runCmd(objectsCmd(r.Dir, args...), args)
+	// Read hash-verified, commit, trees and blob (warden#456): trust decisions
+	// read configuration here (a base's tree_safe and commit_scoped lists, a
+	// range gate's policy), and git does not check the objects behind
+	// `show ref:path`. A ref that does not resolve, or names no commit, and a
+	// path that is not there are "not found", as before; bytes that do not
+	// hash to their id are an error, never "no committed policy".
+	o, err := r.openObjects()
 	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = o.Close() }()
+	oid, err := r.resolveObject(ref)
+	if err != nil || oid == "" {
 		return nil, false, nil
 	}
-	return []byte(out), true, nil
+	_, content, err := o.peelCommit(oid)
+	var mismatch *HashMismatchError
+	switch {
+	case errors.As(err, &mismatch):
+		return nil, false, err
+	case err != nil:
+		return nil, false, nil // missing, or not a commit: nothing committed there
+	}
+	tree, _, err := commitHeaders(content)
+	if err != nil {
+		return nil, false, err
+	}
+	return r.fileInTree(o, tree, path)
+}
+
+// fileInTree walks tree to path, every object read verified.
+func (r *Repo) fileInTree(o *objectReader, tree, path string) (data []byte, found bool, err error) {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		if part == "" || part == "." || part == ".." {
+			return nil, false, nil
+		}
+		typ, content, err := o.read(tree)
+		if errors.Is(err, errObjectMissing) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		if typ != "tree" {
+			return nil, false, fmt.Errorf("git: %s is a %s, not a tree", tree, typ)
+		}
+		entries, err := treeEntries(o.format, content)
+		if err != nil {
+			return nil, false, err
+		}
+		var entry *treeEntry
+		for j := range entries {
+			if entries[j].name == part {
+				entry = &entries[j]
+				break
+			}
+		}
+		switch {
+		case entry == nil:
+			return nil, false, nil
+		case i < len(parts)-1:
+			if !entryIsTree(entry.mode) {
+				return nil, false, nil
+			}
+			tree = entry.oid
+		case !entryIsFile(entry.mode):
+			return nil, false, fmt.Errorf("git: %s is not a file", path)
+		default:
+			typ, data, err := o.read(entry.oid)
+			if errors.Is(err, errObjectMissing) {
+				return nil, false, nil
+			}
+			if err != nil {
+				return nil, false, err
+			}
+			if typ != "blob" {
+				return nil, false, fmt.Errorf("git: %s is a %s, not a file", path, typ)
+			}
+			return data, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 // NotedCommits returns the commits that carry a refs/notes/warden record — the
@@ -756,9 +840,14 @@ func hashHexLen(format string) int {
 	return 0
 }
 
-// blobID is git's object id of a blob holding content, in format: the hash
-// of "blob <length>\x00" followed by the content.
+// blobID is git's object id of a blob holding content, in format.
 func blobID(format string, content []byte) string {
+	return objectID(format, "blob", content)
+}
+
+// objectID is git's object id of an object of type typ holding content, in
+// format: the hash of "<type> <length>\x00" followed by the content.
+func objectID(format, typ string, content []byte) string {
 	var h hash.Hash
 	if format == "sha256" {
 		h = sha256.New()
@@ -770,7 +859,7 @@ func blobID(format string, content []byte) string {
 		h = sha1.New() //nolint:gosec // git's object id, not a security primitive chosen here
 	}
 	// hash.Hash.Write never returns an error.
-	_, _ = fmt.Fprintf(h, "blob %d\x00", len(content))
+	_, _ = fmt.Fprintf(h, "%s %d\x00", typ, len(content))
 	_, _ = h.Write(content)
 	return hex.EncodeToString(h.Sum(nil))
 }

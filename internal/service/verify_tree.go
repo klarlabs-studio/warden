@@ -8,6 +8,7 @@ import (
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/infrastructure/git"
 )
 
 // TreeProofOptions are the caller's trusted inputs to a tree-keyed verify
@@ -240,26 +241,47 @@ func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerp
 
 // pushDiff is the diff a pre-push gate of commit on branch measures, with the
 // same base fallbacks as Runner.diffForRisk and Runner.firstPushBase.
+// Its walks run over hash-verified objects only (warden#456): the diff and
+// risk feed the effective policy a lent proof's fingerprint must match.
 func (s *Service) pushDiff(commit, branch, prBase string) (domain.DiffStats, error) {
-	base, err := s.repo.MergeBaseOf(commit, s.remote+"/"+branch)
+	base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+branch)
+	if tampered(err) {
+		return domain.DiffStats{}, err
+	}
 	if err != nil || base == "" {
 		base, err = s.firstPushBaseOf(commit, prBase)
 		if err != nil {
 			return domain.DiffStats{}, err
 		}
 	}
-	return s.repo.DiffStatsBetween(base, commit)
+	return s.repo.VerifiedDiffStatsBetween(base, commit)
+}
+
+// tampered says err is an object whose bytes are another object's. It is
+// never "no merge base": falling back to another base would let a forged
+// commit choose the diff the fingerprint is computed from.
+func tampered(err error) bool {
+	var mismatch *git.HashMismatchError
+	return errors.As(err, &mismatch)
 }
 
 func (s *Service) firstPushBaseOf(commit, prBase string) (string, error) {
 	if prBase = strings.TrimSpace(prBase); prBase != "" {
-		if base, err := s.repo.MergeBaseOf(commit, s.remote+"/"+prBase); err == nil && base != "" {
+		base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+prBase)
+		if tampered(err) {
+			return "", err
+		}
+		if err == nil && base != "" {
 			return base, nil
 		}
 	}
 	if ref, err := s.repo.DefaultBranchRef(s.remote); err == nil {
 		if ref = strings.TrimSpace(ref); ref != "" {
-			if base, err := s.repo.MergeBaseOf(commit, ref); err == nil && base != "" {
+			base, err := s.repo.VerifiedMergeBaseOf(commit, ref)
+			if tampered(err) {
+				return "", err
+			}
+			if err == nil && base != "" {
 				return base, nil
 			}
 		}
