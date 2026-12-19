@@ -2,8 +2,12 @@ package git
 
 import (
 	"bytes"
+	"crypto/sha1" //nolint:gosec // git object ids
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"hash"
 	"path/filepath"
 	"strings"
 
@@ -681,28 +685,94 @@ func (r *Repo) CommitSignature(sha string) (keyID, fingerprint string, good bool
 
 // ReadNoteObject returns the run record stored in the note object oid, read
 // from the object store alone: no notes ref is consulted (kiln#239). oid must
-// be a full object id, not a revision, and must name a blob; replace refs are
-// ignored, so the bytes judged are the object's own.
-func (r *Repo) ReadNoteObject(oid string) (*domain.RunRecord, error) {
+// be a full object id of this repository's object format, not a revision, and
+// must name a blob; replace refs are ignored.
+//
+// The object is read once, and its bytes must hash to oid. git does not
+// verify a loose object on read: a process that can write .git/objects can
+// put another object's file under oid's path, and git then serves that
+// object's bytes as oid's. Without the check, warden would judge one note
+// while reporting another as the one it proved. One read also leaves no
+// window between learning the object's type and reading its content.
+func (r *Repo) ReadNoteObject(oid string) (*NoteObject, error) {
 	if !IsObjectID(oid) {
 		return nil, fmt.Errorf("git: note object %q is not a full object id", oid)
 	}
-	kind, err := r.runObjects("cat-file", "-t", oid)
+	format, err := r.ObjectFormat()
 	if err != nil {
-		return nil, fmt.Errorf("git: note object %s cannot be read: %w", oid, err)
+		return nil, err
 	}
-	if kind != "blob" {
-		return nil, fmt.Errorf("git: note object %s is a %s, not a note", oid, kind)
+	if len(oid) != hashHexLen(format) {
+		return nil, fmt.Errorf("git: note object %s is not a %s object id, the format of this repository", oid, format)
 	}
-	out, err := r.runObjects("cat-file", "blob", oid)
+	// cat-file blob refuses anything that is not a blob: one read is the
+	// type check and the content together.
+	out, err := runCmd(objectsCmd(r.Dir, "cat-file", "blob", oid), []string{"cat-file", "blob", oid})
 	if err != nil {
-		return nil, fmt.Errorf("git: note object %s cannot be read: %w", oid, err)
+		return nil, fmt.Errorf("git: note object %s cannot be read as a note (a blob): %w", oid, err)
+	}
+	content := []byte(out)
+	hashed := blobID(format, content)
+	if hashed != oid {
+		return nil, fmt.Errorf("git: note object %s does not hash to its id: the object store holds the bytes of blob %s under it, so it is refused", oid, hashed)
 	}
 	var rec domain.RunRecord
-	if err := json.Unmarshal([]byte(out), &rec); err != nil {
+	if err := json.Unmarshal(content, &rec); err != nil {
 		return nil, fmt.Errorf("git: note object %s is not a run record: %w", oid, err)
 	}
-	return &rec, nil
+	return &NoteObject{Record: &rec, HashedID: hashed}, nil
+}
+
+// NoteObject is a note object as ReadNoteObject read it.
+type NoteObject struct {
+	Record *domain.RunRecord
+	// HashedID is the blob id recomputed from the bytes read. It is what
+	// lets a verdict say the object was hash-verified: a caller compares it
+	// with the id it asked for, so only a read that hashed can make the claim.
+	HashedID string
+}
+
+// ObjectFormat is the repository's object format: "sha1" or "sha256".
+func (r *Repo) ObjectFormat() (string, error) {
+	format, err := r.run("rev-parse", "--show-object-format")
+	if err != nil {
+		return "", fmt.Errorf("git: object format: %w", err)
+	}
+	if hashHexLen(format) == 0 {
+		return "", fmt.Errorf("git: unknown object format %q", format)
+	}
+	return format, nil
+}
+
+// hashHexLen is the length of a full object id in format, or 0 for a format
+// warden does not know.
+func hashHexLen(format string) int {
+	switch format {
+	case "sha1":
+		return 40
+	case "sha256":
+		return 64
+	}
+	return 0
+}
+
+// blobID is git's object id of a blob holding content, in format: the hash
+// of "blob <length>\x00" followed by the content.
+func blobID(format string, content []byte) string {
+	var h hash.Hash
+	if format == "sha256" {
+		h = sha256.New()
+	} else {
+		// A sha1 repository's object ids are SHA-1: verifying one needs
+		// SHA-1, and nothing stronger can stand in. Substituting another
+		// object under an existing id takes a second preimage.
+		// nox:ignore CRYPTO-001 -- git's sha1 object format dictates the hash; checked, not chosen
+		h = sha1.New() //nolint:gosec // git's object id, not a security primitive chosen here
+	}
+	// hash.Hash.Write never returns an error.
+	_, _ = fmt.Fprintf(h, "blob %d\x00", len(content))
+	_, _ = h.Write(content)
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // IsObjectID reports whether s is a full SHA-1 or SHA-256 object id in

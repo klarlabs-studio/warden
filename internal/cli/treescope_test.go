@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"runtime"
 	"strings"
 	"testing"
@@ -135,12 +136,18 @@ func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
 	note := strings.TrimSpace(gitOut(t, dir, "notes", "--ref", "warden", "list", p))
 	gitIn(t, dir, "update-ref", "-d", "refs/notes/warden")
 	code, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--note-object", note)
-	if code != 0 || !exp.Validated || exp.ProvenCommit != p || exp.ProvenNote != note {
+	if code != 0 || !exp.Validated || exp.ProvenCommit != p || exp.ProvenNote != note || !exp.ProvenNoteHashVerified {
 		t.Fatalf("pinned note: exit %d, %+v", code, exp)
 	}
+	// The field kiln requires is in the JSON itself, by its wire name.
+	var raw bytes.Buffer
+	if code := cmdVerify([]string{"--commit", c, "--key", key, "--json", "--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--note-object", note}, &raw, io.Discard); code != 0 ||
+		!strings.Contains(raw.String(), `"proven_note_hash_verified": true`) && !strings.Contains(raw.String(), `"proven_note_hash_verified":true`) {
+		t.Fatalf("exit %d: no proven_note_hash_verified true in:\n%s", code, raw.String())
+	}
 	gitIn(t, dir, "notes", "--ref", "warden", "add", "-C", note, p)
-	if code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner"); code != 0 || exp.ProvenNote != "" {
-		t.Fatalf("unpinned: exit %d, proven_note %q; only a pinned verify names one", code, exp.ProvenNote)
+	if code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner"); code != 0 || exp.ProvenNote != "" || exp.ProvenNoteHashVerified {
+		t.Fatalf("unpinned: exit %d, proven_note %q hash-verified %v; only a pinned verify names one", code, exp.ProvenNote, exp.ProvenNoteHashVerified)
 	}
 
 	// The human output names the proven commit.
@@ -162,4 +169,28 @@ func signerFingerprint(t *testing.T) string {
 		t.Fatal("no signing key")
 	}
 	return domain.KeyFingerprint(pub)
+}
+
+// kiln reads `warden verify -h` to decide what this warden does (kiln#239):
+// -note-object must be scoped to the keys it serves ("with --proof-key tree
+// or equivalent:") and must state that the object is hash-verified, so kiln
+// can refuse to lend a proof through a warden that would judge whatever
+// bytes the object store serves under the id. Changing either phrase breaks
+// that contract; this test is the reminder.
+func TestVerifyUsage_NoteObjectStatesItIsHashVerified(t *testing.T) {
+	var out, errb bytes.Buffer
+	cmdVerify([]string{"-h"}, &out, &errb)
+	usage := out.String() + errb.String()
+	_, after, ok := strings.Cut(usage, "  -note-object string\n")
+	if !ok {
+		t.Fatalf("no -note-object flag in:\n%s", usage)
+	}
+	desc, _, _ := strings.Cut(after, "\n  -")
+	desc = strings.Join(strings.Fields(desc), " ")
+	if !strings.HasPrefix(desc, "with --proof-key tree or equivalent:") {
+		t.Errorf("-note-object no longer opens with the keys it serves: %q", desc)
+	}
+	if !strings.Contains(desc, "hash-verified") {
+		t.Errorf("-note-object no longer states the object is hash-verified: %q", desc)
+	}
 }

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -138,6 +140,9 @@ func TestVerifyPinned_UnreadableObjects(t *testing.T) {
 		"not a record":  notJSON,
 		"an option":     "--all",
 		"with a suffix": a + "^{blob}",
+		// cat-file blob peels an annotated tag to the note it points at;
+		// those bytes do not hash to the tag's id, so it is refused.
+		"an annotated tag of a note": annotatedTag(t, f.dir, a),
 	} {
 		t.Run(name, func(t *testing.T) {
 			opts := f.opts
@@ -256,4 +261,105 @@ func TestVerifyPinned_RefusesWhenTheCommitsOwnNoteIsTampered(t *testing.T) {
 	tamperC(t, ef.svc, ef.c)
 	wantRefused(t, ef.verify(t), tampered)
 	wantRefused(t, ef.verifyPinned(t, a), tampered)
+}
+
+// plantLoose overwrites the loose file of victim with source's, as a process
+// that can write .git/objects does: git then serves source's bytes under
+// victim's id, and does not hash-check a loose object on read.
+func plantLoose(t *testing.T, dir, victim, source string) {
+	t.Helper()
+	path := func(oid string) string { return filepath.Join(dir, ".git", "objects", oid[:2], oid[2:]) }
+	raw, err := os.ReadFile(path(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path(victim), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path(victim), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The reviewer's attack on kiln#239: the caller pins B, a signed note that
+// is refused on its own merits; another process has put the bytes of A, a
+// note that is accepted, in B's loose file. A pinned verify must not judge
+// A and report B as the note it proved: the object is refused outright.
+func TestVerifyPinned_RefusesAnObjectWhoseBytesAreAnotherNote(t *testing.T) {
+	t.Setenv("GIT_NO_REPLACE_OBJECTS", "1")
+	f := newTreeFixture(t, treeConfig)
+	a, b := treeDowngrade(t, f)
+	wantRefused(t, f.verifyPinned(t, b), "fingerprint differs")
+
+	plantLoose(t, f.dir, b, a)
+	opts := f.opts
+	opts.NoteObject = b
+	res, err := f.svc.VerifyTreeKeyed(f.c, opts, f.keys...)
+	if err == nil {
+		t.Fatalf("judged A's bytes under B: validated %v, proven note %q, run %q",
+			res.Validated, res.ProvenNote, runOf(res))
+	}
+	if !strings.Contains(err.Error(), "does not hash to its id") {
+		t.Errorf("the error must name the mismatch: %v", err)
+	}
+	if _, err := f.svc.VerifyEquivalent(f.c, EquivalentOptions{NoteObject: b}, f.keys...); err == nil {
+		t.Error("equivalent: judged A's bytes under B")
+	}
+}
+
+func runOf(res VerifyResult) string {
+	if res.Record == nil {
+		return ""
+	}
+	return res.Record.RunID
+}
+
+// annotatedTag makes an annotated tag pointing at object and returns the
+// tag object's id.
+func annotatedTag(t *testing.T, dir, object string) string {
+	t.Helper()
+	gitIn(t, dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "tag", "-a", "-m", "tag of a note", "note-tag-"+object[:8], object)
+	return strings.TrimSpace(gitIn(t, dir, "rev-parse", "refs/tags/note-tag-"+object[:8]))
+}
+
+// kiln#239: a pinned verdict says the object judged was hash-verified, on
+// the path that hashed it, under both keys; an unpinned verdict never does.
+func TestVerifyPinned_VerdictSaysTheObjectWasHashVerified(t *testing.T) {
+	tf := newTreeFixture(t, treeConfig)
+	tf.prove(t, "main", nil)
+	a := noteObject(t, tf.dir, tf.p)
+	if res := tf.verifyPinned(t, a); !res.Validated || res.ProvenNote != a || !res.ProvenNoteHashVerified {
+		t.Fatalf("tree, pinned: validated %v note %q hash-verified %v", res.Validated, res.ProvenNote, res.ProvenNoteHashVerified)
+	}
+	if res := tf.verify(t); !res.Validated || res.ProvenNoteHashVerified {
+		t.Fatalf("tree, unpinned: validated %v hash-verified %v", res.Validated, res.ProvenNoteHashVerified)
+	}
+
+	ef := newEquivFixture(t, equivConfig, "")
+	ef.prove(t, ef.p, nil)
+	a = noteObject(t, ef.dir, ef.p)
+	if res := ef.verifyPinned(t, a); !res.Validated || res.ProvenNote != a || !res.ProvenNoteHashVerified {
+		t.Fatalf("equivalent, pinned: validated %v note %q hash-verified %v", res.Validated, res.ProvenNote, res.ProvenNoteHashVerified)
+	}
+}
+
+// The verdict's claim rests on the hashed id equalling the pinned one, not
+// on a read having happened: ReadNoteObject already refuses a mismatch, and
+// this keeps the claim honest if a later reader does not.
+func TestPinnedNote_HashVerifiedNeedsTheHashedIDToBeThePinnedOne(t *testing.T) {
+	const a, b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	for name, tc := range map[string]struct {
+		pin  *pinnedNote
+		want bool
+	}{
+		"hashed to the pinned id": {&pinnedNote{oid: a, hashedID: a}, true},
+		"hashed to another id":    {&pinnedNote{oid: a, hashedID: b}, false},
+		"never hashed":            {&pinnedNote{oid: a}, false},
+		"an empty pin":            {&pinnedNote{}, false},
+		"no pin":                  {nil, false},
+	} {
+		if got := tc.pin.hashVerified(); got != tc.want {
+			t.Errorf("%s: hashVerified() = %v, want %v", name, got, tc.want)
+		}
+	}
 }
