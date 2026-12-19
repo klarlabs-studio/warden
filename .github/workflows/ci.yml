@@ -100,13 +100,13 @@ jobs:
       CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
       COMPARISON_BASE: ${{ github.event.pull_request.base.sha }}
       EXPECTED_CONTRACT: >-
-        {"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:06f851254ba47227e8b33fadd0b9baf01d2207cbbe7cb28e5c5a54ed92f27b6f","config_id":"sha256:aa9c9b9f33fe8c2f1b749485fbd0819f0a946d14f7bbaf42770dc4c19d9c7bdd","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}
+        {"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4","config_id":"sha256:e543e8343e24404c7f5b1e6041c42f2dd56a66607f9facaad5b0e11d300e3e18","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}
       WARDEN_TRUSTED_KEYS: '139e6eb9e2611c76,b3746e61c4d49512,18df642847f69902'
     steps:
       - name: Check out protected verifier and policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 14f3fdaaa3c746c10fd447ec4203d25252ae494a
+          ref: 5709c513bf271f451263bfa100d3d816a1bbe258
           path: trusted-reuse
           persist-credentials: false
       - name: Check out candidate objects
@@ -296,7 +296,7 @@ jobs:
       - name: Compare modules with the image's source commit
         id: match
         env:
-          IMAGE: ghcr.io/klarlabs-studio/warden/linux-test@sha256:06f851254ba47227e8b33fadd0b9baf01d2207cbbe7cb28e5c5a54ed92f27b6f
+          IMAGE: ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4
         run: >-
           python3 .github/scripts/image_modules.py --repo .
           --receipt .github/warden/linux-test/profiles/amd64/publication.json
@@ -310,7 +310,7 @@ jobs:
     # means here, so leaving it floating lets anyone who can push to another
     # repository change this one's gate. Dependabot bumps it, which makes each
     # change a reviewable diff rather than a silent one.
-    uses: klarlabs-studio/.github/.github/workflows/go-ci.yml@820a360590e10f33fb02732b78a685507e40d5a4 # .github PR #98 (nox 1.70.0)
+    uses: klarlabs-studio/.github/.github/workflows/go-ci.yml@618bc209c1f875880f4e5272b1bc362b71875ae5 # .github PR #106 (nox 1.72.0)
     permissions:
       contents: read
       security-events: write
@@ -325,7 +325,7 @@ jobs:
       # in it (GOPROXY=off); any other commit gets no contract and no reuse SHA,
       # which the shared workflow runs as its ordinary host tests.
       test-container-contract: >-
-        ${{ needs.test-modules.outputs.container == 'true' && '{"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:06f851254ba47227e8b33fadd0b9baf01d2207cbbe7cb28e5c5a54ed92f27b6f","config_id":"sha256:aa9c9b9f33fe8c2f1b749485fbd0819f0a946d14f7bbaf42770dc4c19d9c7bdd","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}' || '' }}
+        ${{ needs.test-modules.outputs.container == 'true' && '{"image":"ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4","config_id":"sha256:e543e8343e24404c7f5b1e6041c42f2dd56a66607f9facaad5b0e11d300e3e18","platform":"linux/amd64","command":"/usr/local/bin/warden-linux-test","signing_identity":"https://github.com/klarlabs-studio/warden/.github/workflows/linux-test-image.yml@refs/heads/main"}' || '' }}
       test-reuse-sha: ${{ needs.test-modules.outputs.container == 'true' && needs.test-reuse-plan.outputs.reuse-sha || '' }}
 
   windows-build:
