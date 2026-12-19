@@ -106,7 +106,7 @@ jobs:
       - name: Check out protected verifier and policy
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 5709c513bf271f451263bfa100d3d816a1bbe258
+          ref: b5f00a1f8c99d88c0b8a2c8961af444cb0fdfb0b
           path: trusted-reuse
           persist-credentials: false
       - name: Check out candidate objects
