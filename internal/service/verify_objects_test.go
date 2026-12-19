@@ -268,6 +268,13 @@ func TestVerifyTree_RefusesWhenTheMergeBaseWalkIsMissingAnObject(t *testing.T) {
 	if err == nil && res.Validated {
 		t.Fatalf("validated after falling back past a broken merge-base walk: proven %s", res.ProvenCommit)
 	}
+	why := res.TreeRefusal
+	if err != nil {
+		why += " " + err.Error()
+	}
+	if !strings.Contains(why, "the history is incomplete") {
+		t.Errorf("the refusal must name the incomplete history: err %v; %q", err, res.TreeRefusal)
+	}
 }
 
 // A release branch that does not exist on the remote yet is the gate's own
