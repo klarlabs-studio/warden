@@ -43,6 +43,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	proofKeyFlag := fs.String("proof-key", "commit", "commit: accept only the commit's own note; tree: also accept a trusted proof of another commit with the same tree and a matching fingerprint (needs --branch, --runner and --key); equivalent: also accept a trusted proof of a commit with the same tree and the same parents, such as a --merge-result proof of the merge a forge's update-branch made (needs --key)")
 	treeBranch := fs.String("branch", "", "with --proof-key tree: the branch the commit is gated for, which decides its effective policy")
 	treeRunner := fs.String("runner", "", "with --proof-key tree (required): the runner identity the proof must have recorded")
+	trustedAnchor := fs.String("trusted-anchor", "", "with --proof-key tree or equivalent: the full id of the reviewed commit reuse is judged against (#460), in place of <remote>/HEAD, /main or /master, which warden reads as the repository has them and cannot verify; read hash-verified. --json reports trusted_anchor with its source: caller, or the ref read")
+	pushBase := fs.String("push-base", "", "with --proof-key tree: the full id of the commit the push diff is measured from (#460), in place of the remote branch refs, which warden cannot verify; it must be an ancestor of the commit. --json reports push_base with its source: caller, the ref read, or empty tree")
 	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, and --json reports proven_note_hash_verified: true, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
 	exclude := fs.String("exclude", "", "with --proof-key tree or equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller (kiln#216); the next candidate is tried. Each is resolved like --commit, read hash-verified, and must name a commit, or the verify fails. With --note-object the only candidate is the commit the pinned note attests: excluding it lends nothing, it never falls through to another note")
 	if err := fs.Parse(args); err != nil {
@@ -100,7 +102,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	treeReq := treeVerifyRequest{key: proofKey, branch: *treeBranch, runner: *treeRunner, exclude: splitList(*exclude), noteObject: *noteObject}
+	treeReq := treeVerifyRequest{key: proofKey, branch: *treeBranch, runner: *treeRunner, exclude: splitList(*exclude), noteObject: *noteObject, trustedAnchor: *trustedAnchor, pushBase: *pushBase}
 	if msg := treeReq.refuse(*keys, *rangeSpec, requirementsSet || containerStepsSet || len(mins) > 0, *allowExternal || *requireExternal); msg != "" {
 		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
 		return 2
@@ -127,9 +129,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	var res service.VerifyResult
 	switch {
 	case proofKey == domain.ProofKeyTree:
-		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner, Exclude: treeReq.exclude, NoteObject: *noteObject}, trusted...)
+		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner, Exclude: treeReq.exclude, NoteObject: *noteObject, TrustedAnchor: *trustedAnchor, PushBase: *pushBase}, trusted...)
 	case proofKey == domain.ProofKeyEquivalent:
-		res, err = svc.VerifyEquivalent(*commit, service.EquivalentOptions{Exclude: treeReq.exclude, NoteObject: *noteObject}, trusted...)
+		res, err = svc.VerifyEquivalent(*commit, service.EquivalentOptions{Exclude: treeReq.exclude, NoteObject: *noteObject, TrustedAnchor: *trustedAnchor}, trusted...)
 	case requirementsSet:
 		res, err = svc.VerifyRequirementsWithProfiles(*commit, policy, requirements, mins, trusted...)
 	case len(mins) > 0:
@@ -773,6 +775,11 @@ type verifyExport struct {
 	// and recomputed to hash to proven_note (kiln#239). A consumer lending a
 	// pinned proof should require it: a warden that does not check omits it.
 	ProvenNoteHashVerified bool `json:"proven_note_hash_verified,omitempty"`
+	// TrustedAnchor and PushBase are the inputs a reuse verify read and where
+	// each came from (#460): "caller" when pinned, otherwise the ref read,
+	// which nothing verifies, or "empty tree" for the gate's no-base case.
+	TrustedAnchor *refInput `json:"trusted_anchor,omitempty"`
+	PushBase      *refInput `json:"push_base,omitempty"`
 	// TreeRefusals are the tree-identical proofs that were refused, with
 	// every reason, so "refused" reads apart from "no proof". Under the
 	// equivalent key these are the same-tree candidates too.
@@ -781,6 +788,19 @@ type verifyExport struct {
 	// steps that never ran on this commit (ADR 0011). The fix is to run the
 	// gate on it.
 	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
+}
+
+// refInput is one commit a verify took as given, and where from.
+type refInput struct {
+	Commit string `json:"commit"`
+	Source string `json:"source"`
+}
+
+func refInputOf(commit, source string) *refInput {
+	if commit == "" {
+		return nil
+	}
+	return &refInput{Commit: commit, Source: source}
 }
 
 type treeRefusalExport struct {
@@ -808,6 +828,8 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	}
 	out.ProofKey, out.ProvenCommit, out.ProvenNote = string(res.ProofKey), res.ProvenCommit, res.ProvenNote
 	out.ProvenNoteHashVerified = res.ProvenNote != "" && res.ProvenNoteHashVerified
+	out.TrustedAnchor = refInputOf(res.AnchorCommit, res.AnchorSource)
+	out.PushBase = refInputOf(res.PushBaseCommit, res.PushBaseSource)
 	for _, c := range res.TreeCandidates {
 		out.TreeRefusals = append(out.TreeRefusals, treeRefusalExport{Commit: c.Commit, Reasons: c.Refusals})
 	}

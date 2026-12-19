@@ -66,9 +66,13 @@ func TestCmdVerify_TreeKeyInvocations(t *testing.T) {
 		{"--branch", "main"}, // only means something under the tree key
 		{"--runner", "kiln"}, // likewise
 		{"--exclude", "abc"}, // likewise
-		{"--note-object", strings.Repeat("a", 40), "--key", "abc"},                                            // a pinned note is lent only under tree or equivalent
-		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--note-object", "HEAD"}, // not an object id
-		{"--proof-key", "commit", "--note-object", strings.Repeat("a", 40), "--key", "abc"},                   // the commit key judges the commit's own note
+		{"--note-object", strings.Repeat("a", 40), "--key", "abc"},                                               // a pinned note is lent only under tree or equivalent
+		{"--trusted-anchor", strings.Repeat("a", 40), "--key", "abc"},                                            // an anchor is judged only under tree or equivalent
+		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--trusted-anchor", "main"}, // not an object id
+		{"--proof-key", "equivalent", "--key", "abc", "--push-base", strings.Repeat("a", 40)},                    // the push diff is the tree key's alone
+		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--push-base", "HEAD^"},     // not an object id
+		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--note-object", "HEAD"},    // not an object id
+		{"--proof-key", "commit", "--note-object", strings.Repeat("a", 40), "--key", "abc"},                      // the commit key judges the commit's own note
 	} {
 		var out, errb bytes.Buffer
 		if code := cmdVerify(args, &out, &errb); code != 2 {
@@ -124,6 +128,18 @@ func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
 	code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner")
 	if code != 0 || !exp.Validated || exp.ProofKey != "tree" || exp.ProvenCommit != p || exp.Commit != c {
 		t.Fatalf("tree key: exit %d, %+v", code, exp)
+	}
+	// #460: the inputs read from refs are named, with where they came from;
+	// pinned ones say "caller".
+	if exp.PushBase == nil || exp.PushBase.Commit == "" || exp.PushBase.Source == "" {
+		t.Errorf("tree key: push_base not reported: %+v", exp.PushBase)
+	}
+	_, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--trusted-anchor", p, "--push-base", p)
+	if exp.TrustedAnchor == nil || *exp.TrustedAnchor != (refInput{Commit: p, Source: "caller"}) {
+		t.Errorf("pinned anchor: trusted_anchor = %+v, want P from the caller", exp.TrustedAnchor)
+	}
+	if exp.PushBase == nil || *exp.PushBase != (refInput{Commit: p, Source: "caller"}) {
+		t.Errorf("pinned push base: push_base = %+v, want P from the caller", exp.PushBase)
 	}
 	// Another runner identity is another fingerprint.
 	code, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "other")

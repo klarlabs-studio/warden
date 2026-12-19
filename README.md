@@ -987,6 +987,20 @@ result names it as `proven_note`: the object judged, not one any ref or
 remote holds. A consumer must also check `proven_commit`, and that the object
 is the one it expects to lend. See ADR 0010, item 8.
 
+Two more inputs come from refs that warden reads as the repository has them
+and cannot verify (#460): the **trusted anchor**, the reviewed commit reuse
+declarations are judged against (`<remote>/HEAD`, else `/main`, else
+`/master`), and the **push base**, the commit the push diff is measured from
+(`<remote>/<branch>`, else `<remote>/<pr base>`, else the default branch).
+Whoever can write the clone can move those refs to commits whose objects all
+verify, such as an older main that still declared a step `tree_safe`. A
+caller that knows the forge's answer pins them: `--trusted-anchor <commit>`
+(tree or equivalent) and `--push-base <commit>` (tree; it must be an ancestor
+of the commit). Each must be a full object id, read hash-verified. `--json`
+reports both as `trusted_anchor` and `push_base`, each with its `commit` and
+`source`: `caller` when pinned, otherwise the ref read (`ref
+refs/remotes/origin/main`), or `empty tree` for the gate's no-base case.
+
 ### Merge-result proofs
 
 When the base branch moves after a pull request was gated, the forge's "update

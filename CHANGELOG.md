@@ -6,6 +6,28 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **Reuse verifies take the refs they rest on from the caller (#460).**
+  `verify --proof-key tree|equivalent --trusted-anchor <commit>` judges reuse
+  declarations against that commit instead of `<remote>/HEAD|main|master`,
+  and `--proof-key tree --push-base <commit>` measures the push diff from it
+  instead of the remote branch refs. Both refs are read as the repository has
+  them, and a process that can write the clone could move them: an
+  `origin/main` moved back to an older commit that still declared a step
+  `tree_safe` made a lend accepted that main refuses. A pin must be a full
+  object id naming a commit, read hash-verified, and a push base must be an
+  ancestor of the commit; a pin warden cannot honor refuses rather than
+  falling back to the ref. `--json` reports `trusted_anchor` and `push_base`
+  with their `source` (`caller`, the ref read, or `empty tree`), so an
+  unpinned answer says it rested on a ref.
+- **Notes are read hash-verified (#460).** `ReadNote` and `NotedCommits`, which
+  every unpinned verify, `verify --range`, `doctor`, `reattest` and
+  `attest-external` read notes through, now read the notes commit, its trees
+  and each note blob with the same hash-checking reader as #456, past replace
+  refs, at any fanout depth. Before, a note blob whose bytes were another
+  commit's note, or a replace ref on it, made a commit read as carrying that
+  other commit's signed record; a substituted notes tree made a noted commit
+  read as un-noted. Each is now an error. The notes ref itself is still read
+  as the repository has it (#460's second part).
 - **Re-pin your hooks after upgrading: `warden hooks repin` (#466).** A hook
   shim pinned to an older warden keeps running that version's binary when no
   `warden` is on `PATH`, so a hook pinned before #462 still rebases and pushes

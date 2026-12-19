@@ -83,7 +83,7 @@ func (f *treeFixture) prove(t *testing.T, branch string, mutate func(rec *domain
 // proveAt writes the note a tree-keyed gate run on commit p writes.
 func (f *treeFixture) proveAt(t *testing.T, p, branch string, mutate func(rec *domain.RunRecord)) {
 	t.Helper()
-	fp, _, err := f.svc.treeFingerprint(p, branch, f.opts.Runner)
+	fp, _, _, err := f.svc.treeFingerprint(p, branch, f.opts.Runner, "")
 	if err != nil {
 		t.Fatal(err)
 	}

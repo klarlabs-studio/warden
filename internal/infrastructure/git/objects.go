@@ -152,6 +152,29 @@ func (o *objectReader) peelCommit(oid string) (id string, content []byte, err er
 	return "", nil, fmt.Errorf("git: %s: too many nested tags", oid)
 }
 
+// tree reads oid as a tree, verified, and parses its entries.
+func (o *objectReader) tree(oid string) ([]treeEntry, error) {
+	typ, content, err := o.read(oid)
+	if err != nil {
+		return nil, err
+	}
+	if typ != "tree" {
+		return nil, fmt.Errorf("git: %s is a %s, not a tree", oid, typ)
+	}
+	return treeEntries(o.format, content)
+}
+
+// isHex reports whether s is non-empty lowercase hex: a notes fanout
+// directory's name.
+func isHex(s string) bool {
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return s != ""
+}
+
 // commitTree and commitParents read a commit's headers from its bytes.
 func commitHeaders(content []byte) (tree string, parents []string, err error) {
 	for line := range strings.SplitSeq(string(content), "\n") {
