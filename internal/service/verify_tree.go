@@ -8,6 +8,7 @@ import (
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/infrastructure/git"
 )
 
 // TreeProofOptions are the caller's trusted inputs to a tree-keyed verify
@@ -24,6 +25,14 @@ type TreeProofOptions struct {
 	// the only candidate, and no notes ref is read, the commit's own note
 	// included.
 	NoteObject string
+	// TrustedAnchor, when set, is the full id of the reviewed commit reuse
+	// declarations are judged against (#460), in place of the remote's
+	// default branch ref, which nothing here can verify.
+	TrustedAnchor string
+	// PushBase, when set, is the full id of the commit the push diff is
+	// measured from (#460), in place of the remote branch refs. It must be an
+	// ancestor of the commit.
+	PushBase string
 }
 
 // TreeCandidate is a tree-identical, noted commit that a tree-keyed verify
@@ -65,14 +74,22 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 	if len(candidates) == 0 {
 		return res, nil
 	}
-	want, resolved, err := s.treeFingerprint(res.SHA, opts.Branch, opts.Runner)
+	want, resolved, base, err := s.treeFingerprint(res.SHA, opts.Branch, opts.Runner, opts.PushBase)
+	res.PushBaseCommit, res.PushBaseSource = base.commit, base.source
 	if err != nil {
 		res.TreeRefusal = "cannot compute this commit's fingerprint: " + err.Error()
 		return res, nil
 	}
-	anchor, err := s.defaultAnchor()
+	anchor, err := s.anchorFor(opts.TrustedAnchor)
 	if err != nil {
 		res.TreeRefusal = "cannot find the trusted base: " + err.Error()
+		return res, nil
+	}
+	res.AnchorCommit, res.AnchorSource = anchor.sha, anchor.source
+	if opts.TrustedAnchor != "" && anchor.sha == "" {
+		// A pin the caller made and warden cannot honor is no anchor at all;
+		// falling back to the ref would answer a question nobody asked.
+		res.TreeRefusal = anchor.why
 		return res, nil
 	}
 	for _, p := range candidates {
@@ -218,63 +235,79 @@ func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprin
 // (Runner.diffForRisk), so it is what the commit's effective policy would be,
 // not what any note says it was. Which of its steps block reuse is decided
 // separately (reuseObstacles), against the trusted bases.
-func (s *Service) treeFingerprint(commit, branch, runner string) (domain.Fingerprint, domain.ResolvedPolicy, error) {
+func (s *Service) treeFingerprint(commit, branch, runner, pushBase string) (domain.Fingerprint, domain.ResolvedPolicy, pushBaseOf, error) {
 	if s.toolchain == nil {
-		return domain.Fingerprint{}, domain.ResolvedPolicy{}, errors.New("this warden cannot observe the toolchain")
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, pushBaseOf{}, errors.New("this warden cannot observe the toolchain")
 	}
 	cfg, _, err := s.configurationAt(commit)
 	if err != nil {
-		return domain.Fingerprint{}, domain.ResolvedPolicy{}, fmt.Errorf("configuration at %s: %w", shortSHA(commit), err)
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, pushBaseOf{}, fmt.Errorf("configuration at %s: %w", shortSHA(commit), err)
 	}
-	diff, err := s.pushDiff(commit, branch, cfg.PR.Base)
+	base, err := s.pushBase(commit, branch, cfg.PR.Base, pushBase)
 	if err != nil {
-		return domain.Fingerprint{}, domain.ResolvedPolicy{}, err
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, base, err
+	}
+	diff, err := s.repo.VerifiedDiffStatsBetween(base.commit, commit)
+	if err != nil {
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, base, err
 	}
 	resolved := application.EffectivePolicy(cfg, domain.PrePush, branch, diff)
 	fp, err := application.ComputeFingerprint(resolved, s.version, runner, s.toolchain)
 	if err != nil {
-		return domain.Fingerprint{}, domain.ResolvedPolicy{}, err
+		return domain.Fingerprint{}, domain.ResolvedPolicy{}, base, err
 	}
-	return fp, resolved, nil
+	return fp, resolved, base, nil
 }
 
-// pushDiff is the diff a pre-push gate of commit on branch measures, with the
-// same base fallbacks as Runner.diffForRisk and Runner.firstPushBase.
-// Its walks run over hash-verified objects only (warden#456): the diff and
-// risk feed the effective policy a lent proof's fingerprint must match.
+// pushBaseOf is the commit a push diff is measured from and where it came
+// from (#460): "caller", "ref <name>" or "empty tree".
+type pushBaseOf struct {
+	commit, source string
+}
+
+// pushBase is where the gate measured the push from: the caller's pin, or
+// else the merge base with the branch as the remote last had it, else with
+// the PR base or the default branch, else the empty tree, as the gate does.
 //
-// It falls back to another base only where the gate does: no such branch on
-// the remote, or no common ancestor (VerifiedMergeBaseOf's ("", nil)). Any
-// error refuses. A walk that failed on a missing or forged object says
-// nothing about where the gate's base was, and a fallback would let whoever
-// broke the walk choose the diff the effective policy is resolved from.
-func (s *Service) pushDiff(commit, branch, prBase string) (domain.DiffStats, error) {
-	base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+branch)
-	if err != nil {
-		return domain.DiffStats{}, err
-	}
-	if base == "" {
-		if base, err = s.firstPushBaseOf(commit, prBase); err != nil {
-			return domain.DiffStats{}, err
+// The refs are read as the repository has them; nothing here verifies them
+// (#460), which is what the pin is for. A pin must be a full object id of an
+// ancestor of the commit, read through the verified view.
+//
+// The walks run in the verified view (#456): a walk that fails is an error,
+// never a reason to fall back to another base, because whoever broke the walk
+// would then choose the diff the effective policy is resolved from. Only the
+// gate's own fallback cases fall through: a branch not on the remote yet, or
+// no common ancestor.
+func (s *Service) pushBase(commit, branch, prBase, pin string) (pushBaseOf, error) {
+	if pin != "" {
+		if !git.IsObjectID(pin) {
+			return pushBaseOf{}, fmt.Errorf("the push base %q is not a full object id", pin)
 		}
+		base, err := s.repo.VerifiedMergeBaseOf(commit, pin)
+		if err != nil {
+			return pushBaseOf{}, fmt.Errorf("the push base %s: %w", shortSHA(pin), err)
+		}
+		if base != pin {
+			return pushBaseOf{}, fmt.Errorf("the push base %s is not an ancestor of %s", shortSHA(pin), shortSHA(commit))
+		}
+		return pushBaseOf{commit: pin, source: "caller"}, nil
 	}
-	return s.repo.VerifiedDiffStatsBetween(base, commit)
-}
-
-func (s *Service) firstPushBaseOf(commit, prBase string) (string, error) {
+	refs := []string{s.remote + "/" + branch}
 	if prBase = strings.TrimSpace(prBase); prBase != "" {
-		base, err := s.repo.VerifiedMergeBaseOf(commit, s.remote+"/"+prBase)
-		if err != nil || base != "" {
-			return base, err
+		refs = append(refs, s.remote+"/"+prBase)
+	}
+	if ref, err := s.repo.DefaultBranchRef(s.remote); err == nil && strings.TrimSpace(ref) != "" {
+		refs = append(refs, strings.TrimSpace(ref))
+	}
+	for _, ref := range refs {
+		base, err := s.repo.VerifiedMergeBaseOf(commit, ref)
+		if err != nil {
+			return pushBaseOf{}, err
+		}
+		if base != "" {
+			return pushBaseOf{commit: base, source: "ref refs/remotes/" + ref}, nil
 		}
 	}
-	if ref, err := s.repo.DefaultBranchRef(s.remote); err == nil {
-		if ref = strings.TrimSpace(ref); ref != "" {
-			base, err := s.repo.VerifiedMergeBaseOf(commit, ref)
-			if err != nil || base != "" {
-				return base, err
-			}
-		}
-	}
-	return s.repo.EmptyTree()
+	empty, err := s.repo.EmptyTree()
+	return pushBaseOf{commit: empty, source: "empty tree"}, err
 }

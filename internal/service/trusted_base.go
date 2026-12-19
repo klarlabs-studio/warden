@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 
+	"go.klarlabs.de/warden/internal/infrastructure/git"
+
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/policy"
 )
@@ -16,6 +18,31 @@ type declAnchor struct {
 	sha  string
 	name string // how the anchor is named in a refusal: "origin/main", "the gate's base 1a2b3c"
 	why  string
+	// source is where sha came from, for a verify's answer (#460): "caller"
+	// for a pinned anchor, "ref <name>" for one read from a ref that nothing
+	// here verifies.
+	source string
+}
+
+// anchorFor is the trusted anchor of a reuse verify: the caller's pin when
+// there is one (#460), otherwise the remote's default branch ref. A pin must
+// be a full object id naming a commit, read hash-verified; anything else
+// leaves no anchor, and why says so.
+func (s *Service) anchorFor(pin string) (declAnchor, error) {
+	if pin == "" {
+		return s.defaultAnchor()
+	}
+	if !git.IsObjectID(pin) {
+		return declAnchor{why: fmt.Sprintf("the trusted anchor %q is not a full object id", pin)}, nil
+	}
+	sha, found, err := s.repo.CommitAt(pin)
+	switch {
+	case err != nil:
+		return declAnchor{why: "the trusted anchor " + shortSHA(pin) + " cannot be read as a commit: " + err.Error()}, nil
+	case !found || sha != pin:
+		return declAnchor{why: "the trusted anchor " + shortSHA(pin) + " names no commit in this repository"}, nil
+	}
+	return declAnchor{sha: sha, name: "the trusted anchor " + shortSHA(sha), source: "caller"}, nil
 }
 
 // rangeAnchor is the anchor of a range gate: its own trusted BASE.
@@ -40,7 +67,7 @@ func (s *Service) defaultAnchor() (declAnchor, error) {
 			return declAnchor{}, fmt.Errorf("cannot read %s/%s: %w", s.remote, name, err)
 		}
 		if found {
-			return declAnchor{sha: sha, name: s.remote + "/" + name}, nil
+			return declAnchor{sha: sha, name: s.remote + "/" + name, source: "ref refs/remotes/" + s.remote + "/" + name}, nil
 		}
 	}
 	return declAnchor{why: fmt.Sprintf("%[1]s has no default branch ref (%[1]s/HEAD, /main, /master) here, and the branch under test never stands in for one: "+

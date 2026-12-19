@@ -10,10 +10,18 @@ import (
 
 // VerifyResult is the outcome of checking one commit's provenance.
 type VerifyResult struct {
-	RequirementFailures []string
-	SHA                 string
-	Validated           bool // a warden note exists and its evidence chain is intact
-	Record              *domain.RunRecord
+	// AnchorCommit and AnchorSource are the trusted anchor a reuse verify
+	// judged declarations against and where it came from: "caller", or
+	// "ref <name>" when it was read from a ref nothing verifies (#460).
+	AnchorCommit, AnchorSource string
+	// PushBaseCommit and PushBaseSource are the commit the push diff was
+	// measured from and where it came from, the same way; "empty tree" when
+	// the gate's no-base case applied.
+	PushBaseCommit, PushBaseSource string
+	RequirementFailures            []string
+	SHA                            string
+	Validated                      bool // a warden note exists and its evidence chain is intact
+	Record                         *domain.RunRecord
 	// Signed reports whether the note carries a signature; SignatureValid whether
 	// that signature verifies against its embedded key; Signer is the signer's
 	// fingerprint. Trusted is true when the caller pinned trusted keys and the

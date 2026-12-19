@@ -21,6 +21,10 @@ type EquivalentOptions struct {
 	// (kiln#239), as for the tree key: the commit its record names is the
 	// only candidate, and no notes ref is read.
 	NoteObject string
+	// TrustedAnchor, when set, is the full id of the reviewed commit the base
+	// parent must be on the first-parent line of (#460), in place of the
+	// remote's default branch ref, which nothing here can verify.
+	TrustedAnchor string
 }
 
 // equivExcluded is the refusal an excluded candidate is reported with, as
@@ -76,7 +80,13 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 	if err != nil {
 		return res, fmt.Errorf("parents of %s: %w", res.SHA, err)
 	}
-	scoped, refusal := s.equivalenceBasis(res.SHA, parents)
+	anchor, err := s.anchorFor(opts.TrustedAnchor)
+	if err != nil {
+		res.TreeRefusal = "cannot find the trusted base: " + err.Error()
+		return res, nil
+	}
+	res.AnchorCommit, res.AnchorSource = anchor.sha, anchor.source
+	scoped, refusal := s.equivalenceBasis(res.SHA, parents, anchor)
 	if refusal != "" {
 		res.TreeRefusal = refusal
 		return res, nil
@@ -140,16 +150,12 @@ const equivNeedsKey = "an equivalent proof needs a pinned signer (--key): an unp
 // its base parent is on the anchor's first-parent line, and the base's
 // configuration can be read. It returns the steps declared commit_scoped: by
 // C's configuration or the base's, or why no equivalence can be considered.
-func (s *Service) equivalenceBasis(c string, parents []string) (scoped map[domain.StepName]bool, refusal string) {
+func (s *Service) equivalenceBasis(c string, parents []string, anchor declAnchor) (scoped map[domain.StepName]bool, refusal string) {
 	if len(parents) != 2 {
 		return nil, fmt.Sprintf("%s has %d parent(s): an equivalent proof covers only a merge of a base into a head, parents [head, base]",
 			shortSHA(c), len(parents))
 	}
 	base := parents[1]
-	anchor, err := s.defaultAnchor()
-	if err != nil {
-		return nil, "cannot find the trusted base: " + err.Error()
-	}
 	if anchor.sha == "" {
 		return nil, anchor.why
 	}

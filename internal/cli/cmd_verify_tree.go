@@ -18,6 +18,9 @@ type treeVerifyRequest struct {
 	exclude []string
 	// noteObject pins the one note object a proof may be lent from (kiln#239).
 	noteObject string
+	// trustedAnchor and pushBase pin the commits warden would otherwise read
+	// from refs it cannot verify (#460).
+	trustedAnchor, pushBase string
 }
 
 // refuse names why the invocation cannot be served, or "" when it can. The
@@ -35,6 +38,17 @@ func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external 
 		case !git.IsObjectID(r.noteObject):
 			return "--note-object needs a full object id, not a revision: " + r.noteObject
 		}
+	}
+	reuse := r.key == domain.ProofKeyTree || r.key == domain.ProofKeyEquivalent
+	switch {
+	case r.trustedAnchor != "" && !reuse:
+		return "--trusted-anchor applies only with --proof-key tree or equivalent: it pins the base reuse is judged against"
+	case r.trustedAnchor != "" && !git.IsObjectID(r.trustedAnchor):
+		return "--trusted-anchor needs a full object id, not a revision: " + r.trustedAnchor
+	case r.pushBase != "" && r.key != domain.ProofKeyTree:
+		return "--push-base applies only with --proof-key tree: it pins where the push diff is measured from"
+	case r.pushBase != "" && !git.IsObjectID(r.pushBase):
+		return "--push-base needs a full object id, not a revision: " + r.pushBase
 	}
 	if r.key == domain.ProofKeyEquivalent {
 		return r.refuseEquivalent(keys, rangeSpec, extraChecks, external)

@@ -77,7 +77,7 @@ func newTreeFixture(t *testing.T, config string) *treeFixture {
 // by the service's key, after letting mutate adjust record and scope.
 func (f *treeFixture) prove(t *testing.T, branch string, mutate func(rec *domain.RunRecord)) {
 	t.Helper()
-	fp, _, err := f.svc.treeFingerprint(f.p, branch, f.opts.Runner)
+	fp, _, _, err := f.svc.treeFingerprint(f.p, branch, f.opts.Runner, "")
 	if err != nil {
 		t.Fatal(err)
 	}
