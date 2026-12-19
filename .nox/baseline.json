@@ -857,7 +857,7 @@
       "rule_id": "",
       "file_path": "",
       "severity": "",
-      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published image is built from main and adopted by a follow-up pin PR.",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published images carry the fix and are the ones CI runs: Publish Linux test image run 50526914076 (attempt 1) from main b434168, amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9 (config sha256:e588dcc8316594936eced2b8a8fbd31127f6a7c7e56b75facf79c3c62a23d7e8), arm64 @sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9 (config sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d), both cosign-signed by linux-test-image.yml@refs/heads/main, each with libexpat1 2.5.0-1+deb12u6 read by dpkg-query inside the image.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-19T18:31:37.587012Z",
       "expires_at": "2027-01-02T00:00:00Z"
@@ -867,7 +867,7 @@
       "rule_id": "",
       "file_path": "",
       "severity": "",
-      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published image is built from main and adopted by a follow-up pin PR.",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published images carry the fix and are the ones CI runs: Publish Linux test image run 50526914076 (attempt 1) from main b434168, amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9 (config sha256:e588dcc8316594936eced2b8a8fbd31127f6a7c7e56b75facf79c3c62a23d7e8), arm64 @sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9 (config sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d), both cosign-signed by linux-test-image.yml@refs/heads/main, each with libexpat1 2.5.0-1+deb12u6 read by dpkg-query inside the image.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-19T18:31:37.587015Z",
       "expires_at": "2027-01-02T00:00:00Z"
@@ -877,7 +877,7 @@
       "rule_id": "",
       "file_path": "",
       "severity": "",
-      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published image is built from main and adopted by a follow-up pin PR.",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published images carry the fix and are the ones CI runs: Publish Linux test image run 50526914076 (attempt 1) from main b434168, amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9 (config sha256:e588dcc8316594936eced2b8a8fbd31127f6a7c7e56b75facf79c3c62a23d7e8), arm64 @sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9 (config sha256:0fa202099fa92e7dfe91b4273672e835261ace36b3044cdd60d3711ba52ac98d), both cosign-signed by linux-test-image.yml@refs/heads/main, each with libexpat1 2.5.0-1+deb12u6 read by dpkg-query inside the image.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-19T18:31:37.587017Z",
       "expires_at": "2027-01-02T00:00:00Z"

@@ -174,6 +174,18 @@ baseline entries for those packages require. Before this re-pin, CI ran the run
 `48267150320` images, which carry none of the fixes the waivers describe. Once
 upstream ships a base that carries the fixes, bump the `FROM` digest and drop
 those entries.
+On 2026-12-19 three expat advisories followed (DEBIAN-CVE-2026-113351,
+-117610, -118370; expat 2.5.0-1+deb12u5, fixed in 2.5.0-1+deb12u6). Upstream's
+rebuilt `golang:1.26.12-bookworm` (`d82c8c8...`) still shipped deb12u5, so the
+recipe pins `libexpat1=2.5.0-1+deb12u6` (#458). Run `50526914076` republished
+both architectures from `b434168` (amd64
+`sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9`,
+arm64 `sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9`).
+Both carry libexpat1 2.5.0-1+deb12u6, read with `dpkg-query` inside each image,
+along with every fix above, and are now the pinned images. The three findings
+are waived in `.nox/baseline.json` as expiring entries (2027-01-02) that cite
+this run and these digests; drop them with the `FROM` bump to a base that ships
+deb12u6, and drop the recipe's pin then too.
 
 ## Independently prepare per-commit expectations
 
@@ -195,7 +207,7 @@ Pull the pinned image before running Warden; hook validation never needs to
 download a runtime or image. For Apple silicon:
 
 ```sh
-container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a
+container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9
 # In a disposable checkout, copy profiles/arm64/.warden.yaml to .warden.yaml,
 # commit it, then run the test-only pre-push gate.
 warden run pre-push --attest-only
