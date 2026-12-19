@@ -63,9 +63,18 @@ func (RebaseStep) Run(ctx context.Context, sc application.StepContext) (domain.S
 
 	// Histories with nothing in common (an orphan branch such as gh-pages)
 	// have nothing to merge: merge-tree refuses them, and so would a review.
-	if _, err := gitOut(ctx, sc.WorktreeDir, "merge-base", base, "HEAD"); err != nil {
+	// Only exit 1 says that, and only in a complete history: in a shallow
+	// clone the common history may simply not be here (#466). git failing
+	// any other way is not an answer, and fails the step.
+	if out, err := gitOut(ctx, sc.WorktreeDir, "merge-base", base, "HEAD"); err != nil {
 		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		switch {
+		case !errors.As(err, &exit) || exit.ExitCode() != 1:
+			return failed("could not find the history this branch shares with " + base + ": " + strings.TrimSpace(out)), nil
+		case isShallow(ctx, sc.WorktreeDir):
+			return failed(fmt.Sprintf("this is a shallow clone, and the history this branch shares with %s is not in it, so the branch cannot be checked against it. Fetch the history and push again:\n  git fetch --unshallow %s",
+				base, remoteOf(sc))), nil
+		default:
 			why := "no history in common with " + base
 			return domain.StepResult{
 				Step: domain.StepRebase, Status: domain.StepPass,
@@ -88,31 +97,43 @@ func (RebaseStep) Run(ctx context.Context, sc application.StepContext) (domain.S
 		return domain.StepResult{
 			Step:     domain.StepRebase,
 			Status:   domain.StepFail,
-			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: conflictMessage(sc, base, out)}},
+			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: conflictMessage(ctx, sc, base, out)}},
 			Summary:  "conflicts with " + base,
 		}, nil
 	default:
 		// Fail closed: an unchecked branch is not a branch that merges cleanly.
-		return domain.StepResult{
-			Step:   domain.StepRebase,
-			Status: domain.StepFail,
-			Findings: []domain.Finding{{
-				Severity: domain.SeverityHigh,
-				Message:  "could not check the branch against " + base + " (git merge-tree --write-tree needs git 2.38 or later): " + strings.TrimSpace(out),
-			}},
-			Summary: "could not check against " + base,
-		}, nil
+		return failed("could not check the branch against " + base + " (git merge-tree --write-tree needs git 2.38 or later): " + strings.TrimSpace(out)), nil
 	}
+}
+
+// failed is the step refusing, for the reason given.
+func failed(why string) domain.StepResult {
+	return domain.StepResult{
+		Step:     domain.StepRebase,
+		Status:   domain.StepFail,
+		Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: why}},
+		Summary:  "rebase check failed",
+	}
+}
+
+// isShallow reports whether dir's repository is a shallow clone.
+func isShallow(ctx context.Context, dir string) bool {
+	out, err := gitOut(ctx, dir, "rev-parse", "--is-shallow-repository")
+	return err == nil && strings.TrimSpace(out) == "true"
+}
+
+func remoteOf(sc application.StepContext) string {
+	if sc.Remote == "" {
+		return "origin"
+	}
+	return sc.Remote
 }
 
 // conflictMessage names the conflicting files and the exact commands that
 // bring the branch up to date. The default keeps the published history (a
 // merge); rewriting it is offered only as the developer's own explicit act.
-func conflictMessage(sc application.StepContext, base, mergeTreeOut string) string {
-	remote := sc.Remote
-	if remote == "" {
-		remote = "origin"
-	}
+func conflictMessage(ctx context.Context, sc application.StepContext, base, mergeTreeOut string) string {
+	remote := remoteOf(sc)
 	branch := sc.Branch
 	if branch == "" {
 		branch = "this branch"
@@ -123,13 +144,22 @@ func conflictMessage(sc application.StepContext, base, mergeTreeOut string) stri
 			files = append(files, line) // the first line is the merged tree's id
 		}
 	}
+	// A published branch is replaced only under a lease on the tip warden saw
+	// (#466): a bare --force, or a lease on whatever the last fetch left, can
+	// discard someone else's commits. An unpublished one needs no force.
+	push := "git push"
+	if sc.Branch != "" {
+		if tip, err := gitOut(ctx, sc.WorktreeDir, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote+"/"+sc.Branch+"^{commit}"); err == nil {
+			push = fmt.Sprintf("git push --force-with-lease=%s:%s %s %s", sc.Branch, strings.TrimSpace(tip), remote, sc.Branch)
+		}
+	}
 	return fmt.Sprintf("%s conflicts with %s (%s). warden does not rebase or push for you; bring the branch up to date, resolve the conflict, and push again:\n"+
 		"  git fetch %s\n"+
 		"  git merge %s\n"+
 		"or, to rewrite the branch yourself:\n"+
 		"  git rebase %s\n"+
-		"  git push --force-with-lease",
-		branch, base, strings.Join(files, ", "), remote, base, base)
+		"  %s",
+		branch, base, strings.Join(files, ", "), remote, base, base, push)
 }
 
 // resolveIntegrationBase names the ref this branch is meant to merge INTO, or
