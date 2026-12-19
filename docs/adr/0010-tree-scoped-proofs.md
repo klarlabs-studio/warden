@@ -281,6 +281,14 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
 
    `warden verify --proof-key tree --note-object <oid>` closes this. warden:
    - reads that object from the object store, ignoring replace refs;
+   - reads it once and hash-verifies it. Its bytes must hash to the id, in
+     the repository's object format, or it is refused. git does not check a
+     loose object when it reads it: a process that can write `.git/objects`
+     can put another signed note's file under the id's path and restore it
+     afterwards. Without this check, warden would judge that other note
+     while reporting the pinned one as `proven_note`. `verify -h` says
+     `hash-verified` in the `-note-object` text, so a caller can refuse a
+     warden that does not check;
    - accepts only a full object id that names a blob holding a run record.
      An abbreviation, a revision, a missing object or anything that is not a
      record is an error, not a refusal;

@@ -163,3 +163,27 @@ func signerFingerprint(t *testing.T) string {
 	}
 	return domain.KeyFingerprint(pub)
 }
+
+// kiln reads `warden verify -h` to decide what this warden does (kiln#239):
+// -note-object must be scoped to the keys it serves ("with --proof-key tree
+// or equivalent:") and must state that the object is hash-verified, so kiln
+// can refuse to lend a proof through a warden that would judge whatever
+// bytes the object store serves under the id. Changing either phrase breaks
+// that contract; this test is the reminder.
+func TestVerifyUsage_NoteObjectStatesItIsHashVerified(t *testing.T) {
+	var out, errb bytes.Buffer
+	cmdVerify([]string{"-h"}, &out, &errb)
+	usage := out.String() + errb.String()
+	_, after, ok := strings.Cut(usage, "  -note-object string\n")
+	if !ok {
+		t.Fatalf("no -note-object flag in:\n%s", usage)
+	}
+	desc, _, _ := strings.Cut(after, "\n  -")
+	desc = strings.Join(strings.Fields(desc), " ")
+	if !strings.HasPrefix(desc, "with --proof-key tree or equivalent:") {
+		t.Errorf("-note-object no longer opens with the keys it serves: %q", desc)
+	}
+	if !strings.Contains(desc, "hash-verified") {
+		t.Errorf("-note-object no longer states the object is hash-verified: %q", desc)
+	}
+}

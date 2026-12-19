@@ -1,6 +1,8 @@
 package service
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -256,4 +258,55 @@ func TestVerifyPinned_RefusesWhenTheCommitsOwnNoteIsTampered(t *testing.T) {
 	tamperC(t, ef.svc, ef.c)
 	wantRefused(t, ef.verify(t), tampered)
 	wantRefused(t, ef.verifyPinned(t, a), tampered)
+}
+
+// plantLoose overwrites the loose file of victim with source's, as a process
+// that can write .git/objects does: git then serves source's bytes under
+// victim's id, and does not hash-check a loose object on read.
+func plantLoose(t *testing.T, dir, victim, source string) {
+	t.Helper()
+	path := func(oid string) string { return filepath.Join(dir, ".git", "objects", oid[:2], oid[2:]) }
+	raw, err := os.ReadFile(path(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path(victim), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path(victim), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The reviewer's attack on kiln#239: the caller pins B, a signed note that
+// is refused on its own merits; another process has put the bytes of A, a
+// note that is accepted, in B's loose file. A pinned verify must not judge
+// A and report B as the note it proved: the object is refused outright.
+func TestVerifyPinned_RefusesAnObjectWhoseBytesAreAnotherNote(t *testing.T) {
+	t.Setenv("GIT_NO_REPLACE_OBJECTS", "1")
+	f := newTreeFixture(t, treeConfig)
+	a, b := treeDowngrade(t, f)
+	wantRefused(t, f.verifyPinned(t, b), "fingerprint differs")
+
+	plantLoose(t, f.dir, b, a)
+	opts := f.opts
+	opts.NoteObject = b
+	res, err := f.svc.VerifyTreeKeyed(f.c, opts, f.keys...)
+	if err == nil {
+		t.Fatalf("judged A's bytes under B: validated %v, proven note %q, run %q",
+			res.Validated, res.ProvenNote, runOf(res))
+	}
+	if !strings.Contains(err.Error(), "does not hash to its id") {
+		t.Errorf("the error must name the mismatch: %v", err)
+	}
+	if _, err := f.svc.VerifyEquivalent(f.c, EquivalentOptions{NoteObject: b}, f.keys...); err == nil {
+		t.Error("equivalent: judged A's bytes under B")
+	}
+}
+
+func runOf(res VerifyResult) string {
+	if res.Record == nil {
+		return ""
+	}
+	return res.Record.RunID
 }
