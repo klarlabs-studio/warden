@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"runtime"
 	"strings"
 	"testing"
@@ -135,12 +136,18 @@ func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
 	note := strings.TrimSpace(gitOut(t, dir, "notes", "--ref", "warden", "list", p))
 	gitIn(t, dir, "update-ref", "-d", "refs/notes/warden")
 	code, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--note-object", note)
-	if code != 0 || !exp.Validated || exp.ProvenCommit != p || exp.ProvenNote != note {
+	if code != 0 || !exp.Validated || exp.ProvenCommit != p || exp.ProvenNote != note || !exp.ProvenNoteHashVerified {
 		t.Fatalf("pinned note: exit %d, %+v", code, exp)
 	}
+	// The field kiln requires is in the JSON itself, by its wire name.
+	var raw bytes.Buffer
+	if code := cmdVerify([]string{"--commit", c, "--key", key, "--json", "--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--note-object", note}, &raw, io.Discard); code != 0 ||
+		!strings.Contains(raw.String(), `"proven_note_hash_verified": true`) && !strings.Contains(raw.String(), `"proven_note_hash_verified":true`) {
+		t.Fatalf("exit %d: no proven_note_hash_verified true in:\n%s", code, raw.String())
+	}
 	gitIn(t, dir, "notes", "--ref", "warden", "add", "-C", note, p)
-	if code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner"); code != 0 || exp.ProvenNote != "" {
-		t.Fatalf("unpinned: exit %d, proven_note %q; only a pinned verify names one", code, exp.ProvenNote)
+	if code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner"); code != 0 || exp.ProvenNote != "" || exp.ProvenNoteHashVerified {
+		t.Fatalf("unpinned: exit %d, proven_note %q hash-verified %v; only a pinned verify names one", code, exp.ProvenNote, exp.ProvenNoteHashVerified)
 	}
 
 	// The human output names the proven commit.

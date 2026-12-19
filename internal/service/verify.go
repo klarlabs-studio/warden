@@ -70,6 +70,11 @@ type VerifyResult struct {
 	// judged that object and no other. It says nothing about any ref or
 	// remote holding it: that, and ProvenCommit, are the caller's to check.
 	ProvenNote string
+	// ProvenNoteHashVerified says ProvenNote's bytes were read once and
+	// recomputed to hash to ProvenNote, in the repository's object format
+	// (kiln#239): the record judged is that object's, not bytes the object
+	// store served under its id. Set only on the path that ran the check.
+	ProvenNoteHashVerified bool
 	// TreeCandidates are the tree-identical proofs a tree-keyed verify
 	// refused, each with its reasons, and TreeRefusal a reason that refused
 	// tree reuse before any candidate was considered. Kept apart from "no

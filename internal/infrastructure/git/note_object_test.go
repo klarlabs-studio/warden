@@ -1,6 +1,11 @@
 package git
 
 import (
+	"bytes"
+	"crypto/sha1" //nolint:gosec // git's object format in a test fixture
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,8 +71,8 @@ func TestReadNoteObject_RefusesBytesThatDoNotHashToTheID(t *testing.T) {
 			a := writeBlob(t, r.Dir, `{"run_id":"rA"}`+"\n")
 			b := writeBlob(t, r.Dir, `{"run_id":"rB"}`+"\n")
 
-			if rec, err := r.ReadNoteObject(a); err != nil || rec.RunID != "rA" {
-				t.Fatalf("an intact object must read as itself: %+v, %v", rec, err)
+			if obj, err := r.ReadNoteObject(a); err != nil || obj.Record.RunID != "rA" || obj.HashedID != a {
+				t.Fatalf("an intact object must read as itself, hashed: %+v, %v", obj, err)
 			}
 
 			plantLoose(t, r.Dir, a, b)
@@ -76,9 +81,9 @@ func TestReadNoteObject_RefusesBytesThatDoNotHashToTheID(t *testing.T) {
 				t.Fatalf("the fixture is wrong: git should serve B's bytes under A, served %q", served)
 			}
 
-			rec, err := r.ReadNoteObject(a)
+			obj, err := r.ReadNoteObject(a)
 			if err == nil {
-				t.Fatalf("judged B's record (run %q) under A's id", rec.RunID)
+				t.Fatalf("judged B's record (run %q) under A's id", obj.Record.RunID)
 			}
 			if !strings.Contains(err.Error(), "does not hash to its id") || !strings.Contains(err.Error(), b) {
 				t.Errorf("the error must say the bytes are another object's, and whose: %v", err)
@@ -92,9 +97,9 @@ func TestReadNoteObject_RefusesBytesThatDoNotHashToTheID(t *testing.T) {
 func TestReadNoteObject_HashesTheBytesAsStored(t *testing.T) {
 	r := newObjectRepo(t, "sha1")
 	oid := writeBlob(t, r.Dir, "\n  {\"run_id\":\"rW\"}\n\n")
-	rec, err := r.ReadNoteObject(oid)
-	if err != nil || rec.RunID != "rW" {
-		t.Fatalf("read %+v, %v", rec, err)
+	obj, err := r.ReadNoteObject(oid)
+	if err != nil || obj.Record.RunID != "rW" {
+		t.Fatalf("read %+v, %v", obj, err)
 	}
 }
 
@@ -125,4 +130,115 @@ func mustGit(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v", args, err)
 	}
 	return string(out)
+}
+
+// blobIDOf is the id git would give content, without writing it.
+func blobIDOf(t *testing.T, dir, content string) string {
+	t.Helper()
+	cmd := gitCmd(dir, "hash-object", "--stdin")
+	cmd.Stdin = strings.NewReader(content)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// forgePack packs the blob source alone, then rewrites the pack's .idx so
+// its one entry is named victim: a self-consistent index (fanout, sorted
+// names and trailer checksum all valid) that maps victim's id to source's
+// bytes. git trusts the index on read, as it trusts a loose file's path.
+func forgePack(t *testing.T, dir, format, victim, source string) {
+	t.Helper()
+	packDir := filepath.Join(dir, ".git", "objects", "pack")
+	cmd := gitCmd(dir, "pack-objects", filepath.Join(packDir, "pack"))
+	cmd.Stdin = strings.NewReader(source + "\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	idxPath := filepath.Join(packDir, "pack-"+strings.TrimSpace(string(out))+".idx")
+	idx, err := os.ReadFile(idxPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newHash := sha1.New
+	if format == "sha256" {
+		newHash = sha256.New
+	}
+	size := newHash().Size()
+	const header, fanout = 8, 256 * 4
+	if !bytes.Equal(idx[:4], []byte{0xff, 't', 'O', 'c'}) || binary.BigEndian.Uint32(idx[4:8]) != 2 ||
+		binary.BigEndian.Uint32(idx[header+fanout-4:header+fanout]) != 1 {
+		t.Fatalf("not a one-object v2 index")
+	}
+	name, err := hex.DecodeString(victim)
+	if err != nil || len(name) != size {
+		t.Fatalf("victim id %q", victim)
+	}
+	for i := range 256 {
+		n := uint32(0)
+		if i >= int(name[0]) {
+			n = 1
+		}
+		binary.BigEndian.PutUint32(idx[header+4*i:], n)
+	}
+	copy(idx[header+fanout:], name)
+	h := newHash()
+	h.Write(idx[:len(idx)-size])
+	copy(idx[len(idx)-size:], h.Sum(nil))
+	if err := os.Chmod(idxPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(idxPath, idx, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The packed variant of the swap: A was never written, and the only place
+// git finds it is a forged pack index that maps it to B's bytes.
+func TestReadNoteObject_RefusesAPackIndexThatMapsTheIDToOtherBytes(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			t.Setenv("GIT_NO_REPLACE_OBJECTS", "1")
+			r := newObjectRepo(t, format)
+			a := blobIDOf(t, r.Dir, `{"run_id":"rA"}`+"\n")
+			b := writeBlob(t, r.Dir, `{"run_id":"rB"}`+"\n")
+			forgePack(t, r.Dir, format, a, b)
+			if _, err := os.Stat(loosePath(r.Dir, a)); !os.IsNotExist(err) {
+				t.Fatalf("the fixture is wrong: A must exist only in the pack: %v", err)
+			}
+			if served := strings.TrimSpace(mustGit(t, r.Dir, "cat-file", "blob", a)); served != `{"run_id":"rB"}` {
+				t.Fatalf("the fixture is wrong: git should serve B's bytes under A, served %q", served)
+			}
+
+			obj, err := r.ReadNoteObject(a)
+			if err == nil {
+				t.Fatalf("judged B's record (run %q) under A's packed id", obj.Record.RunID)
+			}
+			if !strings.Contains(err.Error(), "does not hash to its id") || !strings.Contains(err.Error(), b) {
+				t.Errorf("the error must say the bytes are another object's, and whose: %v", err)
+			}
+		})
+	}
+}
+
+// cat-file blob peels an annotated tag to the blob it names, so a tag id
+// reads as the note's bytes. They hash to the note's id, not the tag's: the
+// tag is refused, never judged as the note.
+func TestReadNoteObject_RefusesAnAnnotatedTagOfANote(t *testing.T) {
+	r := newObjectRepo(t, "sha1")
+	note := writeBlob(t, r.Dir, `{"run_id":"rN"}`+"\n")
+	gitRun(t, r.Dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "tag", "-a", "-m", "a tag of a note", "t", note)
+	tag := strings.TrimSpace(mustGit(t, r.Dir, "rev-parse", "refs/tags/t"))
+	if served := strings.TrimSpace(mustGit(t, r.Dir, "cat-file", "blob", tag)); served != `{"run_id":"rN"}` {
+		t.Fatalf("the fixture is wrong: git should peel the tag to the note, served %q", served)
+	}
+	obj, err := r.ReadNoteObject(tag)
+	if err == nil {
+		t.Fatalf("judged the note (run %q) under its tag's id", obj.Record.RunID)
+	}
+	if !strings.Contains(err.Error(), "does not hash to its id") || !strings.Contains(err.Error(), note) {
+		t.Errorf("the error must name the note the tag peeled to: %v", err)
+	}
 }

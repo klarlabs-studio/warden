@@ -43,7 +43,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	proofKeyFlag := fs.String("proof-key", "commit", "commit: accept only the commit's own note; tree: also accept a trusted proof of another commit with the same tree and a matching fingerprint (needs --branch, --runner and --key); equivalent: also accept a trusted proof of a commit with the same tree and the same parents, such as a --merge-result proof of the merge a forge's update-branch made (needs --key)")
 	treeBranch := fs.String("branch", "", "with --proof-key tree: the branch the commit is gated for, which decides its effective policy")
 	treeRunner := fs.String("runner", "", "with --proof-key tree (required): the runner identity the proof must have recorded")
-	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
+	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, and --json reports proven_note_hash_verified: true, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
 	exclude := fs.String("exclude", "", "with --proof-key equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller; the next candidate is tried")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -769,6 +769,10 @@ type verifyExport struct {
 	// judged, not one any ref or remote holds: a consumer must also check
 	// proven_commit, and that the object is the one it expects to lend.
 	ProvenNote string `json:"proven_note,omitempty"`
+	// ProvenNoteHashVerified is true when proven_note's bytes were read once
+	// and recomputed to hash to proven_note (kiln#239). A consumer lending a
+	// pinned proof should require it: a warden that does not check omits it.
+	ProvenNoteHashVerified bool `json:"proven_note_hash_verified,omitempty"`
 	// TreeRefusals are the tree-identical proofs that were refused, with
 	// every reason, so "refused" reads apart from "no proof". Under the
 	// equivalent key these are the same-tree candidates too.
@@ -803,6 +807,7 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 		out.Timings, out.TimingsSigned = res.Record.Timings, &signed
 	}
 	out.ProofKey, out.ProvenCommit, out.ProvenNote = string(res.ProofKey), res.ProvenCommit, res.ProvenNote
+	out.ProvenNoteHashVerified = res.ProvenNote != "" && res.ProvenNoteHashVerified
 	for _, c := range res.TreeCandidates {
 		out.TreeRefusals = append(out.TreeRefusals, treeRefusalExport{Commit: c.Commit, Reasons: c.Refusals})
 	}

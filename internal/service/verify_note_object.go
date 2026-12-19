@@ -15,16 +15,24 @@ import (
 type pinnedNote struct {
 	oid string
 	rec *domain.RunRecord
+	// hashedID is the blob id recomputed from the bytes read (kiln#239).
+	hashedID string
+}
+
+// hashVerified says the object judged is the one pinned: its bytes were
+// hashed and hash to the id the caller named.
+func (pin *pinnedNote) hashVerified() bool {
+	return pin != nil && pin.hashedID != "" && pin.hashedID == pin.oid
 }
 
 // readPinned reads the note object oid. An object that is not a readable run
 // record is an error: the caller named one object, and it cannot be judged.
 func (s *Service) readPinned(oid string) (*pinnedNote, error) {
-	rec, err := s.repo.ReadNoteObject(oid)
+	obj, err := s.repo.ReadNoteObject(oid)
 	if err != nil {
 		return nil, err
 	}
-	return &pinnedNote{oid: oid, rec: rec}, nil
+	return &pinnedNote{oid: oid, rec: obj.Record, hashedID: obj.HashedID}, nil
 }
 
 // pinnedStart begins a verify of commitish whose proof may only come from
@@ -101,5 +109,6 @@ func lend(res *VerifyResult, rec *domain.RunRecord, p string, key domain.ProofKe
 	res.ProofKey, res.ProvenCommit = key, p
 	if pin != nil {
 		res.ProvenNote = pin.oid
+		res.ProvenNoteHashVerified = pin.hashVerified()
 	}
 }

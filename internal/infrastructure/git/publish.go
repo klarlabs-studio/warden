@@ -694,7 +694,7 @@ func (r *Repo) CommitSignature(sha string) (keyID, fingerprint string, good bool
 // object's bytes as oid's. Without the check, warden would judge one note
 // while reporting another as the one it proved. One read also leaves no
 // window between learning the object's type and reading its content.
-func (r *Repo) ReadNoteObject(oid string) (*domain.RunRecord, error) {
+func (r *Repo) ReadNoteObject(oid string) (*NoteObject, error) {
 	if !IsObjectID(oid) {
 		return nil, fmt.Errorf("git: note object %q is not a full object id", oid)
 	}
@@ -712,14 +712,24 @@ func (r *Repo) ReadNoteObject(oid string) (*domain.RunRecord, error) {
 		return nil, fmt.Errorf("git: note object %s cannot be read as a note (a blob): %w", oid, err)
 	}
 	content := []byte(out)
-	if got := blobID(format, content); got != oid {
-		return nil, fmt.Errorf("git: note object %s does not hash to its id: the object store holds the bytes of blob %s under it, so it is refused", oid, got)
+	hashed := blobID(format, content)
+	if hashed != oid {
+		return nil, fmt.Errorf("git: note object %s does not hash to its id: the object store holds the bytes of blob %s under it, so it is refused", oid, hashed)
 	}
 	var rec domain.RunRecord
 	if err := json.Unmarshal(content, &rec); err != nil {
 		return nil, fmt.Errorf("git: note object %s is not a run record: %w", oid, err)
 	}
-	return &rec, nil
+	return &NoteObject{Record: &rec, HashedID: hashed}, nil
+}
+
+// NoteObject is a note object as ReadNoteObject read it.
+type NoteObject struct {
+	Record *domain.RunRecord
+	// HashedID is the blob id recomputed from the bytes read. It is what
+	// lets a verdict say the object was hash-verified: a caller compares it
+	// with the id it asked for, so only a read that hashed can make the claim.
+	HashedID string
 }
 
 // ObjectFormat is the repository's object format: "sha1" or "sha256".

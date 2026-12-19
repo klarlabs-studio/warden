@@ -286,9 +286,14 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
      loose object when it reads it: a process that can write `.git/objects`
      can put another signed note's file under the id's path and restore it
      afterwards. Without this check, warden would judge that other note
-     while reporting the pinned one as `proven_note`. `verify -h` says
-     `hash-verified` in the `-note-object` text, so a caller can refuse a
-     warden that does not check;
+     while reporting the pinned one as `proven_note`. The same holds for a
+     forged pack index that maps the id to other bytes, and for an
+     annotated tag's id, which `cat-file blob` peels to the note it names.
+     `verify -h` says `hash-verified` in the `-note-object` text, so a
+     caller can refuse a warden that does not check before running it.
+     Each verdict that ran the check reports `proven_note_hash_verified:
+     true` in `--json`, set from the id recomputed from the bytes read. A
+     caller lending a pinned proof should require that field;
    - accepts only a full object id that names a blob holding a run record.
      An abbreviation, a revision, a missing object or anything that is not a
      record is an error, not a refusal;
