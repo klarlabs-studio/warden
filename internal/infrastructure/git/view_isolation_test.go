@@ -107,6 +107,12 @@ func (c *chain) wantIncomplete(t *testing.T) {
 	if err == nil {
 		t.Fatalf("VerifiedMergeBaseOf = %q with M1 missing; want an error, never F (%s) or no base", got, c.f[:8])
 	}
+	// warden's own refusal, before git runs: what git does with the gap
+	// differs by version (Apple git 2.54 fails, CI's Linux git answers "no
+	// merge base"), so its error is not the one to rely on.
+	if !strings.Contains(err.Error(), "the history is incomplete") || !strings.Contains(err.Error(), c.m1) {
+		t.Errorf("the error must name the missing commit as warden found it: %v", err)
+	}
 }
 
 // shallowListing writes a shallow file that names M1: git then treats M1 as
