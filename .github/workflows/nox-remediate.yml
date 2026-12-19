@@ -55,7 +55,7 @@ jobs:
     # Skipped means the schedule; success means an approved dispatch. A
     # rejected approval fails the approval job and runs nothing.
     if: ${{ !cancelled() && (needs.approve.result == 'success' || needs.approve.result == 'skipped') }}
-    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@c58ae7c54554e5ee1202d72328c89e15a641380b # main (nox 1.71.0)
+    uses: klarlabs-studio/.github/.github/workflows/nox-remediate.yml@618bc209c1f875880f4e5272b1bc362b71875ae5 # .github PR #106 (nox 1.72.0)
     permissions:
       contents: write
       pull-requests: write
