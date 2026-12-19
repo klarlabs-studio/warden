@@ -753,6 +753,10 @@ func blobID(format string, content []byte) string {
 	if format == "sha256" {
 		h = sha256.New()
 	} else {
+		// A sha1 repository's object ids are SHA-1: verifying one needs
+		// SHA-1, and nothing stronger can stand in. Substituting another
+		// object under an existing id takes a second preimage.
+		// nox:ignore CRYPTO-001 -- git's sha1 object format dictates the hash; checked, not chosen
 		h = sha1.New() //nolint:gosec // git's object id, not a security primitive chosen here
 	}
 	// hash.Hash.Write never returns an error.
