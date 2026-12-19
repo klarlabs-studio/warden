@@ -203,11 +203,16 @@ func TestVerifiedView_IgnoresGlobalConfiguration(t *testing.T) {
 	if err := os.WriteFile(attrs, []byte("* binary\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	global := filepath.Join(t.TempDir(), "gitconfig")
-	if err := os.WriteFile(global, []byte("[core]\n\tattributesFile = "+attrs+"\n"), 0o644); err != nil {
+	// The global config as git finds it on its own, in $HOME: the view
+	// strips GIT_CONFIG_GLOBAL along with every GIT_* variable, so only the
+	// view's explicit GIT_CONFIG_GLOBAL=/dev/null keeps $HOME's out.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[core]\n\tattributesFile = "+attrs+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
 	if steered, _ := h.r.DiffStatsBetween(h.base, h.feat); steered.LinesChanged == truth.LinesChanged {
 		t.Fatalf("the fixture is wrong: the global attributes should change git's own counts")
 	}
