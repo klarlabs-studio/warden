@@ -73,6 +73,9 @@ func TestVerifyTree_PinnedAnchorMustBeACommit(t *testing.T) {
 		"a ref":     "main",
 		"a tree":    strings.TrimSpace(gitIn(t, f.dir, "rev-parse", f.m+"^{tree}")),
 		"not found": strings.Repeat("e", len(f.m)),
+		// An annotated tag's own id peels to M, but it is not M: a pin names
+		// the commit itself, so what was judged is what was pinned.
+		"an annotated tag on M": annotatedTag(t, f.dir, f.m),
 	} {
 		t.Run(name, func(t *testing.T) {
 			opts := f.opts

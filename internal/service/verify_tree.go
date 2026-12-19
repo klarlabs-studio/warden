@@ -20,6 +20,14 @@ type TreeProofOptions struct {
 	// Runner is the runner identity the caller declares; it must equal the
 	// one the proof recorded.
 	Runner string
+	// Exclude names commits whose proofs the caller has already ruled out,
+	// for reasons warden cannot see (kiln#216: a note that never reached the
+	// remote, so nobody else could check the reuse). Each is resolved like
+	// --commit. An excluded candidate is skipped and reported as the
+	// caller's exclusion, so the next tree-identical candidate gets its turn.
+	// Exclusion only narrows reuse: it never makes a candidate eligible, and
+	// it does not touch the commit's own note.
+	Exclude []string
 	// NoteObject, when set, is the one note object the proof may come from
 	// (kiln#239): it is read from the object store, the commit it names is
 	// the only candidate, and no notes ref is read, the commit's own note
@@ -34,6 +42,9 @@ type TreeProofOptions struct {
 	// ancestor of the commit.
 	PushBase string
 }
+
+// excludedByCaller is the refusal an excluded candidate is reported with.
+const excludedByCaller = "excluded by the caller"
 
 // TreeCandidate is a tree-identical, noted commit that a tree-keyed verify
 // considered and refused, with every reason it was refused.
@@ -65,6 +76,10 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 	if err != nil {
 		return res, fmt.Errorf("tree of %s: %w", res.SHA, err)
 	}
+	excluded, err := s.resolveExcluded(opts.Exclude)
+	if err != nil {
+		return res, err
+	}
 	var candidates []string
 	if pin != nil {
 		candidates, res.TreeCandidates = pin.candidates(s, res.SHA, tree)
@@ -93,6 +108,10 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		return res, nil
 	}
 	for _, p := range candidates {
+		if excluded[p] {
+			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{excludedByCaller}})
+			continue
+		}
 		rec, err := s.candidateNote(p, pin)
 		if err != nil || rec == nil {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{"the note cannot be read"}})

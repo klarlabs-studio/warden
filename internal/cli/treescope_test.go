@@ -65,6 +65,7 @@ func TestCmdVerify_TreeKeyInvocations(t *testing.T) {
 		{"--proof-key", "tree", "--branch", "main", "--key", "abc", "--min-profile", "strict"},
 		{"--branch", "main"}, // only means something under the tree key
 		{"--runner", "kiln"}, // likewise
+		{"--exclude", "abc"}, // likewise
 		{"--note-object", strings.Repeat("a", 40), "--key", "abc"},                                               // a pinned note is lent only under tree or equivalent
 		{"--trusted-anchor", strings.Repeat("a", 40), "--key", "abc"},                                            // an anchor is judged only under tree or equivalent
 		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--trusted-anchor", "main"}, // not an object id
@@ -147,6 +148,14 @@ func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
 		t.Fatalf("other runner: exit %d, %+v", code, exp)
 	}
 
+	// A caller that ruled P out (kiln#216) gets no reuse from it, and the
+	// refusal says it was the caller's.
+	code, exp = verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--exclude", p)
+	if code != 1 || exp.Validated || len(exp.TreeRefusals) != 1 || exp.TreeRefusals[0].Commit != p ||
+		strings.Join(exp.TreeRefusals[0].Reasons, ";") != "excluded by the caller" {
+		t.Fatalf("excluded P: exit %d, %+v", code, exp)
+	}
+
 	// kiln#239: a pinned note object is the one judged, and is named back.
 	// The ref may name another note for P; the answer is the object's.
 	note := strings.TrimSpace(gitOut(t, dir, "notes", "--ref", "warden", "list", p))
@@ -208,5 +217,25 @@ func TestVerifyUsage_NoteObjectStatesItIsHashVerified(t *testing.T) {
 	}
 	if !strings.Contains(desc, "hash-verified") {
 		t.Errorf("-note-object no longer states the object is hash-verified: %q", desc)
+	}
+}
+
+// kiln#216/#260: kiln sends -exclude on a tree-keyed verify only when its
+// usage scopes it to the tree key, so one flag serves both keys and says so.
+func TestVerifyUsage_ExcludeServesTreeAndEquivalent(t *testing.T) {
+	var out, errb bytes.Buffer
+	cmdVerify([]string{"-h"}, &out, &errb)
+	usage := out.String() + errb.String()
+	_, after, ok := strings.Cut(usage, "  -exclude string\n")
+	if !ok {
+		t.Fatalf("no -exclude flag in:\n%s", usage)
+	}
+	desc, _, _ := strings.Cut(after, "\n  -")
+	desc = strings.Join(strings.Fields(desc), " ")
+	if !strings.HasPrefix(desc, "with --proof-key tree or equivalent:") {
+		t.Errorf("-exclude does not open with the keys it serves: %q", desc)
+	}
+	if strings.Count(usage, "  -exclude ") != 1 {
+		t.Errorf("want exactly one -exclude flag:\n%s", usage)
 	}
 }
