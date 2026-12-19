@@ -824,6 +824,33 @@
       "reason": "VEX fixed: CVE-2026-150246 (shadow usermod --prefix). shadow 1:4.13+dfsg1-1+deb12u2 is in the pinned golang:1.26.12-bookworm base only; the recipe's apt-get upgrade installs 1:4.13.1+dfsg1-0+deb12u1 from bookworm-security, recorded in /opt/warden-distro-packages.txt of both published images (run 50369224235: amd64 ghcr.io/klarlabs-studio/warden/linux-test@sha256:e55f0a57beee398cadbe148f4787fb8d7451fe34594fff0cb7f0569a477de9a4 attempt 1, arm64 @sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a attempt 2, both signed, source 5718ab6). Remove once upstream golang:1.26.x-bookworm carries it (#444).",
       "owner": "warden-maintainers",
       "created_at": "2026-12-18T20:17:34.260751Z"
+    },
+    {
+      "fingerprint": "0fe2d0c176ccbcaabc3fa65b88c816fcd0ecb7e3ada4192d1e3dcb467b6565f1",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive (Nox-HQ/nox#1310): internal/infrastructure/steps/shell.go runs a shell step's configured command (commands: in .warden.yaml). Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T08:55:08.397212Z"
+    },
+    {
+      "fingerprint": "73d58388f1bd5d990cbb23d660ec365053e2a56f96237b3923a4f103a078637f",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive (Nox-HQ/nox#1310): internal/infrastructure/steps/agent.go runs the configured agent command of an agent step (.warden.yaml). Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T08:55:08.457154Z"
+    },
+    {
+      "fingerprint": "31a4ade5c60776bec6670095981a26623526d66a68f2c2efaa798d93205d8e25",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "False positive (Nox-HQ/nox#1310): internal/cli/cmd_watch.go reruns the configured pre-commit commands (.warden.yaml) on save for warden watch. Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T08:55:08.514818Z"
     }
   ]
 }
