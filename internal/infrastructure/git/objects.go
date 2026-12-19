@@ -263,6 +263,9 @@ type verifiedView struct {
 	objects *objectReader
 	dir     string
 	written map[string]bool
+	// shallow are the clone's shallow commits: their parents are not in the
+	// clone, and git does not read them.
+	shallow map[string]bool
 }
 
 func (r *Repo) openVerifiedView() (*verifiedView, error) {
@@ -275,7 +278,7 @@ func (r *Repo) openVerifiedView() (*verifiedView, error) {
 		_ = objects.Close()
 		return nil, err
 	}
-	v := &verifiedView{src: r, objects: objects, dir: dir, written: map[string]bool{}}
+	v := &verifiedView{src: r, objects: objects, dir: dir, written: map[string]bool{}, shallow: map[string]bool{}}
 	// --template= copies no template: a template (GIT_TEMPLATE_DIR, or
 	// init.templateDir in any config) can carry objects/info/alternates, a
 	// commit-graph or a shallow file, and would point the view's walks at
@@ -292,6 +295,9 @@ func (r *Repo) openVerifiedView() (*verifiedView, error) {
 			if err := os.WriteFile(filepath.Join(dir, "shallow"), data, 0o600); err != nil {
 				v.Close()
 				return nil, err
+			}
+			for _, line := range strings.Fields(string(data)) {
+				v.shallow[line] = true
 			}
 		}
 	}
@@ -364,9 +370,13 @@ func (v *verifiedView) write(oid, typ string, content []byte) error {
 	return nil
 }
 
-// addCommits copies every commit reachable from tips, verified. A parent the
-// clone does not hold (its shallow boundary) is left out; a walk that needs
-// it fails in the view rather than reading anything unverified.
+// addCommits copies every commit reachable from tips, verified, so the view
+// holds their whole history. The clone's shallow commits are copied without
+// their parents, as git treats them. Any other commit missing from the clone
+// is an error: git would meet the gap in the view and, depending on the
+// version, fail or answer "no merge base" (exit 1, no output) as if the
+// histories were unrelated, which a caller would take for the gate's own
+// fallback case.
 func (v *verifiedView) addCommits(tips ...string) error {
 	queue := append([]string{}, tips...)
 	for len(queue) > 0 {
@@ -377,7 +387,7 @@ func (v *verifiedView) addCommits(tips ...string) error {
 		}
 		typ, content, err := v.objects.read(oid)
 		if errors.Is(err, errObjectMissing) {
-			continue
+			return fmt.Errorf("git: the history is incomplete: commit %s is not in this repository and not behind its shallow boundary: %w", oid, err)
 		}
 		if err != nil {
 			return err
@@ -392,7 +402,9 @@ func (v *verifiedView) addCommits(tips ...string) error {
 		if err := v.write(oid, typ, content); err != nil {
 			return err
 		}
-		queue = append(queue, parents...)
+		if !v.shallow[oid] {
+			queue = append(queue, parents...)
+		}
 	}
 	return nil
 }

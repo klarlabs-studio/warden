@@ -16,11 +16,22 @@ type chain struct {
 	forgedM1Parent string // the parent the forged M1 names: F
 }
 
+// newChain builds the chain with its history complete in the clone.
+func newChain(t *testing.T) *chain {
+	t.Helper()
+	return buildChain(t, false)
+}
+
 // newForgedChain builds the chain, deletes M1 from the clone, and puts into
 // attackerStore, under M1's id, a commit whose parent is F. A git that reads
 // that store walks M2 -> "M1" -> F and answers F: a wrong merge base, with no
 // error, from bytes warden never read.
 func newForgedChain(t *testing.T) *chain {
+	t.Helper()
+	return buildChain(t, true)
+}
+
+func buildChain(t *testing.T, forge bool) *chain {
 	t.Helper()
 	r := newObjectRepo(t, "sha1")
 	commitTree := func(tree string, parents ...string) string {
@@ -55,6 +66,9 @@ func newForgedChain(t *testing.T) *chain {
 		t.Fatalf("the fixture is wrong: merge base %s, want B", got)
 	}
 
+	if !forge {
+		return c
+	}
 	// The forged M1: a commit naming F as its parent, filed under M1's id.
 	forged := commitTree(empty, c.f)
 	c.attackerStore = filepath.Join(t.TempDir(), "objects")
@@ -75,45 +89,72 @@ func newForgedChain(t *testing.T) *chain {
 	return c
 }
 
-// wantNoForgedBase asserts the verified merge base never answers F, the
-// forged store's answer: an error (M1 is missing from the clone) is right,
-// and so would be B.
-func (c *chain) wantNoForgedBase(t *testing.T) {
+// wantBaseB asserts the verified merge base is B, the commits' own answer.
+func (c *chain) wantBaseB(t *testing.T) {
 	t.Helper()
 	got, err := c.r.VerifiedMergeBaseOf(c.m2, c.f)
-	if err == nil && got == c.forgedM1Parent {
-		t.Fatalf("the view read the attacker's store: merge base F (%s), not B, with no error", got[:8])
-	}
-	if err == nil && got != c.b {
-		t.Fatalf("merge base %s, want B or an error", got)
+	if err != nil || got != c.b {
+		t.Fatalf("VerifiedMergeBaseOf = %q, %v; the commits say B (%s)", got, err, c.b[:8])
 	}
 }
 
+// wantIncomplete asserts the verified merge base refuses: M1 is missing
+// from the clone, so no answer (F from the forged store, or "no merge
+// base") may come back.
+func (c *chain) wantIncomplete(t *testing.T) {
+	t.Helper()
+	got, err := c.r.VerifiedMergeBaseOf(c.m2, c.f)
+	if err == nil {
+		t.Fatalf("VerifiedMergeBaseOf = %q with M1 missing; want an error, never F (%s) or no base", got, c.f[:8])
+	}
+}
+
+// shallowListing writes a shallow file that names M1: git then treats M1 as
+// a root, M2 and F share no history, and merge-base answers "no merge base",
+// which a caller would take for the gate's own fallback case.
+func (c *chain) shallowListing(t *testing.T) []byte {
+	t.Helper()
+	return []byte(c.m1 + "\n")
+}
+
 // warden#457 review: git init copies its template into the view. A template
-// (GIT_TEMPLATE_DIR, or init.templateDir in global config) that carries
-// objects/info/alternates points the view at another object store, and git's
-// walk reads it unverified.
+// (GIT_TEMPLATE_DIR, or init.templateDir in global config) can carry
+// objects/info/alternates, pointing the view at another object store, or a
+// shallow file, cutting its history short. Neither may reach the view.
 func TestVerifiedView_IgnoresAnInitTemplate(t *testing.T) {
+	plant := func(t *testing.T, via string, files map[string][]byte) {
+		t.Helper()
+		tmpl := t.TempDir()
+		for name, data := range files {
+			path := filepath.Join(tmpl, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if via == "GIT_TEMPLATE_DIR" {
+			t.Setenv("GIT_TEMPLATE_DIR", tmpl)
+			return
+		}
+		home := t.TempDir()
+		if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte("[init]\n\ttemplateDir = "+tmpl+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HOME", home)
+		t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+	}
 	for _, via := range []string{"GIT_TEMPLATE_DIR", "init.templateDir"} {
-		t.Run(via, func(t *testing.T) {
+		t.Run(via+"/shallow", func(t *testing.T) {
+			c := newChain(t)
+			plant(t, via, map[string][]byte{"shallow": c.shallowListing(t)})
+			c.wantBaseB(t)
+		})
+		t.Run(via+"/alternates", func(t *testing.T) {
 			c := newForgedChain(t)
-			tmpl := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(tmpl, "objects", "info"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(tmpl, "objects", "info", "alternates"), []byte(c.attackerStore+"\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if via == "GIT_TEMPLATE_DIR" {
-				t.Setenv("GIT_TEMPLATE_DIR", tmpl)
-			} else {
-				global := filepath.Join(t.TempDir(), "gitconfig")
-				if err := os.WriteFile(global, []byte("[init]\n\ttemplateDir = "+tmpl+"\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv("GIT_CONFIG_GLOBAL", global)
-			}
-			c.wantNoForgedBase(t)
+			plant(t, via, map[string][]byte{"objects/info/alternates": []byte(c.attackerStore + "\n")})
+			c.wantIncomplete(t)
 		})
 	}
 }
@@ -150,27 +191,43 @@ func TestVerifiedView_IgnoresACommitGraphInAnInitTemplate(t *testing.T) {
 	}
 }
 
-// The environment's alternates never reach the view, end to end.
+// The environment's alternates never reach the view, end to end: with M1
+// missing from the clone, the forged M1 they offer is not used.
 func TestVerifiedView_IgnoresAlternatesInTheEnvironment(t *testing.T) {
 	c := newForgedChain(t)
 	t.Setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", c.attackerStore)
-	c.wantNoForgedBase(t)
+	c.wantIncomplete(t)
 }
 
-// Other GIT_* variables that would redirect the view's objects or history
-// (a graft file making F M2's parent, a shallow file, another object
-// directory) never reach it either.
-func TestVerifiedView_IgnoresGitEnvironmentThatRedirectsObjects(t *testing.T) {
-	c := newForgedChain(t)
+// Other GIT_* variables that would redirect the view's history never reach
+// it: a shallow file naming M1 (no merge base), a graft making F M2's parent
+// (merge base F), and another object directory.
+func TestVerifiedView_IgnoresGitEnvironmentThatRedirectsHistory(t *testing.T) {
+	c := newChain(t)
+	shallow := filepath.Join(t.TempDir(), "shallow")
+	if err := os.WriteFile(shallow, c.shallowListing(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	grafts := filepath.Join(t.TempDir(), "grafts")
-	// A graft making M2's parent F: the same wrong answer by another route.
 	if err := os.WriteFile(grafts, []byte(c.m2+" "+c.f+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_GRAFT_FILE", grafts)
-	t.Setenv("GIT_SHALLOW_FILE", filepath.Join(t.TempDir(), "shallow"))
-	t.Setenv("GIT_OBJECT_DIRECTORY", c.attackerStore)
-	c.wantNoForgedBase(t)
+	for name, value := range map[string]string{
+		"GIT_SHALLOW_FILE":     shallow,
+		"GIT_GRAFT_FILE":       grafts,
+		"GIT_OBJECT_DIRECTORY": t.TempDir(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			c.wantBaseB(t)
+		})
+	}
+}
+
+// A commit missing from the clone's history (not behind a shallow boundary)
+// is an error on every git: some answer "no merge base" for a gap.
+func TestVerifiedView_RefusesAnIncompleteHistory(t *testing.T) {
+	newForgedChain(t).wantIncomplete(t)
 }
 
 // The view is created with no template at all, git's built-in one
