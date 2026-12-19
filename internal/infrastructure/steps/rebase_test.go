@@ -2,6 +2,7 @@ package steps
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,10 +136,14 @@ func TestRebaseStepRefusesAConflictWithTheCommandAndLeavesTheBranch(t *testing.T
 		t.Fatalf("want a failing step with a finding, got status=%s findings=%+v", res.Status, res.Findings)
 	}
 	msg := res.Findings[0].Message
-	for _, want := range []string{"conflicts with upstream", "git merge upstream", "git rebase upstream", "git push --force-with-lease", "README.md"} {
+	for _, want := range []string{"conflicts with upstream", "git merge upstream", "git rebase upstream", "README.md"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("the refusal should contain %q:\n%s", want, msg)
 		}
+	}
+	// The branch is not published, so rewriting it needs no force at all.
+	if strings.Contains(msg, "--force") {
+		t.Errorf("an unpublished branch needs no force, the advice names one:\n%s", msg)
 	}
 	if st := gitStatus(t, dir); st != "" {
 		t.Errorf("the refused step left the worktree dirty:\n%s", st)
@@ -305,5 +310,128 @@ func TestRebaseStepFailsClosedWhenGitCannotCheck(t *testing.T) {
 	}
 	if res.Status != domain.StepFail || len(res.Findings) == 0 || !strings.Contains(res.Findings[0].Message, "git 2.38") {
 		t.Errorf("want a failing step that names the git it needs, got status=%s findings=%+v", res.Status, res.Findings)
+	}
+}
+
+// fakeGit puts a git first on PATH that appends each invocation's arguments
+// to the returned log and, when the arguments equal failOn exactly, exits
+// with failCode instead of running git.
+func fakeGit(t *testing.T, failOn string, failCode int) (log string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake git is a POSIX shell script")
+	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not on PATH")
+	}
+	bin := t.TempDir()
+	log = filepath.Join(bin, "invocations")
+	script := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> %q\nif [ \"$*\" = %q ]; then echo 'fatal: fake failure' >&2; exit %d; fi\nexec %q \"$@\"\n",
+		log, failOn, failCode, realGit)
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+func invocations(t *testing.T, log string) []string {
+	t.Helper()
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
+}
+
+// #466 W7: the step never runs git rebase, not even one it aborts: on the
+// clean path or the conflicting one.
+func TestRebaseStepNeverInvokesGitRebase(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		t.Run(fmt.Sprint("conflict=", conflict), func(t *testing.T) {
+			dir := behindBase(t, conflict)
+			log := fakeGit(t, "", 0)
+			if _, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir}); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			calls := invocations(t, log)
+			if len(calls) < 2 {
+				t.Fatalf("the fake git saw too little to judge: %q", calls)
+			}
+			for _, call := range calls {
+				if f := strings.Fields(call); len(f) > 0 && f[0] == "rebase" {
+					t.Errorf("the step ran `git %s`", call)
+				}
+			}
+		})
+	}
+}
+
+// #466 W6 and the exact lease: a published branch is rewritten only with a
+// lease on the tip warden saw, never a bare --force or --force-with-lease.
+func TestRebaseStepConflictAdviceLeasesThePublishedTip(t *testing.T) {
+	dir := behindBase(t, true)
+	published := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD~1"))
+	runGit(t, dir, "update-ref", "refs/remotes/origin/feature", published)
+
+	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir, Branch: "feature", Remote: "origin"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != domain.StepFail || len(res.Findings) == 0 {
+		t.Fatalf("want a refused conflict, got %s %+v", res.Status, res.Findings)
+	}
+	msg := res.Findings[0].Message
+	if want := "git push --force-with-lease=feature:" + published + " origin feature"; !strings.Contains(msg, want) {
+		t.Errorf("the advice should lease the published tip: want %q in\n%s", want, msg)
+	}
+	for i := strings.Index(msg, "--force"); i >= 0; {
+		if !strings.HasPrefix(msg[i:], "--force-with-lease=") {
+			t.Errorf("bare force in the advice at %q:\n%s", msg[i:], msg)
+		}
+		next := strings.Index(msg[i+1:], "--force")
+		if next < 0 {
+			break
+		}
+		i += 1 + next
+	}
+}
+
+// #466 W5: only "no merge base" (exit 1) means no common history. git
+// failing any other way is not an orphan branch, and is not skipped.
+func TestRebaseStepFailsClosedWhenMergeBaseFails(t *testing.T) {
+	dir := behindBase(t, false)
+	fakeGit(t, "merge-base upstream HEAD", 128)
+	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: dir})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != domain.StepFail || res.Outcome == domain.StepSkipped {
+		t.Errorf("a failing merge-base must fail the step, got status=%s outcome=%q summary=%q", res.Status, res.Outcome, res.Summary)
+	}
+}
+
+// #466 4: in a shallow clone "no merge base" means the history is cut off,
+// not that there is none. Say so, with the command that fetches it.
+func TestRebaseStepReportsAShallowCloneInsteadOfSkipping(t *testing.T) {
+	src := behindBase(t, false)
+	clone := filepath.Join(t.TempDir(), "clone")
+	runGit(t, t.TempDir(), "clone", "-q", "--depth", "1", "--no-single-branch", "file://"+src, clone)
+	if out := strings.TrimSpace(gitOutput(t, clone, "rev-parse", "--is-shallow-repository")); out != "true" {
+		t.Fatalf("the fixture is wrong: the clone is not shallow (%s)", out)
+	}
+	res, err := NewRebaseStep().Run(context.Background(), application.StepContext{WorktreeDir: clone, Branch: "feature", Remote: "origin", PRBase: "upstream"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != domain.StepFail || len(res.Findings) == 0 {
+		t.Fatalf("a shallow clone that cannot be checked must fail, got status=%s outcome=%q summary=%q", res.Status, res.Outcome, res.Summary)
+	}
+	msg := res.Findings[0].Message
+	for _, want := range []string{"shallow", "git fetch --unshallow origin"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the refusal should contain %q:\n%s", want, msg)
+		}
 	}
 }
