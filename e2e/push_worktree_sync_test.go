@@ -30,41 +30,60 @@ func behindNewBranch(t *testing.T) (*harness, string) {
 	return h, remote
 }
 
-func TestE2E_RebasedPushMovesIndexAndWorktreeWithTheBranch(t *testing.T) {
+// #462: the gate never rebases or pushes on its own. A new branch behind its
+// base that merges cleanly is pushed exactly as the developer committed it, by
+// git (exit 0, not warden's exit 3), and the local branch, index and worktree
+// are left where they were.
+func TestE2E_PushOfABranchBehindItsBaseIsNotRebased(t *testing.T) {
 	h, remote := behindNewBranch(t)
+	h.write("a.txt", "edited, not committed\n")
 	before := h.git("rev-parse", "HEAD")
 
-	out, _ := h.gitTry("push", "-u", "origin", "feature")
-	after := h.git("rev-parse", "HEAD")
-	if after == before {
-		t.Fatalf("expected the gate to rebase and push a new commit; HEAD stayed at %s:\n%s", before, out)
+	out, code := h.gitTry("push", "-u", "origin", "feature")
+	if code != 0 {
+		t.Fatalf("a branch behind its base that merges cleanly must push, got %d:\n%s", code, out)
 	}
-	if got := remoteFeature(t, remote); got != after {
-		t.Fatalf("remote feature = %s, want the pushed %s:\n%s", got, after, out)
+	if after := h.git("rev-parse", "HEAD"); after != before {
+		t.Fatalf("the gate moved the local branch from %s to %s:\n%s", before, after, out)
 	}
-	if st := h.git("status", "--porcelain", "--untracked-files=no"); st != "" {
-		t.Errorf("after the push the worktree differs from HEAD (phantom diff):\n%s", st)
+	if got := remoteFeature(t, remote); got != before {
+		t.Fatalf("remote feature = %s, want the developer's own %s (the gate pushed a rewrite):\n%s", got, before, out)
 	}
-	if index, head := h.git("write-tree"), h.git("rev-parse", "HEAD^{tree}"); index != head {
-		t.Errorf("index tree %s != HEAD tree %s: the index was left at the pre-rebase commit", index, head)
+	if strings.Contains(out, "push_performed=true") {
+		t.Errorf("warden pushed on its own; git must do the developer's push:\n%s", out)
 	}
-	if got := strings.TrimSpace(h.git("show", "HEAD:other.txt")); got != "teammate" {
-		t.Errorf("HEAD does not contain the base's change: %q", got)
+	if st := h.git("status", "--porcelain", "--untracked-files=no"); st != "M a.txt" {
+		t.Errorf("want only the developer's own edit left in the worktree, got:\n%s", st)
 	}
 }
 
-func TestE2E_RebasedPushKeepsAnUnrelatedUncommittedEdit(t *testing.T) {
-	h, _ := behindNewBranch(t)
-	h.write("a.txt", "edited, not committed\n")
+// A branch that conflicts with its base is refused with the commands to bring
+// it up to date; nothing is pushed and nothing local moves.
+func TestE2E_PushOfABranchThatConflictsWithItsBaseIsRefusedWithTheCommand(t *testing.T) {
+	h, remote := pushRepo(t)
+	h.git("switch", "-c", "feature")
+	h.write("a.txt", "feature\n")
+	h.git("commit", "--no-verify", "-am", "feature edits a")
+	h.git("switch", "main")
+	h.write("a.txt", "teammate\n")
+	h.git("commit", "--no-verify", "-am", "teammate edits a")
+	h.git("push", "--no-verify", "origin", "main")
+	h.git("switch", "feature")
+	tip := h.git("rev-parse", "HEAD")
 
-	out, _ := h.gitTry("push", "-u", "origin", "feature")
-	if st := h.git("status", "--porcelain", "--untracked-files=no"); st != "M a.txt" {
-		t.Errorf("want only the developer's own edit left in the worktree, got:\n%s\n%s", st, out)
+	out, code := h.gitTry("push", "-u", "origin", "feature")
+	if code == 0 {
+		t.Fatalf("a branch that conflicts with its base must be refused:\n%s", out)
 	}
-	if got := h.git("show", ":a.txt"); got != "base" {
-		t.Errorf("the index entry for a.txt = %q, want HEAD's", got)
+	if got := strings.TrimSpace(gitIn(t, remote, "branch", "--list", "feature")); got != "" {
+		t.Fatalf("the refused branch reached the remote:\n%s", out)
 	}
-	if index, head := h.git("write-tree"), h.git("rev-parse", "HEAD^{tree}"); index != head {
-		t.Errorf("index tree %s != HEAD tree %s", index, head)
+	if got := h.git("rev-parse", "HEAD"); got != tip {
+		t.Errorf("local feature moved to %s, want %s", got, tip)
+	}
+	for _, want := range []string{"conflicts with origin/main", "git merge origin/main", "git rebase origin/main"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the refusal should contain %q:\n%s", want, out)
+		}
 	}
 }

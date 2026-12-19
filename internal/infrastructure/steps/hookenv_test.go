@@ -2,7 +2,6 @@ package steps
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -60,13 +59,11 @@ func TestRebaseStepIgnoresInheritedHookEnv(t *testing.T) {
 	if res.Status != domain.StepPass {
 		t.Fatalf("status = %s, want pass; summary=%q findings=%+v", res.Status, res.Summary, res.Findings)
 	}
-	// A skipped rebase also passes, so assert the rebase actually happened —
-	// with the bug, base resolution fails first and the step skips silently.
-	if !strings.Contains(res.Summary, "rebased onto origin/main") {
-		t.Fatalf("summary = %q, want it to report rebasing onto origin/main", res.Summary)
-	}
-	if _, err := os.Stat(filepath.Join(worktree, "up.txt")); err != nil {
-		t.Errorf("base commit's file missing after rebase: %v", err)
+	// A skipped check also passes, so assert the base was resolved and the
+	// branch checked against it — with the bug, base resolution fails first
+	// and the step skips silently.
+	if !strings.Contains(res.Summary, "origin/main") || res.Outcome == domain.StepSkipped {
+		t.Fatalf("summary = %q (outcome %q), want the branch checked against origin/main", res.Summary, res.Outcome)
 	}
 }
 

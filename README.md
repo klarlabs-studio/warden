@@ -1374,23 +1374,35 @@ failure — offline, moved, renamed, no pin in the file — degrades to "no pin
 found" rather than blocking a push. `warden status` reports when the check is
 inert, so a silent check is never mistaken for a passing one.
 
-### What `rebase` rebases onto
+### What the `rebase` step checks
 
-The `rebase` step targets the branch's **integration base** — the ref it is
-meant to merge into — resolved in order:
+**It never rebases, and warden never pushes a commit you did not push (#462).**
+The step checks the branch you pushed against its integration base, in memory
+(`git merge-tree`), and changes nothing:
+
+- a branch that already contains its base, or is behind it but merges cleanly,
+  passes, and the commit that is checked, attested and pushed is your own;
+- a branch that conflicts with its base is refused, naming the conflicting
+  files and the commands that bring it up to date: `git fetch origin` and
+  `git merge origin/main`, or, if you want to rewrite it yourself,
+  `git rebase origin/main` and `git push --force-with-lease`.
+
+The step keeps the name `rebase` so existing configurations load unchanged.
+Older wardens rebased the branch here and published the rebased commit in
+place of yours, which rewrote reviewed history and dropped merge commits.
+
+It checks against the branch's **integration base** — the ref it is meant to
+merge into — resolved in order:
 
 1. `pr.base` when the repo configures one (`origin/<base>`),
 2. otherwise the remote's default head (`origin/HEAD` → e.g. `origin/main`),
 3. otherwise an explicitly-set `@{upstream}`, but only when it points somewhere
    other than this branch's own remote ref.
 
-It deliberately never rebases onto `origin/<this-branch>`. That was the original
-behaviour and it is correct only until the branch is rewritten: after a local
-rebase onto an updated `main` — the standard way to satisfy *"head branch is not
-up to date with the base branch"* — `origin/<branch>` still holds the commit you
-just replaced, so `origin/<branch>..HEAD` contains **main's** commits. The step
-would then replay main onto the superseded tip and fail on main's own conflicts,
-refusing a push that was never wrong.
+It deliberately never uses `origin/<this-branch>`. After a local rebase onto an
+updated `main`, `origin/<branch>` still holds the commit you just replaced, so
+checking against it would report main's own changes as conflicts and refuse a
+push that was never wrong.
 
 When no integration base exists (a brand-new branch, or a repo whose only branch
 is the one being pushed) the step passes and says so, rather than failing.
@@ -1732,15 +1744,13 @@ push:
 An ordinary fast-forward never forces, whatever the setting — the flag is
 reserved for the case that needs it.
 
-**The gate never force-pushes a rewrite of its own.** If the commit you pushed
-fast-forwards the remote but the gate's result does not — its rebase step
-replayed a branch that was behind its base — publishing it would be a
-force-update you did not ask for. Warden refuses instead, before anything
-moves: nothing is pushed, your branch is unchanged, and the message names both
-commits. Bring the branch up to date with `git merge <base>` and push again,
-or rebase it yourself and push with `--force-with-lease`. A branch that already
-contains its base (for example, one you merged main into) is not rebased at
-all, so its merge commit is pushed as you made it.
+**The gate never rewrites or force-pushes on its own.** The `rebase` step only
+checks the branch (see [What the `rebase` step checks](#what-the-rebase-step-checks)),
+so a branch behind its base is pushed as you made it, merge commits included.
+As a second line, if any step that writes (an opted-in auto-fix or agent step)
+produced a commit that would not fast-forward the remote while yours does,
+warden refuses before anything moves: nothing is pushed, your branch is
+unchanged, and the message names both commits.
 
 **Why `lease` is the default.** Because warden owns the push, refusing to
 rewrite doesn't leave you with git's usual "use `--force`" nudge; it leaves you

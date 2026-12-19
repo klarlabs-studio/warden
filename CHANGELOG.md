@@ -28,6 +28,29 @@ All notable changes to warden are documented here. The format follows
   other commit's signed record; a substituted notes tree made a noted commit
   read as un-noted. Each is now an error. The notes ref itself is still read
   as the repository has it (#460's second part).
+- **Re-pin your hooks after upgrading: `warden hooks repin` (#466).** A hook
+  shim pinned to an older warden keeps running that version's binary when no
+  `warden` is on `PATH`, so a hook pinned before #462 still rebases and pushes
+  on its own after you upgrade.
+- **The `rebase` check closes its gaps (#466).** Only "no merge base" (git's
+  exit 1) skips the step as an orphan branch; git failing any other way fails
+  it. In a shallow clone a missing merge base is reported as the history not
+  being there, with `git fetch --unshallow <remote>`, instead of a skip. The
+  conflict advice for rewriting a published branch leases the tip warden saw
+  (`git push --force-with-lease=<branch>:<tip> <remote> <branch>`) and an
+  unpublished branch gets a plain `git push`; no advice uses a bare force.
+- **The pre-push gate never rebases or pushes on its own (#462).** The
+  `rebase` step used to rebase a branch that was behind its base, and warden
+  then pushed the rebased commit in place of the one you pushed, moving your
+  local branch with it: a history rewrite nobody asked for, which invalidates
+  reviewed commits and drops merge commits. The step now checks the branch
+  against its base in memory (`git merge-tree`) and changes nothing. A branch
+  that merges cleanly is pushed as you made it, by git; one that conflicts is
+  refused with the conflicting files and the exact commands (`git merge
+  <base>`, or `git rebase <base>` then `git push --force-with-lease`). A
+  fast-forward push of a branch behind its base, which 0.48.2 refused, now
+  passes. The step keeps its name, so configurations are unchanged. It needs
+  git 2.38 or later, and fails closed with an older git.
 - **Pinned note objects for lent proofs (kiln#239).** `warden verify
   --proof-key tree|equivalent --note-object <oid>` judges exactly that note
   object, read from the object store ignoring replace refs, instead of what

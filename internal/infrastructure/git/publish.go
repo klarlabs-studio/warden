@@ -297,8 +297,8 @@ const reflogScanLimit = 50
 // numbers but NOT the context lines quoted around a hunk, so rebasing onto a
 // base that edited anything within three lines of our change alters the patch-id
 // even though the change itself is untouched. That is the ordinary case: a
-// branch goes BEHIND, warden's own pre-push rebase step replays it onto the
-// updated base, the patch-id moves, and git cherry reports our own pre-rewrite
+// branch goes BEHIND and is rebased onto the updated base (by warden's own
+// pre-push rebase step before #462, by the developer since), the patch-id moves, and git cherry reports our own pre-rewrite
 // commit as work that exists only on the remote. The push is then refused, and
 // the advice it prints (`git pull --rebase`) cannot break the cycle because the
 // next push rebases again and diverges again. The branch becomes unpushable
