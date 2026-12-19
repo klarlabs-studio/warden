@@ -172,3 +172,47 @@ func TestVerifiedView_IgnoresGitEnvironmentThatRedirectsObjects(t *testing.T) {
 	t.Setenv("GIT_OBJECT_DIRECTORY", c.attackerStore)
 	c.wantNoForgedBase(t)
 }
+
+// The view is created with no template at all, git's built-in one
+// included: nothing in it that warden did not put there.
+func TestVerifiedView_HasNoTemplateContent(t *testing.T) {
+	h := newHistory(t, "sha1")
+	v, err := h.r.openVerifiedView()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	for _, name := range []string{"description", "hooks", "info"} {
+		if _, err := os.Stat(filepath.Join(v.dir, name)); err == nil {
+			t.Errorf("the view carries template content %q", name)
+		}
+	}
+}
+
+// Global configuration cannot steer the view's commands. Here a global
+// attributes file marks every path binary, which turns git's --numstat line
+// counts into "-": the diff a fingerprint's risk is computed from would
+// change with nothing committed changing.
+func TestVerifiedView_IgnoresGlobalConfiguration(t *testing.T) {
+	h := newHistory(t, "sha1")
+	truth, err := h.r.VerifiedDiffStatsBetween(h.base, h.feat)
+	if err != nil || truth.LinesChanged == 0 {
+		t.Fatalf("the fixture is wrong: %+v, %v", truth, err)
+	}
+	attrs := filepath.Join(t.TempDir(), "attributes")
+	if err := os.WriteFile(attrs, []byte("* binary\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(global, []byte("[core]\n\tattributesFile = "+attrs+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	if steered, _ := h.r.DiffStatsBetween(h.base, h.feat); steered.LinesChanged == truth.LinesChanged {
+		t.Fatalf("the fixture is wrong: the global attributes should change git's own counts")
+	}
+	got, err := h.r.VerifiedDiffStatsBetween(h.base, h.feat)
+	if err != nil || got.LinesChanged != truth.LinesChanged || got.FilesTouched != truth.FilesTouched {
+		t.Fatalf("VerifiedDiffStatsBetween under a global config = %+v, %v; want %+v", got, err, truth)
+	}
+}
