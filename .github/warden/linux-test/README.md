@@ -165,8 +165,15 @@ arm64 `sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a`)
 each image's `/opt/warden-distro-packages.txt` records the fixed versions,
 installed by the recipe's `apt-get upgrade`. nox reads the base image, not the
 published one, so the 54 findings are waived in `.nox/baseline.json` as fixed,
-citing that run and those digests. Once upstream ships a base that carries the
-fixes, bump the `FROM` digest, drop those entries and re-pin the profiles (#444).
+citing that run and those digests. Those images are now the pinned ones: the
+profiles, receipts (byte-identical to the run's `receipt.json`), policy
+templates and the CI contract name them. Read from each image's
+`/var/lib/dpkg/status` (amd64) and package receipt (both), they also carry
+glibc 2.36-9+deb12u15 and util-linux 2.38.1-5+deb12u4, which the earlier
+baseline entries for those packages require. Before this re-pin, CI ran the run
+`48267150320` images, which carry none of the fixes the waivers describe. Once
+upstream ships a base that carries the fixes, bump the `FROM` digest and drop
+those entries.
 
 ## Independently prepare per-commit expectations
 
@@ -188,7 +195,7 @@ Pull the pinned image before running Warden; hook validation never needs to
 download a runtime or image. For Apple silicon:
 
 ```sh
-container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:8fea9e69545bae8c95483f745dbf2f164eef4ad77b6da29073ce18318db818e2
+container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:5ec8b247ddd755f960b2a2b85697c021bb11c02d41c59475d2c19665cd2e381a
 # In a disposable checkout, copy profiles/arm64/.warden.yaml to .warden.yaml,
 # commit it, then run the test-only pre-push gate.
 warden run pre-push --attest-only
