@@ -851,6 +851,36 @@
       "reason": "False positive (Nox-HQ/nox#1310): internal/cli/cmd_watch.go reruns the configured pre-commit commands (.warden.yaml) on save for warden watch. Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-19T08:55:08.514818Z"
+    },
+    {
+      "fingerprint": "44f7e899839063ad4e70536bc19ec0110aec77920dfadb658404bf89c843bbb2",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published image is built from main and adopted by a follow-up pin PR.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T18:31:37.587012Z",
+      "expires_at": "2027-01-02T00:00:00Z"
+    },
+    {
+      "fingerprint": "10863c98c7a096a07a9058bf13e46c3ddfb06d8203bbe9215d9ae6b5210b8da7",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published image is built from main and adopted by a follow-up pin PR.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T18:31:37.587015Z",
+      "expires_at": "2027-01-02T00:00:00Z"
+    },
+    {
+      "fingerprint": "fd5465e2677dacad2520e35679460b82f380414ba4b451b79d66a40ea038361e",
+      "rule_id": "",
+      "file_path": "",
+      "severity": "",
+      "reason": "Expiring waiver (2027-01-02, or earlier once the golang:1.26.x-bookworm base ships expat 2.5.0-1+deb12u6): DEBIAN-CVE-2026-113351, -117610, -118370 in expat (libexpat1) in the linux-test image only. The recipe pins libexpat1=2.5.0-1+deb12u6, built and verified on linux/amd64 and linux/arm64; nox reads the pinned base image's packages and ignores the recipe's apt-get (Nox-HQ/nox#1305); the published image is built from main and adopted by a follow-up pin PR.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-19T18:31:37.587017Z",
+      "expires_at": "2027-01-02T00:00:00Z"
     }
   ]
 }
