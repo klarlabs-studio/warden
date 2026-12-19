@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/infrastructure/git"
 	"go.klarlabs.de/warden/internal/service"
 )
 
@@ -15,6 +16,8 @@ type treeVerifyRequest struct {
 	branch  string
 	runner  string
 	exclude []string
+	// noteObject pins the one note object a proof may be lent from (kiln#239).
+	noteObject string
 }
 
 // refuse names why the invocation cannot be served, or "" when it can. The
@@ -24,6 +27,14 @@ type treeVerifyRequest struct {
 func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external bool) string {
 	if r.key != domain.ProofKeyEquivalent && len(r.exclude) > 0 {
 		return "--exclude applies only with --proof-key equivalent"
+	}
+	if r.noteObject != "" {
+		switch {
+		case r.key != domain.ProofKeyTree && r.key != domain.ProofKeyEquivalent:
+			return "--note-object applies only with --proof-key tree or equivalent: it pins the note a proof is lent from"
+		case !git.IsObjectID(r.noteObject):
+			return "--note-object needs a full object id, not a revision: " + r.noteObject
+		}
 	}
 	if r.key == domain.ProofKeyEquivalent {
 		return r.refuseEquivalent(keys, rangeSpec, extraChecks, external)
@@ -80,11 +91,13 @@ func printVerifyTree(w io.Writer, res service.VerifyResult, key domain.ProofKey,
 	if res.Validated && res.ProofKey == domain.ProofKeyTree && res.Record != nil {
 		_, _ = fmt.Fprintf(w, "validated %s — proven by %s (tree-scoped proof: identical tree, matching fingerprint; %s, %d steps, chain-intact%s)\n",
 			short(res.SHA), short(res.ProvenCommit), res.Record.RunID, len(res.Record.StepsRun), signerNote(res))
+		printProvenNote(w, res)
 		return
 	}
 	if res.Validated && res.ProofKey == domain.ProofKeyEquivalent && res.Record != nil {
 		_, _ = fmt.Fprintf(w, "validated %s — proven by %s (equivalent commit: identical tree and parents, only commit metadata differs; %s, %d steps, chain-intact%s)\n",
 			short(res.SHA), short(res.ProvenCommit), res.Record.RunID, len(res.Record.StepsRun), signerNote(res))
+		printProvenNote(w, res)
 		return
 	}
 	if res.Validated {
@@ -103,5 +116,12 @@ func printVerifyTree(w io.Writer, res service.VerifyResult, key domain.ProofKey,
 	_, _ = fmt.Fprintf(w, "unverified %s — a proof of the same tree exists, but cannot stand for this commit; run the checks\n", short(res.SHA))
 	for _, c := range res.TreeCandidates {
 		_, _ = fmt.Fprintf(w, "  %s: %s\n", short(c.Commit), strings.Join(c.Refusals, "; "))
+	}
+}
+
+// printProvenNote names the note object a pinned verify judged (kiln#239).
+func printProvenNote(w io.Writer, res service.VerifyResult) {
+	if res.ProvenNote != "" {
+		_, _ = fmt.Fprintf(w, "  judged note object %s, read from the object store\n", res.ProvenNote)
 	}
 }

@@ -967,6 +967,16 @@ from a hash of its box config, toolchain pins and relevant environment.
 Reuse also trusts the pinned key completely: never sign a run of untrusted
 code, such as a fork PR, with a key you pin. See ADR 0010.
 
+A caller that lends a proof it has read can pin it: `--note-object <oid>`
+(with `--proof-key tree` or `equivalent`) judges exactly that note object,
+read from the object store, and never what `refs/notes/warden` names, so a
+note rewritten during the verify cannot be judged in its place. The object
+must attest another commit with the same tree; the commit's own note does not
+answer, although a signature on it that does not verify still refuses. The
+result names it as `proven_note`: the object judged, not one any ref or
+remote holds. A consumer must also check `proven_commit`, and that the object
+is the one it expects to lend. See ADR 0010, item 8.
+
 ### Merge-result proofs
 
 When the base branch moves after a pull request was gated, the forge's "update

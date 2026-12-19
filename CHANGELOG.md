@@ -6,6 +6,21 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **Pinned note objects for lent proofs (kiln#239).** `warden verify
+  --proof-key tree|equivalent --note-object <oid>` judges exactly that note
+  object, read from the object store ignoring replace refs, instead of what
+  `refs/notes/warden` names. No notes ref is read or fetched, and the commit's
+  own note does not answer. The only candidate is the commit the record names,
+  which must be another commit with the same tree. The object must be a full
+  object id naming a blob that holds a run record; anything else is an error.
+  The record's commit must be a full lowercase object id naming a commit, a
+  signature on the commit's own note that does not verify still refuses, and
+  every object read a proof rests on now ignores grafts as well as replace
+  refs. `--json` names it as `proven_note`: the object judged, not one any
+  ref or remote holds. A caller that reads the ref before and
+  after the verify can then rely on warden's tree-scope checks (fingerprint,
+  runner, commit-scoped steps) having been made on the object it lends.
+
 ### Added
 
 - **Merge-result proofs (#446).** `warden run pre-push --merge-result

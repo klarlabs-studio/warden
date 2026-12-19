@@ -492,10 +492,11 @@ func (r *Repo) TreeSHA(commit string) (string, error) {
 // matching git's object namespace. This reads committed bytes at a trusted ref
 // (a range gate's base), never the working tree it is checking.
 func (r *Repo) FileAtRef(ref, path string) (data []byte, found bool, err error) {
-	// noReplace: the bytes committed at ref, not what a replace ref shows in
-	// its place. Trust decisions read configuration here (a base's
+	// objectsCmd: the bytes committed at ref, not what a replace ref or a
+	// graft shows in its place. Trust decisions read configuration here (a base's
 	// commit_scoped: list, a range gate's policy).
-	out, err := runRawIn(r.Dir, noReplace, "show", ref+":"+path)
+	args := []string{"show", ref + ":" + path}
+	out, err := runCmd(objectsCmd(r.Dir, args...), args)
 	if err != nil {
 		return nil, false, nil
 	}
@@ -676,4 +677,44 @@ func (r *Repo) CommitSignature(sha string) (keyID, fingerprint string, good bool
 		fingerprint = "" // never hand back an unvalidated identity
 	}
 	return keyID, fingerprint, good, nil
+}
+
+// ReadNoteObject returns the run record stored in the note object oid, read
+// from the object store alone: no notes ref is consulted (kiln#239). oid must
+// be a full object id, not a revision, and must name a blob; replace refs are
+// ignored, so the bytes judged are the object's own.
+func (r *Repo) ReadNoteObject(oid string) (*domain.RunRecord, error) {
+	if !IsObjectID(oid) {
+		return nil, fmt.Errorf("git: note object %q is not a full object id", oid)
+	}
+	kind, err := r.runObjects("cat-file", "-t", oid)
+	if err != nil {
+		return nil, fmt.Errorf("git: note object %s cannot be read: %w", oid, err)
+	}
+	if kind != "blob" {
+		return nil, fmt.Errorf("git: note object %s is a %s, not a note", oid, kind)
+	}
+	out, err := r.runObjects("cat-file", "blob", oid)
+	if err != nil {
+		return nil, fmt.Errorf("git: note object %s cannot be read: %w", oid, err)
+	}
+	var rec domain.RunRecord
+	if err := json.Unmarshal([]byte(out), &rec); err != nil {
+		return nil, fmt.Errorf("git: note object %s is not a run record: %w", oid, err)
+	}
+	return &rec, nil
+}
+
+// IsObjectID reports whether s is a full SHA-1 or SHA-256 object id in
+// lowercase hex, which git reads as that object and nothing else.
+func IsObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

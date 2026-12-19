@@ -269,6 +269,43 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
    record digest, which re-attestation changes. A copied scope would read as
    tampered, and tree reuse of a re-attestation is refused anyway.
 
+8. **A pinned note object (kiln#239).** A caller that lends a proof reads
+   P's note from its own notes ref before the verify and again after it, and
+   lends the object it read. Without a pin, the checks above run on whatever
+   `refs/notes/warden` names *during* the verify. A gate, or a process a gate
+   left behind, can point the ref at another trusted, signed note for P and
+   back again in between. Both notes pass the commit-key checks the caller
+   makes on its own object. Only one of them matches this machine's
+   fingerprint and runner. The caller would then lend the other, whose tree
+   scope was never judged: a fingerprint or runner downgrade.
+
+   `warden verify --proof-key tree --note-object <oid>` closes this. warden:
+   - reads that object from the object store, ignoring replace refs;
+   - accepts only a full object id that names a blob holding a run record.
+     An abbreviation, a revision, a missing object or anything that is not a
+     record is an error, not a refusal;
+   - does not fetch notes, and reads none for a candidate from the ref. The
+     commit's own note does not answer: the caller asked whether this object
+     stands for the commit. It is still read for one check: a signature on
+     it that does not verify is evidence of tampering, and refuses as it
+     does unpinned;
+   - takes as the only candidate the commit the record names. The name is
+     read from the blob, so it must be a full lowercase object id (`HEAD^`
+     or `main` would mean whatever that name is at verify time), and it must
+     name a commit, not a tag that peels to one. That commit must be another
+     commit, in this repository, with the same tree, read from git ignoring
+     replace refs and grafts. Otherwise the object is refused as a
+     candidate, with the commit it names;
+   - makes every check in §6 on that object's record.
+
+   The result names the object (`proven_note` in `--json`). It names the
+   object judged, not one any ref or remote holds. The caller requires
+   `proven_note` and `proven_commit` to equal what it lends. The
+   pin does not replace the caller's own checks of the ref before and after,
+   or of what the remote holds. It binds warden's tree-scope verdict to the
+   object those checks are about. `--proof-key equivalent` takes the same
+   flag with the same meaning (ADR 0012).
+
 ## Consequences
 
 - A repo whose pre-push gate contains `rebase`, `credentials`, a delta
