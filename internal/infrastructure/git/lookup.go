@@ -2,6 +2,7 @@ package git
 
 import (
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 )
@@ -76,13 +77,19 @@ func (r *Repo) MainlineFork(commit, mainline string) (fork string, found bool, e
 		return "", false, err
 	}
 	defer v.Close()
-	c, err := v.commitTip(commit)
+	c, found, err := v.commitTip(commit)
 	if err != nil {
 		return "", false, err
 	}
-	m, err := v.commitTip(mainline)
+	if !found {
+		return "", false, fmt.Errorf("git: no commit %s", commit)
+	}
+	m, found, err := v.commitTip(mainline)
 	if err != nil {
 		return "", false, err
+	}
+	if !found {
+		return "", false, fmt.Errorf("git: no commit %s", mainline)
 	}
 	if err := v.addCommits(c, m); err != nil {
 		return "", false, err
