@@ -6,6 +6,15 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **Notes are read hash-verified (#460).** `ReadNote` and `NotedCommits`, which
+  every unpinned verify, `verify --range`, `doctor`, `reattest` and
+  `attest-external` read notes through, now read the notes commit, its trees
+  and each note blob with the same hash-checking reader as #456, past replace
+  refs, at any fanout depth. Before, a note blob whose bytes were another
+  commit's note, or a replace ref on it, made a commit read as carrying that
+  other commit's signed record; a substituted notes tree made a noted commit
+  read as un-noted. Each is now an error. The notes ref itself is still read
+  as the repository has it (#460's second part).
 - **Pinned note objects for lent proofs (kiln#239).** `warden verify
   --proof-key tree|equivalent --note-object <oid>` judges exactly that note
   object, read from the object store ignoring replace refs, instead of what

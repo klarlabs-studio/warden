@@ -361,18 +361,98 @@ func (r *Repo) WriteNote(sha string, rec domain.RunRecord) error {
 // ReadNote returns the warden run record on sha, or (nil, nil) when the commit
 // carries no note. Absence is not an error: most commits predate adoption or
 // were made outside Warden.
+//
+// The notes commit, its trees and the note blob are read hash-verified and
+// past replace refs (#460): each record is signed and bound to its commit, but
+// a substituted blob could otherwise present another validly signed record for
+// the same commit, and a substituted tree could hide the note. Either is now an
+// error, never a record or an absence. The notes ref itself is not verified.
 func (r *Repo) ReadNote(sha string) (*domain.RunRecord, error) {
-	out, err := r.run("notes", "--ref=warden", "show", sha)
-	if err != nil {
-		// `git notes show` exits non-zero when no note exists; treat that as a
-		// clean miss rather than a failure.
-		return nil, nil
+	content, found, err := r.noteContent(sha)
+	if err != nil || !found {
+		return nil, err
 	}
 	var rec domain.RunRecord
-	if err := json.Unmarshal([]byte(out), &rec); err != nil {
+	if err := json.Unmarshal(content, &rec); err != nil {
 		return nil, fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
 	}
 	return &rec, nil
+}
+
+// noteContent is the bytes of sha's note in refs/notes/warden, verified.
+func (r *Repo) noteContent(sha string) (content []byte, found bool, err error) {
+	oid, err := r.resolveObject(sha)
+	if exitedWithOne(err) {
+		return nil, false, nil // no such object, so no note on it
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	o, err := r.openObjects()
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = o.Close() }()
+	tree, found, err := r.notesTree(o)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	blob, found, err := noteEntry(o, tree, oid)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	typ, content, err := o.read(blob)
+	if err != nil {
+		return nil, false, err
+	}
+	if typ != "blob" {
+		return nil, false, fmt.Errorf("git: the note on %s is a %s, not a blob", oid, typ)
+	}
+	return content, true, nil
+}
+
+// notesTree is the root tree of refs/notes/warden's commit, verified; found
+// is false when the ref does not exist.
+func (r *Repo) notesTree(o *objectReader) (tree string, found bool, err error) {
+	commit, err := r.resolveObject(NotesRef)
+	if exitedWithOne(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	_, content, err := o.peelCommit(commit)
+	if err != nil {
+		return "", false, err
+	}
+	tree, _, err = commitHeaders(content)
+	return tree, err == nil, err
+}
+
+// noteEntry finds the note blob for oid in a notes tree, at whatever fanout
+// depth git stored it ("ab/cdef…" as well as "abcdef…").
+func noteEntry(o *objectReader, tree, oid string) (blob string, found bool, err error) {
+	prefix := ""
+	for {
+		entries, err := o.tree(tree)
+		if err != nil {
+			return "", false, err
+		}
+		next := ""
+		for _, e := range entries {
+			path := prefix + e.name
+			switch {
+			case entryIsFile(e.mode) && path == oid:
+				return e.oid, true, nil
+			case entryIsTree(e.mode) && len(e.name) == 2 && strings.HasPrefix(oid, path):
+				next = e.oid
+			}
+		}
+		if next == "" {
+			return "", false, nil
+		}
+		tree, prefix = next, oid[:len(prefix)+2]
+	}
 }
 
 // AnchorAttested keeps an attested commit reachable by pointing a ref at it.
@@ -592,20 +672,39 @@ func (r *Repo) fileInTree(o *objectReader, tree, path string) (data []byte, foun
 }
 
 // NotedCommits returns the commits that carry a refs/notes/warden record — the
-// search space a re-attestation draws its already-validated source from.
+// search space a re-attestation draws its already-validated source from. The
+// notes trees are read hash-verified (#460), in git's order.
 func (r *Repo) NotedCommits() ([]string, error) {
-	out, err := r.run("notes", "--ref", NotesRef, "list")
+	o, err := r.openObjects()
 	if err != nil {
 		return nil, err
 	}
-	var commits []string
-	for _, line := range splitLines(out) {
-		// each line is "<note-blob-sha> <annotated-commit-sha>"
-		if f := strings.Fields(line); len(f) == 2 {
-			commits = append(commits, f[1])
-		}
+	defer func() { _ = o.Close() }()
+	tree, found, err := r.notesTree(o)
+	if err != nil || !found {
+		return nil, err
 	}
-	return commits, nil
+	var commits []string
+	var walk func(tree, prefix string) error
+	walk = func(tree, prefix string) error {
+		entries, err := o.tree(tree)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			path := prefix + e.name
+			switch {
+			case entryIsTree(e.mode) && len(e.name) == 2 && isHex(e.name):
+				if err := walk(e.oid, path); err != nil {
+					return err
+				}
+			case entryIsFile(e.mode) && IsObjectID(path):
+				commits = append(commits, path)
+			}
+		}
+		return nil
+	}
+	return commits, walk(tree, "")
 }
 
 // EarliestNotedAncestor returns the oldest commit reachable from ref that
