@@ -12,8 +12,10 @@ func TestNoxImageWaiversRegression(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 unavailable")
 	}
-	cmd := exec.Command(python, "-B", "-m", "unittest", "nox_image_waivers_test.py")
-	cmd.Dir = filepath.Dir(repoFile(t, "scripts/nox_image_waivers.py"))
+	// Run from the repository root as the module scripts.nox_image_waivers_test,
+	// so the test imports its subject as scripts.nox_image_waivers.
+	cmd := exec.Command(python, "-B", "-m", "unittest", "scripts.nox_image_waivers_test")
+	cmd.Dir = filepath.Dir(filepath.Dir(repoFile(t, "scripts/nox_image_waivers.py")))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("image-waiver pruning regressions: %v\n%s", err, out)
 	}

@@ -25,13 +25,20 @@ file changes, and the result must parse to exactly the kept entries.
 Usage:
   python3 -I scripts/nox_image_waivers.py --baseline .nox/baseline.json \\
       --before before.json --after after.json \\
-      --image .github/warden/linux-test/Dockerfile [--write]
+      --image .github/warden/linux-test/Dockerfile [--write] [--allow-dir DIR]
+
+Every path must resolve inside the repository or an --allow-dir.
 
 Without --write it prints what it would remove and changes nothing.
 """
 import argparse
 import json
+import os
 import sys
+
+# The repository this script belongs to: its default and only implicit
+# allowed directory for the files it reads and writes.
+REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))
 
 
 def fingerprints(scan, path=None):
@@ -83,6 +90,22 @@ def remove(text, drop):
     return out
 
 
+def confined(path, allowed):
+    """path, resolved (symlinks included), if it lies under one of allowed.
+
+    Every file this script opens comes from its arguments, so each is
+    resolved and refused unless it is inside the repository or a directory
+    the caller names with --allow-dir: a mistyped or hostile argument cannot
+    make it read or rewrite a file elsewhere (CWE-22)."""
+    real = os.path.realpath(path)
+    for root in allowed:
+        root = os.path.realpath(root)
+        if os.path.commonpath([real, root]) == root:
+            return real
+    sys.exit(f"refusing {path!r}: it resolves to {real}, outside {', '.join(allowed)}; "
+             "pass --allow-dir DIR to read or write files there")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--baseline", required=True)
@@ -90,12 +113,18 @@ def main(argv=None):
     p.add_argument("--after", required=True, help="nox scan JSON from after the image change")
     p.add_argument("--image", required=True, help="the Dockerfile path the image findings carry")
     p.add_argument("--write", action="store_true")
+    p.add_argument("--allow-dir", action="append", default=[],
+                   help="a directory outside the repository the files may be in (repeatable)")
     a = p.parse_args(argv)
-    with open(a.baseline, encoding="utf-8") as fh:
+    allowed = [REPO_ROOT, *a.allow_dir]
+    baseline = confined(a.baseline, allowed)
+    before_path = confined(a.before, allowed)
+    after_path = confined(a.after, allowed)
+    with open(baseline, encoding="utf-8") as fh:
         text = fh.read()
-    with open(a.before, encoding="utf-8") as fh:
+    with open(before_path, encoding="utf-8") as fh:
         before = json.load(fh)
-    with open(a.after, encoding="utf-8") as fh:
+    with open(after_path, encoding="utf-8") as fh:
         after = json.load(fh)
     entries = json.loads(text)["entries"]
     removed = select(entries, before, after, a.image)
@@ -109,7 +138,7 @@ def main(argv=None):
         print(f"  = {e['fingerprint']}  {e['reason'][:90]}")
     if a.write and removed:
         out = remove(text, {e["fingerprint"] for e in removed})
-        with open(a.baseline, "w", encoding="utf-8") as fh:
+        with open(baseline, "w", encoding="utf-8") as fh:
             fh.write(out)
     return 0
 

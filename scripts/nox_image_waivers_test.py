@@ -1,9 +1,10 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
-import nox_image_waivers as waivers
+from scripts import nox_image_waivers as waivers
 
 IMAGE = ".github/warden/linux-test/Dockerfile"
 
@@ -108,13 +109,61 @@ class PruneTests(unittest.TestCase):
             (d / "before.json").write_text(json.dumps(self.before))
             (d / "after.json").write_text(json.dumps(self.after))
             args = ["--baseline", str(base), "--before", str(d / "before.json"),
-                    "--after", str(d / "after.json"), "--image", IMAGE]
+                    "--after", str(d / "after.json"), "--image", IMAGE, "--allow-dir", str(d)]
             original = base.read_text()
             self.assertEqual(waivers.main(args), 0)
             self.assertEqual(base.read_text(), original, "a dry run writes nothing")
             self.assertEqual(waivers.main(args + ["--write"]), 0)
             self.assertNotIn("fixed-in-base", base.read_text())
             self.assertIn("expat", base.read_text())
+
+
+class ConfinedPathTests(unittest.TestCase):
+    """Every path argument resolves under the repository root or a directory
+    the caller allows explicitly; anything else is refused before it is
+    opened (#484 review, CWE-22)."""
+
+    def test_a_path_under_an_allowed_dir_resolves(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "scan.json"
+            f.write_text("{}")
+            self.assertEqual(waivers.confined(str(f), [d]), os.path.realpath(f))
+
+    def test_a_path_outside_every_allowed_dir_is_refused(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as other:
+            outside = Path(other) / "baseline.json"
+            outside.write_text("{}")
+            with self.assertRaises(SystemExit) as cm:
+                waivers.confined(str(outside), [d])
+            self.assertIn("outside", str(cm.exception))
+
+    def test_a_symlink_that_escapes_is_refused(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as other:
+            target = Path(other) / "secret"
+            target.write_text("x")
+            link = Path(d) / "link.json"
+            link.symlink_to(target)
+            with self.assertRaises(SystemExit):
+                waivers.confined(str(link), [d])
+
+    def test_a_sibling_with_the_root_as_prefix_is_refused(self):
+        with tempfile.TemporaryDirectory() as parent:
+            root, sibling = Path(parent) / "repo", Path(parent) / "repo-evil"
+            root.mkdir()
+            sibling.mkdir()
+            (sibling / "x.json").write_text("{}")
+            with self.assertRaises(SystemExit):
+                waivers.confined(str(sibling / "x.json"), [str(root)])
+
+    def test_main_refuses_a_path_outside_the_repository_without_allow_dir(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ("baseline.json", "before.json", "after.json"):
+                (Path(d) / name).write_text('{"entries": [], "findings": []}')
+            args = ["--baseline", str(Path(d) / "baseline.json"), "--before", str(Path(d) / "before.json"),
+                    "--after", str(Path(d) / "after.json"), "--image", IMAGE]
+            with self.assertRaises(SystemExit) as cm:
+                waivers.main(args)
+            self.assertIn("outside", str(cm.exception))
 
 
 if __name__ == "__main__":
