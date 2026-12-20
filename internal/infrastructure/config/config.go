@@ -296,15 +296,23 @@ func readConfigFile(path string) ([]byte, error) {
 // would name. Whether an existing config may be replaced at all is the
 // caller's call: `warden init` never does (writeStarterConfig, #445);
 // `warden import --write` does.
+// rename is os.Rename; a test replaces it to make the final step fail.
+var rename = os.Rename
+
 func (r *Repository) Save(cfg domain.Config) (err error) {
 	path := filepath.Join(r.root, FileName)
 	data, err := marshalSet(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
+	// A new config is 0644; a replaced one keeps its own permission bits,
+	// so a config its owner restricted to 0600 is not widened (#473 review).
+	perm := os.FileMode(0o644)
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("%s is not a regular file (%s): warden does not write through it", path, info.Mode().Type())
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	} else if err == nil {
+		perm = info.Mode().Perm()
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	tmp, err := os.CreateTemp(r.root, FileName+".*")
@@ -320,14 +328,14 @@ func (r *Repository) Save(cfg domain.Config) (err error) {
 		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := tmp.Chmod(0o644); err != nil {
+	if err := tmp.Chmod(perm); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
