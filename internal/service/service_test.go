@@ -53,13 +53,13 @@ func TestService_InitWritesConfigHooksAndAdoption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Config written with the hook selection.
+	// A starter config is written, without the deprecated hooks: (#474).
 	cfg, err := svc.Config()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Hooks.PreCommit || !cfg.Hooks.PrePush {
-		t.Errorf("hooks not recorded in config: %+v", cfg.Hooks)
+	if cfg.Hooks != (domain.HookConfig{}) {
+		t.Errorf("the starter config recorded hooks: %+v", cfg.Hooks)
 	}
 
 	// Both shims installed.
@@ -152,6 +152,10 @@ func TestService_SetHookTogglesOnlyTheShim(t *testing.T) {
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
+	before, err := os.ReadFile(filepath.Join(dir, ".warden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := svc.SetHook(domain.PreCommit, false); err != nil {
 		t.Fatal(err)
 	}
@@ -159,9 +163,8 @@ func TestService_SetHookTogglesOnlyTheShim(t *testing.T) {
 	if installed[domain.PreCommit] {
 		t.Error("pre-commit shim should be removed")
 	}
-	cfg, _ := svc.Config()
-	if !cfg.Hooks.PreCommit {
-		t.Error("disabling this clone's pre-commit shim rewrote the shared config (#445)")
+	if after, _ := os.ReadFile(filepath.Join(dir, ".warden.yaml")); string(after) != string(before) {
+		t.Errorf("disabling this clone's pre-commit shim rewrote the shared config (#445):\n%s", after)
 	}
 	if _, err := filepath.Abs(dir); err != nil {
 		t.Fatal(err)
