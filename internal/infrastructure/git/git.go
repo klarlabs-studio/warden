@@ -43,6 +43,9 @@ var ErrNotARepository = errors.New("not a git repository")
 type Repo struct {
 	Dir                    string
 	skipDependencyExposure bool
+	// session, while a VerifiedSession is open, is the verified view every
+	// verified walk shares (#459).
+	session *viewSession
 }
 
 // Open finds the repository root containing path and returns a Repo. Resolving
@@ -555,12 +558,15 @@ func (r *Repo) TreesOf(commits []string) (map[string]string, error) {
 // object missing from the history, bytes that do not hash to their id, git
 // failing in the view) is an error, so a caller never falls back to another
 // base because a walk could not be trusted.
-func (r *Repo) VerifiedMergeBaseOf(a, b string) (string, error) {
-	v, err := r.openVerifiedView()
-	if err != nil {
-		return "", err
-	}
-	defer v.Close()
+func (r *Repo) VerifiedMergeBaseOf(a, b string) (base string, err error) {
+	err = r.inVerifiedView(func(v *verifiedView) error {
+		base, err = mergeBaseIn(v, a, b)
+		return err
+	})
+	return base, err
+}
+
+func mergeBaseIn(v *verifiedView, a, b string) (string, error) {
 	ao, found, err := v.commitTip(a)
 	if err != nil || !found {
 		return "", err
@@ -593,11 +599,15 @@ func (r *Repo) VerifiedDiffStatsBetween(base, commit string) (domain.DiffStats, 
 	if !domain.ValidTreeSHA(base) || !domain.ValidTreeSHA(commit) {
 		return domain.DiffStats{}, errors.New("diff stats: full object identities required")
 	}
-	v, err := r.openVerifiedView()
-	if err != nil {
-		return domain.DiffStats{}, err
-	}
-	defer v.Close()
+	var stats domain.DiffStats
+	err := r.inVerifiedView(func(v *verifiedView) (err error) {
+		stats, err = diffStatsIn(v, base, commit)
+		return err
+	})
+	return stats, err
+}
+
+func diffStatsIn(v *verifiedView, base, commit string) (domain.DiffStats, error) {
 	baseTree, err := v.rootTree(base)
 	if err != nil {
 		return domain.DiffStats{}, err

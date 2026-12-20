@@ -72,11 +72,14 @@ func commitAt(run func(...string) (string, error), rev string) (sha string, foun
 // decides which configuration is the trusted base's, and git does not check
 // the commits a rev-list walks.
 func (r *Repo) MainlineFork(commit, mainline string) (fork string, found bool, err error) {
-	v, err := r.openVerifiedView()
-	if err != nil {
-		return "", false, err
-	}
-	defer v.Close()
+	err = r.inVerifiedView(func(v *verifiedView) error {
+		fork, found, err = mainlineForkIn(v, commit, mainline)
+		return err
+	})
+	return fork, found, err
+}
+
+func mainlineForkIn(v *verifiedView, commit, mainline string) (fork string, found bool, err error) {
 	c, found, err := v.commitTip(commit)
 	if err != nil {
 		return "", false, err
