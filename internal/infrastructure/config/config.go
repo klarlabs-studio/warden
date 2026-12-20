@@ -287,32 +287,47 @@ func readConfigFile(path string) ([]byte, error) {
 // made. Config layers already treat a zero value as "not set" (see
 // domain.Config merging), so the empty keys carried no information either.
 //
-// Save only creates (#473 review). O_CREATE|O_EXCL fails when anything is at
-// the path, a symlink included, dangling or not, so it neither replaces a
-// policy someone wrote nor writes through a link to a file outside the
-// repository.
+// Save writes a new config or replaces an existing regular file, and
+// nothing else (#473 review). It refuses a symlink, dangling or not, and
+// any other non-regular file it finds with Lstat, so it never writes
+// through a link to a file outside the repository. A replacement is
+// atomic: the bytes go to a temporary file in the same directory, renamed
+// over the path, and rename replaces the path itself, not what a link at it
+// would name. Whether an existing config may be replaced at all is the
+// caller's call: `warden init` never does (writeStarterConfig, #445);
+// `warden import --write` does.
 func (r *Repository) Save(cfg domain.Config) (err error) {
 	path := filepath.Join(r.root, FileName)
 	data, err := marshalSet(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("%s already exists: warden writes a config only where there is none, and never replaces one", path)
+	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a regular file (%s): warden does not write through it", path, info.Mode().Type())
+	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("write %s: %w", path, err)
 	}
+	tmp, err := os.CreateTemp(r.root, FileName+".*")
 	if err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	defer func() {
-		if cerr := f.Close(); err == nil && cerr != nil {
-			err = fmt.Errorf("write %s: %w", path, cerr)
-		}
 		if err != nil {
-			_ = os.Remove(path)
+			_ = os.Remove(tmp.Name())
 		}
 	}()
-	if _, err := f.Write(data); err != nil {
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

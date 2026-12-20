@@ -155,29 +155,67 @@ func TestInitNeverWritesThroughASymlink(t *testing.T) {
 	}
 }
 
-// Save creates a config and never replaces one (#473 review, B3): with
-// O_CREATE|O_EXCL it cannot follow a symlink either. `warden import
-// --write` onto an existing config is refused rather than overwriting it.
-func TestImportWriteRefusesAnExistingConfig(t *testing.T) {
-	dir, svc := newRepoSvc(t)
-	policy := []byte("# hand-written\nrules: []\n")
-	path := filepath.Join(dir, ".warden.yaml")
-	if err := os.WriteFile(path, policy, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("lint:\n\ttrue\ntest:\n\ttrue\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, _, err := svc.ImportConfig(true)
-	if err == nil && len(cfg.Commands) == 0 {
-		t.Fatal("the fixture is wrong: the importer detected nothing, so nothing was written")
-	}
-	if err == nil {
-		t.Error("import --write replaced an existing .warden.yaml")
-	} else if !strings.Contains(err.Error(), "already exists") {
-		t.Errorf("the refusal must say the config exists: %v", err)
-	}
-	if got, _ := os.ReadFile(path); string(got) != string(policy) {
-		t.Errorf("the existing config changed:\n%s", got)
-	}
+// `warden import --write` replaces an existing regular .warden.yaml, as
+// documented (re-importing, init then import), atomically. It refuses a
+// symlink, so it never writes through one to a file outside the
+// repository (#473 review, B3); the link and its target stay as they were.
+func TestImportWriteReplacesARegularFileAndRefusesASymlink(t *testing.T) {
+	makefile := []byte("lint:\n\ttrue\ntest:\n\ttrue\n")
+
+	t.Run("a regular file is replaced", func(t *testing.T) {
+		dir, svc := newRepoSvc(t)
+		path := filepath.Join(dir, ".warden.yaml")
+		if err := os.WriteFile(path, []byte("# hand-written\nrules: []\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Makefile"), makefile, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := svc.ImportConfig(true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cfg.Commands) == 0 {
+			t.Fatal("the fixture is wrong: the importer detected nothing")
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(got), "hand-written") || !strings.Contains(string(got), "commands:") {
+			t.Errorf("import --write did not replace the config:\n%s", got)
+		}
+		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+			t.Errorf("the replaced config is not a regular file: %v %v", info, err)
+		}
+		leftovers, _ := filepath.Glob(filepath.Join(dir, ".warden.yaml.*"))
+		if len(leftovers) != 0 {
+			t.Errorf("the atomic write left temp files: %v", leftovers)
+		}
+	})
+
+	t.Run("a symlink is refused", func(t *testing.T) {
+		dir, svc := newRepoSvc(t)
+		target := filepath.Join(t.TempDir(), "outside.yaml")
+		original := []byte("# outside the repository\n")
+		if err := os.WriteFile(target, original, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(dir, ".warden.yaml")
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "Makefile"), makefile, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := svc.ImportConfig(true); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("import --write through a symlink: %v, want a refusal naming it", err)
+		}
+		if got, _ := os.ReadFile(target); string(got) != string(original) {
+			t.Errorf("the link's target was written:\n%s", got)
+		}
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("the symlink was replaced: %v %v", info, err)
+		}
+	})
 }
