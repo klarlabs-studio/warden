@@ -11,6 +11,7 @@ import (
 // Run parses args (including argv[0]) and dispatches a subcommand, returning a
 // process exit code. stdout/stderr are injected for testability.
 func Run(args []string, stdout, stderr io.Writer) int {
+	beginInvocation(args, stderr)
 	if len(args) < 2 {
 		return cmdHelp(stdout)
 	}

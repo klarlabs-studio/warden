@@ -722,8 +722,6 @@ profile: standard   # optional — permissive|standard|strict (or name@1): built
                     # reject the key or cannot verify profiled notes. See docs/agent-profiles.md for what each level enforces today
 agent: claude   # default agent for intent/review/document — applied only under a profile, and only
                 # when it names a bundled preset (claude, codex); otherwise inert
-hooks: { pre_commit: true, pre_push: true }   # advisory: records the intended hooks; which hooks run is set per clone
-                                              # by `warden init --hooks` / `warden hooks enable|disable` (#474)
 commands:
   lint: "golangci-lint run ./..."
   test: "go test -race ./..."

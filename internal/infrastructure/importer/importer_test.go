@@ -189,8 +189,8 @@ func TestDetect_ConfigShape(t *testing.T) {
 	if cfg.Agent != "auto" {
 		t.Errorf("Agent = %q, want auto", cfg.Agent)
 	}
-	if !cfg.Hooks.PreCommit || cfg.Hooks.PrePush {
-		t.Errorf("Hooks = %+v, want pre_commit:true pre_push:false", cfg.Hooks)
+	if cfg.Hooks != (domain.HookConfig{}) {
+		t.Errorf("Hooks = %+v, want none: hooks: is deprecated (#474)", cfg.Hooks)
 	}
 	if cfg.Risk != domain.RiskConfig(domain.DefaultRiskThresholds()) {
 		t.Errorf("Risk = %+v, want defaults", cfg.Risk)

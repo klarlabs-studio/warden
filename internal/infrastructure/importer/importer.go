@@ -66,7 +66,6 @@ func Detect(root string) (domain.Config, []string, error) {
 
 	cfg := domain.Config{
 		Agent:    "auto",
-		Hooks:    domain.HookConfig{PreCommit: true, PrePush: false},
 		Commands: c.commands,
 		Steps: map[string][]domain.StepName{
 			domain.PreCommit.ConfigKey(): {domain.StepLint},

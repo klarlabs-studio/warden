@@ -84,6 +84,28 @@ func (r *Repository) CheckReadable() error {
 	return nil
 }
 
+// HooksDeprecation is the notice for a .warden.yaml that sets hooks: (#474).
+const HooksDeprecation = "`hooks:` in .warden.yaml is deprecated and has no effect: hooks are installed per clone with `warden init --hooks` and `warden hooks enable|disable`. Remove the key; a later minor release will stop accepting it (#474)."
+
+// Deprecations names the deprecated keys the repository's own .warden.yaml
+// sets, as notices to show the user. The key counts whatever its value: an
+// empty or all-false hooks: is as inert as any other. A file that cannot be
+// read or parsed reports nothing here; loading it reports why.
+func (r *Repository) Deprecations() []string {
+	data, err := readConfigFile(filepath.Join(r.root, FileName))
+	if err != nil {
+		return nil
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	if mapValue(doc.Content[0], "hooks") != nil {
+		return []string{HooksDeprecation}
+	}
+	return nil
+}
+
 // maxExtends bounds the extends chain so a misconfiguration can't loop forever.
 const maxExtends = 10
 
@@ -353,9 +375,7 @@ func marshalSet(cfg domain.Config) ([]byte, error) {
 	if err := zero.Encode(domain.Config{}); err != nil {
 		return nil, err
 	}
-	// hooks is written whole: a starter config records both values, false
-	// included, so the selection it was written with reads explicitly.
-	pruneUnset(&doc, &zero, "hooks")
+	pruneUnset(&doc, &zero)
 	return yaml.Marshal(&doc)
 }
 

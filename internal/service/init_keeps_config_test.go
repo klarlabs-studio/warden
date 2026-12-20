@@ -65,8 +65,8 @@ func TestInitAndHookTogglesLeaveAnExistingConfigByteIdentical(t *testing.T) {
 	}
 }
 
-// A repository with no .warden.yaml still gets a starter config recording
-// the selection: there is no policy yet to keep.
+// A repository with no .warden.yaml still gets a starter config: there is no
+// policy yet to keep. It no longer records the hook selection (#474).
 func TestInitWritesAStarterConfigWhenThereIsNone(t *testing.T) {
 	dir, svc := newRepoSvc(t)
 	pinHooks(t, svc)
@@ -81,8 +81,8 @@ func TestInitWritesAStarterConfigWhenThereIsNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Hooks.PreCommit || !cfg.Hooks.PrePush {
-		t.Errorf("starter config hooks = %+v, want pre-push only", cfg.Hooks)
+	if cfg.Hooks != (domain.HookConfig{}) {
+		t.Errorf("starter config hooks = %+v, want none: hooks: is deprecated (#474)", cfg.Hooks)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".warden.yaml")); err != nil {
 		t.Fatal(err)
@@ -216,6 +216,33 @@ func TestImportWriteReplacesARegularFileAndRefusesASymlink(t *testing.T) {
 		}
 		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 			t.Errorf("the symlink was replaced: %v %v", info, err)
+		}
+	})
+}
+
+// #474: hooks: is deprecated, so neither the starter config nor an imported
+// one writes it.
+func TestStarterAndImportedConfigsHaveNoHooksKey(t *testing.T) {
+	t.Run("init", func(t *testing.T) {
+		dir, svc := newRepoSvc(t)
+		pinHooks(t, svc)
+		if _, err := svc.Init([]domain.Hook{domain.PrePush}, false); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(filepath.Join(dir, ".warden.yaml")); strings.Contains(string(data), "hooks:") {
+			t.Fatalf("the starter config has hooks:\n%s", data)
+		}
+	})
+	t.Run("import", func(t *testing.T) {
+		dir, svc := newRepoSvc(t)
+		if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("lint:\n\ttrue\ntest:\n\ttrue\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := svc.ImportConfig(true); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(filepath.Join(dir, ".warden.yaml")); strings.Contains(string(data), "hooks:") {
+			t.Fatalf("the imported config has hooks:\n%s", data)
 		}
 	})
 }
