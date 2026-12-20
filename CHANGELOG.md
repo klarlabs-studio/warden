@@ -6,6 +6,14 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`hooks:` in `.warden.yaml` is documented as advisory (#474).** It
+  records the hooks a repository intends to have armed; nothing installs,
+  arms or runs hooks from it. Hooks are armed per clone with `warden init
+  --hooks` and `warden hooks enable|disable`. The README example said
+  nothing, so it read as the switch for the gate.
+- **A replaced `.warden.yaml` keeps its permissions.** `warden import
+  --write` replacing a config its owner had made 0600 left it 0644; the
+  replacement now keeps the existing file's permission bits.
 - **`init` and the hook toggles no longer rewrite `.warden.yaml` (#445).**
   On a repository with a committed config, `warden init --hooks=pre-push`
   rewrote the tracked file to `pre_commit: false` without a word, and the

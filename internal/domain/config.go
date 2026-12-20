@@ -450,7 +450,11 @@ func validateDuration(field, value string) error {
 	return nil
 }
 
-// HookConfig records which hooks are installed (§4.1).
+// HookConfig is the `hooks:` section of .warden.yaml: the hooks the
+// repository intends to have armed. It is advisory (#474): nothing decides
+// which hooks are installed or run from it. Hooks are armed per clone, by
+// `warden init --hooks` and `warden hooks enable|disable`, which never write
+// it (#445); a starter config records the selection it was written with.
 type HookConfig struct {
 	PreCommit bool `yaml:"pre_commit"`
 	PrePush   bool `yaml:"pre_push"`
