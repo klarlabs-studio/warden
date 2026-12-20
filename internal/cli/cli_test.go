@@ -49,7 +49,7 @@ func TestDispatch_InitStepsPolicyInRepo(t *testing.T) {
 	}
 	t.Chdir(dir)
 
-	if code, _, errb := run("init", "--hooks=pre-push"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin, "--hooks=pre-push"); code != 0 {
 		t.Fatalf("init: code=%d err=%q", code, errb)
 	}
 	if code, out, _ := run("steps", "list"); code != 0 || !strings.Contains(out, "pre-push") {

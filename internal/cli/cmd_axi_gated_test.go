@@ -35,7 +35,7 @@ steps: { pre_push: [lint] }
 commands: { lint: "true" }
 rules: []
 `)
-	if code, _, errb := run("init"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin); code != 0 {
 		t.Fatalf("init: %d %q", code, errb)
 	}
 	git("commit", "--allow-empty", "--no-verify", "-m", "gated change")

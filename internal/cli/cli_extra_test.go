@@ -47,11 +47,11 @@ func writeConfig(t *testing.T, dir, yaml string) {
 
 func TestHooks_EnableDisableAndErrors(t *testing.T) {
 	gitRepo(t)
-	if code, _, errb := run("init", "--hooks=pre-commit,pre-push"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin, "--hooks=pre-commit,pre-push"); code != 0 {
 		t.Fatalf("init: code=%d err=%q", code, errb)
 	}
 
-	if code, out, errb := run("hooks", "enable", "pre-push"); code != 0 || !strings.Contains(out, "pre-push enabled") {
+	if code, out, errb := run("hooks", "enable", "pre-push", "--pin", testPin); code != 0 || !strings.Contains(out, "pre-push enabled") {
 		t.Errorf("hooks enable: code=%d out=%q err=%q", code, out, errb)
 	}
 	if code, out, errb := run("hooks", "disable", "pre-commit"); code != 0 || !strings.Contains(out, "pre-commit disabled") {
@@ -97,7 +97,7 @@ func TestSteps_ListBuiltinAndCustom(t *testing.T) {
 
 func TestDoctor_ReportsUnverifiedAndExits1(t *testing.T) {
 	dir := gitRepo(t)
-	if code, _, errb := run("init", "--hooks=pre-push"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin, "--hooks=pre-push"); code != 0 {
 		t.Fatalf("init: code=%d err=%q", code, errb)
 	}
 	git := func(args ...string) {
@@ -339,7 +339,7 @@ func TestErrUntrustedMCPRun_IsActionable(t *testing.T) {
 func TestInit_DefaultAndBadHooks(t *testing.T) {
 	gitRepo(t)
 	// Default init installs both hooks.
-	code, out, errb := run("init")
+	code, out, errb := run("init", "--pin", testPin)
 	if code != 0 {
 		t.Fatalf("init default: code=%d err=%q", code, errb)
 	}
@@ -351,7 +351,7 @@ func TestInit_DefaultAndBadHooks(t *testing.T) {
 	}
 
 	// Bad --hooks value → ParseHook error, exit 1.
-	if code, _, errb := run("init", "--hooks=bogus"); code != 1 || !strings.Contains(errb, "unknown hook") {
+	if code, _, errb := run("init", "--pin", testPin, "--hooks=bogus"); code != 1 || !strings.Contains(errb, "unknown hook") {
 		t.Errorf("init bad hooks: code=%d err=%q", code, errb)
 	}
 	// Unknown flag → flag parse error, exit 2.
@@ -462,7 +462,7 @@ func TestStatus_ReportsGateState(t *testing.T) {
 	}
 
 	// After init: reports armed hooks and adoption point.
-	if code, _, errb := run("init"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin); code != 0 {
 		t.Fatalf("init: code=%d err=%q", code, errb)
 	}
 	code, out, _ = run("status")

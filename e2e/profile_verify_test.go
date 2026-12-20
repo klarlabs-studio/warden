@@ -15,7 +15,7 @@ import (
 func (g *goldenRepo) profiledNote(cfg string) domain.RunRecord {
 	g.t.Helper()
 	g.writeFile(".warden.yaml", cfg)
-	if out, code := g.warden("init"); code != 0 {
+	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
 		g.t.Fatalf("init: %d %s", code, out)
 	}
 	if out, code := g.warden("trust", "add"); code != 0 {

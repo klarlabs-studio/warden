@@ -42,7 +42,7 @@ func timingFor(t *testing.T, rep domain.TimingsReport, step domain.StepName) dom
 func TestGoldenFleet_StepTimingsOnAPassingGate(t *testing.T) {
 	g := newGoldenRepo(t)
 	g.commitConfig("hooks: { pre_push: true }\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"sleep 0.3\", test: \"true\" }\nrules: []\n")
-	if out, code := g.warden("init"); code != 0 {
+	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
 		t.Fatalf("init: %d %s", code, out)
 	}
 	if out, code := g.warden("trust", "add"); code != 0 {
@@ -101,7 +101,7 @@ func TestGoldenFleet_StepTimingsOnAPassingGate(t *testing.T) {
 func TestGoldenFleet_StepTimingsOnAFailingGate(t *testing.T) {
 	g := newGoldenRepo(t)
 	g.commitConfig("hooks: { pre_push: true }\nparallel: false\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"false\", test: \"true\" }\nrules: []\n")
-	if out, code := g.warden("init"); code != 0 {
+	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
 		t.Fatalf("init: %d %s", code, out)
 	}
 	path := filepath.Join(t.TempDir(), "timings.json")

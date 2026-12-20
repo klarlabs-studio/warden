@@ -31,7 +31,7 @@ func TestDispatch_VerifyCiAuditImport(t *testing.T) {
 	}
 
 	// init records the adoption point so verify/audit have a baseline.
-	if code, _, errb := run("init"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin); code != 0 {
 		t.Fatalf("init: code=%d err=%q", code, errb)
 	}
 

@@ -144,15 +144,11 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// An upgrade leaves every shim pinning the previous version, and the shim
-	// says so on every single run until someone repins by hand. Since a warden
-	// on PATH runs whatever the pin says, that notice reported a difference
-	// that changed nothing -- the kind of recurring warning people learn to
-	// read past, which is exactly what you do not want a gate to teach.
-	//
-	// Do it here rather than after gating: the run may exit early (a push that
-	// advances no branch), and this must not depend on reaching the end.
-	autoRepin(stdout)
+	// A newer stamped release re-pins the hooks and says so; anything else
+	// (a development build, a prerelease, an older or equal release) only
+	// names the drift and the command (#468). Here rather than after gating:
+	// the run may exit early.
+	hookPins(stderr, Version)
 
 	// A merge-result run gates one commit warden builds, not the push git is
 	// making: it reads no pushed-ref list and never moves a branch.

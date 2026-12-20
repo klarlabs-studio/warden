@@ -69,7 +69,7 @@ func newSquashRepo(t *testing.T, config string, onMain ...func(*squashRepo)) (s 
 	if err := os.WriteFile(filepath.Join(s.dir, ".warden.yaml"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{"init"}, {"trust", "add"}} {
+	for _, args := range [][]string{{"init", "--pin", e2ePin}, {"trust", "add"}} {
 		if out, code := s.run(args...); code != 0 {
 			t.Fatalf("%v: %d %s", args, code, out)
 		}

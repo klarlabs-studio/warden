@@ -36,7 +36,7 @@ func pushRepo(t *testing.T) (h *harness, remote string) {
 	h.git("add", ".warden.yaml")
 	h.git("commit", "--no-verify", "-m", "adopt warden")
 	h.git("push", "--no-verify", "origin", "main")
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 	return h, remote
 }
 
