@@ -71,6 +71,9 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		return VerifyResult{}, errors.New("the tree proof key needs --runner: the runner identity covers what the tool probe cannot see")
 	}
 	res, pin, err := s.treeStart(commitish, opts.NoteObject, trustedKeys)
+	if err == nil && res.Validated && res.Record != nil && len(res.Record.Rechecked) > 0 {
+		s.requireRecheckScope(&res, opts)
+	}
 	if err != nil || res.Validated || res.TreeRefusal != "" {
 		return res, err
 	}
@@ -133,6 +136,33 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		return res, nil
 	}
 	return res, nil
+}
+
+// requireRecheckScope holds a rechecked note on the commit itself to the
+// caller's environment (ADR 0013 §5): under the tree key, the fingerprint
+// this machine computes for the commit, with the caller's branch, runner and
+// push base, must equal the note's recheck_scope, as ADR 0010 §6 requires
+// for any reuse. The commit key alone judges the note without an
+// environment; a caller who asked for the tree key asked for this one.
+func (s *Service) requireRecheckScope(res *VerifyResult, opts TreeProofOptions) {
+	refuse := func(why string) {
+		res.Validated, res.ProofKey, res.ProvenCommit = false, "", ""
+		res.TreeRefusal = why
+	}
+	scope := res.Record.RecheckScope
+	if scope == nil {
+		refuse("the commit's rechecked note has no recheck_scope")
+		return
+	}
+	want, _, base, err := s.treeFingerprint(res.SHA, opts.Branch, opts.Runner, opts.PushBase)
+	res.PushBaseCommit, res.PushBaseSource = base.commit, base.source
+	if err != nil {
+		refuse("cannot compute this commit's fingerprint: " + err.Error())
+		return
+	}
+	if mm := want.Mismatches(*scope); len(mm) > 0 {
+		refuse("the commit's rechecked note was made in another environment: its recheck_scope differs from this machine's fingerprint in " + strings.Join(mm, ", "))
+	}
 }
 
 // treeStart is where a tree-keyed verify begins: the commit's own note under

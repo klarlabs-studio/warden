@@ -156,3 +156,36 @@ func TestReattest_RerunRefusals(t *testing.T) {
 		})
 	}
 }
+
+// ADR 0013 §5: under --proof-key tree (Kiln), a rechecked note on C is a
+// proof only if the fingerprint this machine computes for C, with the
+// caller's runner, equals the note's recheck_scope, as ADR 0010 §6 requires
+// for any reuse. The commit key alone would accept it from any environment.
+func TestVerifyTreeKeyed_RecheckedNoteNeedsThisMachinesFingerprint(t *testing.T) {
+	f := newRerunFixture(t, rerunConfig, "feat: squashed", nil, true)
+	if res, err := f.svc.ReattestWith(f.c, ReattestOptions{Runner: "golden"}); err != nil || !res.Wrote {
+		t.Fatalf("reattest: %v %+v", err, res)
+	}
+	for _, tc := range []struct {
+		runner string
+		ok     bool
+	}{{"golden", true}, {"laptop", false}} {
+		t.Run(tc.runner, func(t *testing.T) {
+			res, err := f.svc.VerifyTreeKeyed(f.c, TreeProofOptions{Branch: "main", Runner: tc.runner}, f.keys...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Validated != tc.ok {
+				t.Fatalf("validated = %v, want %v (refusal %q, recheck %q)", res.Validated, tc.ok, res.TreeRefusal, res.RecheckWhy)
+			}
+			if !tc.ok && (!strings.Contains(res.TreeRefusal, "recheck_scope") || !strings.Contains(res.TreeRefusal, "runner")) {
+				t.Errorf("the refusal must name the recheck scope and what differs: %q", res.TreeRefusal)
+			}
+		})
+	}
+	// The plain commit key is unchanged: it judges the note by §5 without a
+	// caller's environment.
+	if v, _ := f.svc.Verify(f.c, f.keys...); !v.Validated {
+		t.Fatalf("verify: %q", v.RecheckWhy)
+	}
+}

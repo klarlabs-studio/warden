@@ -963,7 +963,9 @@ It writes nothing, and names every reason, when:
 Verify accepts such a note only if its own signer is trusted (pinned with
 `--key`, or on the roster committed at the default branch; carried trust does
 not apply), and only after recomputing what the commit requires, its trusted
-base and the source note. An older warden refuses it. Without `--runner`,
+base and the source note. Under `--proof-key tree`, the fingerprint verify
+computes for the commit on the caller's machine, with its `--runner`, must
+also equal the note's recheck scope. An older warden refuses it. Without `--runner`,
 `reattest` no longer writes the partial re-attestation of earlier releases; it
 refuses, and the gate on the commit is the fix.
 
