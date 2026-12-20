@@ -22,9 +22,10 @@ import (
 // user: that limit is stated in the ADR, and is not what this tests.)
 //
 // What a step can still hold is a descriptor warden's OWN process inherited
-// without close-on-exec (under a git hook, git's): Go does not close those.
+// without close-on-exec (from whatever started it: a shell, git, a harness):
+// Go does not close those.
 // They are the environment's, not warden's, so the test allows exactly the
-// ones this test process inherited, and nothing else.
+// ones this test process inherited, and nothing else. Closing those is #486.
 func TestShellStep_SeesNoSigningKeyMaterial(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("WARDEN_CONFIG_DIR", dir)

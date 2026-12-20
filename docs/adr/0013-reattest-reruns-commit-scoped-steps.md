@@ -98,12 +98,14 @@ Two facts shape the design:
    process holds warden's signing key, which a gate run already does. As in
    a gate run, each step is a subprocess: its environment is the scrubbed
    one (no key bytes, no key path beyond what the user's own environment
-   holds), it inherits no file descriptor but stdin/stdout/stderr (Go's
-   exec closes the rest), and its working directory is the disposable
-   worktree, which holds no key. A test runs a step that dumps its
-   environment and lists `/proc/self/fd` (Linux) or `lsof -p $$` (macOS)
-   and asserts no key material appears. **Accepted limit, unchanged from a
-   gate run:** the key is a 0600 file in warden's configuration directory,
+   holds), it inherits no file descriptor warden opened (Go opens every
+   file close-on-exec, the key file included), and its working directory
+   is the disposable worktree, which holds no key. A test runs a step that
+   dumps its environment and lists its descriptors, and asserts no key
+   material appears. **Not closed here:** descriptors warden's own process
+   inherited without close-on-exec (from git, a shell or a harness) still
+   reach a step; that is a gap of every gate run, tracked as #486.
+   **Accepted limit, unchanged from a gate run:** the key is a 0600 file in warden's configuration directory,
    and a step runs as the same user, so it can read that file from disk.
    The pinned-key trust model already assumes a signing machine runs only
    trusted code (ADR 0010 §6: never sign a run of untrusted code). Kiln
