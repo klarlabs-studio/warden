@@ -252,7 +252,8 @@ func TestReadNoteOf_NamesTheNoteObjectItRead(t *testing.T) {
 			tree := strings.TrimSpace(mustGit(t, r.Dir, "hash-object", "-w", "-t", "tree", os.DevNull))
 			commit := strings.TrimSpace(mustGit(t, r.Dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "commit-tree", tree, "-m", "c"))
 			blob := writeBlob(t, r.Dir, `{"run_id":"r1"}`)
-			mustGit(t, r.Dir, "notes", "--ref", "warden", "add", "-C", blob, commit)
+			// The note is a commit: name an identity, as a CI runner has none.
+			mustGit(t, r.Dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "notes", "--ref", "warden", "add", "-C", blob, commit)
 
 			obj, got, err := r.ReadNoteOf(commit)
 			if err != nil || obj == nil {
