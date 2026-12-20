@@ -45,9 +45,15 @@ func ParseProofKey(s string) (ProofKey, error) {
 	}
 }
 
-// TreeScopeVersion is the only tree-scope layout this warden reads. A verifier
-// refuses any other: a scope it cannot read is not one it may honor.
-const TreeScopeVersion = 1
+// Tree-scope layouts. TreeScopeVersion is the one this warden writes;
+// version 2 adds the operator's global configuration to the fingerprint (ADR
+// 0013 §2). A verifier reads both and refuses any other: a scope it cannot
+// read is not one it may honor. An older warden reads only version 1, so it
+// refuses a version 2 scope and reuses nothing from it.
+const (
+	TreeScopeVersionV1 = 1
+	TreeScopeVersion   = 2
+)
 
 // TreeScopeSignatureContext prefixes the tree-scope signing payload, so that
 // signature lives in its own domain: a record payload is a JSON object, a
@@ -143,6 +149,17 @@ type TreeScope struct {
 	CommitScoped []StepName `json:"commit_scoped,omitempty"`
 	Signature    string     `json:"signature,omitempty"`
 }
+
+// Readable reports whether this warden can read the scope's layout.
+func (s TreeScope) Readable() bool {
+	return s.Version == TreeScopeVersionV1 || s.Version == TreeScopeVersion
+}
+
+// BindsOperatorConfig reports whether the scope's fingerprint covers the
+// operator's global configuration. A version 1 scope predates it, so it
+// says nothing about that configuration, and a rechecked note may not rest
+// on it (ADR 0013 §2).
+func (s TreeScope) BindsOperatorConfig() bool { return s.Version >= TreeScopeVersion }
 
 // treeScopeBinding is what a tree-scope signature covers: the digest of the
 // record's whole signed payload, and the scope without its signature.

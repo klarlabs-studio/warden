@@ -168,6 +168,17 @@ func TestVerifyTree_ReusesAnExactMatchAndNamesTheProvenCommit(t *testing.T) {
 
 // Default behavior is unchanged: the same repository, verified as every
 // caller verifies today, does not accept P's proof for C.
+// ADR 0013 §2: version 2 adds the operator configuration to the
+// fingerprint; a version 1 scope, written before it, still lends a plain
+// tree proof, judged on what it binds.
+func TestVerifyTree_AVersionOneScopeIsStillReadable(t *testing.T) {
+	f := newTreeFixture(t, treeConfig)
+	f.prove(t, "main", func(rec *domain.RunRecord) { rec.TreeScope.Version = domain.TreeScopeVersionV1 })
+	if res := f.verify(t); !res.Validated || res.ProvenCommit != f.p {
+		t.Fatalf("a version 1 tree scope no longer lends its proof: %+v", res.TreeCandidates)
+	}
+}
+
 func TestVerifyTree_DefaultVerifyStillRefusesC(t *testing.T) {
 	f := newTreeFixture(t, treeConfig)
 	f.prove(t, "main", nil)
@@ -267,7 +278,7 @@ func TestVerifyTree_Refusals(t *testing.T) {
 			rec.ReattestedFrom = strings.Repeat("a", 40)
 		}, reason: "re-attestation"},
 		{name: "no tree scope", prove: func(rec *domain.RunRecord) { rec.TreeScope = nil }, reason: "no tree scope"},
-		{name: "unknown scope version", prove: func(rec *domain.RunRecord) { rec.TreeScope.Version = 2 }, reason: "version 2"},
+		{name: "unknown scope version", prove: func(rec *domain.RunRecord) { rec.TreeScope.Version = 3 }, reason: "version 3"},
 		{name: "scope names another tree", prove: func(rec *domain.RunRecord) {
 			rec.TreeScope.Tree = strings.Repeat("b", 40)
 		}, reason: "scope names tree"},

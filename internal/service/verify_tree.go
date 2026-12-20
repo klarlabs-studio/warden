@@ -230,7 +230,7 @@ func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprin
 		add("no tree scope: the proof was made without --proof-key tree")
 		return out
 	}
-	if scope.Version != domain.TreeScopeVersion {
+	if !scope.Readable() {
 		add(fmt.Sprintf("tree scope version %d is not one this warden reads", scope.Version))
 		return out
 	}
@@ -249,6 +249,11 @@ func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprin
 	}
 	for _, o := range obstacles {
 		add(o)
+	}
+	if !scope.BindsOperatorConfig() {
+		// A version 1 scope predates the operator configuration: it is
+		// judged on what it does bind, as it always was (ADR 0013 §2).
+		want.OperatorConfig = ""
 	}
 	if mm := scope.Fingerprint.Mismatches(want); len(mm) > 0 {
 		add("fingerprint differs: " + strings.Join(mm, ", "))
