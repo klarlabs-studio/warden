@@ -2,7 +2,7 @@
 execution:
   mode: container
   runtime: auto
-  image: ghcr.io/klarlabs-studio/warden/linux-test@sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9
+  image: ghcr.io/klarlabs-studio/warden/linux-test@sha256:37ae31a4f192c46db6ca266a1bebc5cb3b9ee20580f547dfb7c77d0200b091b3
   platform: linux/arm64
   network: none
 commands:
