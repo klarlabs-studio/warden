@@ -73,15 +73,17 @@ type VerifyResult struct {
 	// every other verify, which only ever accepts SHA's own note.
 	ProofKey     domain.ProofKey
 	ProvenCommit string
-	// ProvenNote is the note object a validated proof was read from, set
-	// only when the caller pinned it (--note-object, kiln#239): the verify
-	// judged that object and no other. It says nothing about any ref or
-	// remote holding it: that, and ProvenCommit, are the caller's to check.
+	// ProvenNote is the note object a validated proof was read from: the
+	// object the caller pinned (--note-object, kiln#239), or unpinned the
+	// blob refs/notes/warden held for ProvenCommit when the verify read it
+	// (#442). The verify judged that object and no other. Pinned, it says
+	// nothing about any ref or remote holding it: that, and ProvenCommit,
+	// are the caller's to check.
 	ProvenNote string
 	// ProvenNoteHashVerified says ProvenNote's bytes were read once and
 	// recomputed to hash to ProvenNote, in the repository's object format
 	// (kiln#239): the record judged is that object's, not bytes the object
-	// store served under its id. Set only on the path that ran the check.
+	// store served under its id. Pinned and unpinned reads both hash (#457).
 	ProvenNoteHashVerified bool
 	// TreeCandidates are the tree-identical proofs a tree-keyed verify
 	// refused, each with its reasons, and TreeRefusal a reason that refused

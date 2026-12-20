@@ -242,3 +242,34 @@ func TestReadNoteObject_RefusesAnAnnotatedTagOfANote(t *testing.T) {
 		t.Errorf("the error must name the note the tag peeled to: %v", err)
 	}
 }
+
+// #442: ReadNoteOf names the note object it read for a commit, the blob the
+// notes ref holds for it, and the id its bytes hash to, in both formats.
+func TestReadNoteOf_NamesTheNoteObjectItRead(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			r := newObjectRepo(t, format)
+			tree := strings.TrimSpace(mustGit(t, r.Dir, "hash-object", "-w", "-t", "tree", os.DevNull))
+			commit := strings.TrimSpace(mustGit(t, r.Dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "commit-tree", tree, "-m", "c"))
+			blob := writeBlob(t, r.Dir, `{"run_id":"r1"}`)
+			// The note is a commit: name an identity, as a CI runner has none.
+			mustGit(t, r.Dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "notes", "--ref", "warden", "add", "-C", blob, commit)
+
+			obj, got, err := r.ReadNoteOf(commit)
+			if err != nil || obj == nil {
+				t.Fatalf("ReadNoteOf = %v, %v", obj, err)
+			}
+			if got != blob || obj.HashedID != blob {
+				t.Errorf("note object %s hashed %s, want %s for both", got, obj.HashedID, blob)
+			}
+			if obj.Record.RunID != "r1" {
+				t.Errorf("record %+v", obj.Record)
+			}
+
+			bare := strings.TrimSpace(mustGit(t, r.Dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "commit-tree", tree, "-m", "no note"))
+			if obj, got, err := r.ReadNoteOf(bare); obj != nil || got != "" || err != nil {
+				t.Errorf("a commit with no note = (%v, %q, %v), want nothing", obj, got, err)
+			}
+		})
+	}
+}

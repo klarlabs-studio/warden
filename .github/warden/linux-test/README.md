@@ -127,6 +127,12 @@ The pinned images below still contain the toolchain they were built with until
 they are republished from this recipe (`linux-test-image.yml`) and their
 profiles and the CI contract are re-pinned; the running image's `run.sh`
 asserts its own baked toolchain, so the old pins keep working meanwhile.
+The base digest is `d82c8c8d…` (#450), Docker Hub's rebuild of
+`golang:1.26.12-bookworm`, which carries linux 6.1.195-1, shadow
+1:4.13.1+dfsg1-0+deb12u1, glibc 2.36-9+deb12u15 and util-linux
+2.38.1-5+deb12u4 on both architectures; the previous `3b99e9aa…` carried
+the versions `.nox/baseline.json` waived. Those waivers are removed once
+images republished from this recipe are pinned.
 The recipe also applies pending Debian security updates (`apt-get upgrade`)
 before installing packages, because the golang base image trails
 bookworm-security (pam, zlib and libzstd advisories at the time of writing).

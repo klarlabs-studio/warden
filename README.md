@@ -987,6 +987,12 @@ result names it as `proven_note`: the object judged, not one any ref or
 remote holds. A consumer must also check `proven_commit`, and that the object
 is the one it expects to lend. See ADR 0010, item 8.
 
+Unpinned, a lent proof also names its note in `proven_note` (#442): the blob
+`refs/notes/warden` held for `proven_commit` when warden read it, read once
+and hash-verified (`proven_note_hash_verified`), so a caller can compare the
+id the verify judged with the one it expects instead of inferring it from a
+second read of the ref. The human output says where it was read from.
+
 Two more inputs come from refs that warden reads as the repository has them
 and cannot verify (#460): the **trusted anchor**, the reviewed commit reuse
 declarations are judged against (`<remote>/HEAD`, else `/main`, else

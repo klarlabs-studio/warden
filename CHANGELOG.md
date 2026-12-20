@@ -23,6 +23,14 @@ All notable changes to warden are documented here. The format follows
   or any other non-regular file, and replaces a regular one atomically (a
   temporary file renamed over it). `warden import --write` still replaces
   an existing regular `.warden.yaml`, as documented; `init` never does.
+- **An unpinned reuse verify names the note object it judged (#442).** A
+  tree or equivalent verify that lends a proof read from
+  `refs/notes/warden` now reports that note's blob id as `proven_note`, with
+  `proven_note_hash_verified: true` (the read has been hash-verified since
+  #457). Before, only a `--note-object` verify named its object, so a caller
+  had to read the ref again and trust that it saw what the verify saw;
+  someone able to write the ref could swap the note between those reads and
+  back. The human output says where the note was read from.
 - **Hook pin follow-ups (#470).** A run never replaces a pin it cannot order:
   only an empty pin or an older release is re-pinned automatically, so a
   `dev+…`, garbage or overflowing pin stays. When the pin is newer than the
