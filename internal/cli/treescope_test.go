@@ -171,8 +171,20 @@ func TestTreeKey_ProveThenReuseOnARealRepository(t *testing.T) {
 		t.Fatalf("exit %d: no proven_note_hash_verified true in:\n%s", code, raw.String())
 	}
 	gitIn(t, dir, "notes", "--ref", "warden", "add", "-C", note, p)
-	if code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner"); code != 0 || exp.ProvenNote != "" || exp.ProvenNoteHashVerified {
-		t.Fatalf("unpinned: exit %d, proven_note %q hash-verified %v; only a pinned verify names one", code, exp.ProvenNote, exp.ProvenNoteHashVerified)
+	// #442: unpinned, the verdict names the note object it judged too: the
+	// blob refs/notes/warden held for P when warden read it, hash-verified.
+	if code, exp := verify("--proof-key", "tree", "--branch", branch, "--runner", "test-runner"); code != 0 || exp.ProvenNote != note || !exp.ProvenNoteHashVerified {
+		t.Fatalf("unpinned: exit %d, proven_note %q (want %s) hash-verified %v", code, exp.ProvenNote, note, exp.ProvenNoteHashVerified)
+	}
+	var unpinned bytes.Buffer
+	if code := cmdVerify([]string{"--commit", c, "--key", key, "--proof-key", "tree", "--branch", branch, "--runner", "test-runner"}, &unpinned, io.Discard); code != 0 ||
+		!strings.Contains(unpinned.String(), "judged note object "+note+", read from refs/notes/warden") {
+		t.Fatalf("unpinned human output must name the note judged and where it was read:\n%s", unpinned.String())
+	}
+	var pinnedOut bytes.Buffer
+	if code := cmdVerify([]string{"--commit", c, "--key", key, "--proof-key", "tree", "--branch", branch, "--runner", "test-runner", "--note-object", note}, &pinnedOut, io.Discard); code != 0 ||
+		!strings.Contains(pinnedOut.String(), "judged note object "+note+", read from the object store") {
+		t.Fatalf("pinned human output:\n%s", pinnedOut.String())
 	}
 
 	// The human output names the proven commit.

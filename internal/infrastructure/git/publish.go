@@ -368,47 +368,61 @@ func (r *Repo) WriteNote(sha string, rec domain.RunRecord) error {
 // the same commit, and a substituted tree could hide the note. Either is now an
 // error, never a record or an absence. The notes ref itself is not verified.
 func (r *Repo) ReadNote(sha string) (*domain.RunRecord, error) {
-	content, found, err := r.noteContent(sha)
-	if err != nil || !found {
+	obj, _, err := r.ReadNoteOf(sha)
+	if err != nil || obj == nil {
 		return nil, err
+	}
+	return obj.Record, nil
+}
+
+// ReadNoteOf reads sha's note from refs/notes/warden, hash-verified, and
+// names the note object it read (#442): the blob the ref held for sha at
+// the moment of the read, and so the one a verdict built on the record
+// judged. HashedID is recomputed from the bytes, as ReadNoteObject does. A
+// commit with no note is (nil, "", nil).
+func (r *Repo) ReadNoteOf(sha string) (obj *NoteObject, blob string, err error) {
+	content, blob, format, found, err := r.noteContent(sha)
+	if err != nil || !found {
+		return nil, "", err
 	}
 	var rec domain.RunRecord
 	if err := json.Unmarshal(content, &rec); err != nil {
-		return nil, fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
+		return nil, "", fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
 	}
-	return &rec, nil
+	return &NoteObject{Record: &rec, HashedID: blobID(format, content)}, blob, nil
 }
 
-// noteContent is the bytes of sha's note in refs/notes/warden, verified.
-func (r *Repo) noteContent(sha string) (content []byte, found bool, err error) {
+// noteContent is the bytes of sha's note in refs/notes/warden, verified, with
+// the note object's id and the repository's object format.
+func (r *Repo) noteContent(sha string) (content []byte, blob, format string, found bool, err error) {
 	oid, err := r.resolveObject(sha)
 	if exitedWithOne(err) {
-		return nil, false, nil // no such object, so no note on it
+		return nil, "", "", false, nil // no such object, so no note on it
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, "", "", false, err
 	}
 	o, err := r.openObjects()
 	if err != nil {
-		return nil, false, err
+		return nil, "", "", false, err
 	}
 	defer func() { _ = o.Close() }()
 	tree, found, err := r.notesTree(o)
 	if err != nil || !found {
-		return nil, false, err
+		return nil, "", "", false, err
 	}
-	blob, found, err := noteEntry(o, tree, oid)
+	blob, found, err = noteEntry(o, tree, oid)
 	if err != nil || !found {
-		return nil, false, err
+		return nil, "", "", false, err
 	}
 	typ, content, err := o.read(blob)
 	if err != nil {
-		return nil, false, err
+		return nil, "", "", false, err
 	}
 	if typ != "blob" {
-		return nil, false, fmt.Errorf("git: the note on %s is a %s, not a blob", oid, typ)
+		return nil, "", "", false, fmt.Errorf("git: the note on %s is a %s, not a blob", oid, typ)
 	}
-	return content, true, nil
+	return content, blob, o.format, true, nil
 }
 
 // notesTree is the root tree of refs/notes/warden's commit, verified; found

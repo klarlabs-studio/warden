@@ -93,14 +93,14 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 	// the notes list them in; the first acceptable one is lent. What is lent
 	// is the record judged, never a second read of the note: a concurrent
 	// notes fetch can replace or remove it in between.
-	var lent *domain.RunRecord
+	var lent *judgedNote
 	var lentFrom string
 	for _, p := range candidates {
 		if excluded[p] {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{excludedByCaller}})
 			continue
 		}
-		rec, refusals := s.equivalenceRefusals(p, pin, parents, scoped, trustedKeys)
+		judged, refusals := s.equivalenceRefusals(p, pin, parents, scoped, trustedKeys)
 		if s.equivalenceJudged != nil {
 			s.equivalenceJudged(p)
 		}
@@ -108,18 +108,18 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 		case len(refusals) > 0:
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
 		case lent == nil:
-			lent, lentFrom = rec, p
+			lent, lentFrom = judged, p
 		}
 	}
 	if lent == nil {
 		return res, nil
 	}
-	lend(&res, lent, lentFrom, domain.ProofKeyEquivalent, pin)
+	lend(&res, lent, lentFrom, domain.ProofKeyEquivalent)
 	return res, nil
 }
 
 // equivalentStart is treeStart for the equivalent key.
-func (s *Service) equivalentStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *pinnedNote, error) {
+func (s *Service) equivalentStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *judgedNote, error) {
 	if noteObject != "" {
 		res, pin, err := s.pinnedStart(commitish, noteObject)
 		if err == nil && len(trustedKeys) == 0 {
@@ -191,11 +191,12 @@ func (s *Service) equivalenceBasis(c string, parents []string, anchor declAnchor
 // is one) and names every reason it may
 // not stand for a commit with parents cParents. Empty means accept, and the
 // record returned is the one judged: the only one that may be lent.
-func (s *Service) equivalenceRefusals(p string, pin *pinnedNote, cParents []string, scoped map[domain.StepName]bool, trustedKeys []string) (rec *domain.RunRecord, refusals []string) {
-	rec, err := s.candidateNote(p, pin)
-	if err != nil || rec == nil {
+func (s *Service) equivalenceRefusals(p string, pin *judgedNote, cParents []string, scoped map[domain.StepName]bool, trustedKeys []string) (judged *judgedNote, refusals []string) {
+	judged, err := s.candidateNote(p, pin)
+	if err != nil || judged == nil {
 		return nil, []string{"the note cannot be read"}
 	}
+	rec := judged.rec
 	var out []string
 	if defect := rec.AttestDefect(p); defect != "" {
 		out = append(out, "the note does not attest "+shortSHA(p)+": "+defect)
@@ -238,7 +239,7 @@ func (s *Service) equivalenceRefusals(p string, pin *pinnedNote, cParents []stri
 	if len(names) > 0 {
 		out = append(out, "commit-scoped steps: "+strings.Join(names, ", ")+" (declared commit_scoped:, or visibly reading the commit's id, message, author or date)")
 	}
-	return rec, out
+	return judged, out
 }
 
 // resolveExcluded resolves each commit-ish to its full commit id, for the

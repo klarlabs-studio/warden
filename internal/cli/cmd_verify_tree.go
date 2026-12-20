@@ -97,7 +97,7 @@ func (r treeVerifyRequest) refuseEquivalent(keys, rangeSpec string, extraChecks,
 
 // printVerifyTree renders a tree-keyed verdict. A proof reached through
 // another commit names that commit, so nobody reads it as the commit's own.
-func printVerifyTree(w io.Writer, res service.VerifyResult, key domain.ProofKey, pinned bool) {
+func printVerifyTree(w io.Writer, res service.VerifyResult, key domain.ProofKey, pinned, notePinned bool) {
 	reuse := "tree reuse"
 	if key == domain.ProofKeyEquivalent {
 		reuse = "an equivalent proof"
@@ -105,13 +105,13 @@ func printVerifyTree(w io.Writer, res service.VerifyResult, key domain.ProofKey,
 	if res.Validated && res.ProofKey == domain.ProofKeyTree && res.Record != nil {
 		_, _ = fmt.Fprintf(w, "validated %s — proven by %s (tree-scoped proof: identical tree, matching fingerprint; %s, %d steps, chain-intact%s)\n",
 			short(res.SHA), short(res.ProvenCommit), res.Record.RunID, len(res.Record.StepsRun), signerNote(res))
-		printProvenNote(w, res)
+		printProvenNote(w, res, notePinned)
 		return
 	}
 	if res.Validated && res.ProofKey == domain.ProofKeyEquivalent && res.Record != nil {
 		_, _ = fmt.Fprintf(w, "validated %s — proven by %s (equivalent commit: identical tree and parents, only commit metadata differs; %s, %d steps, chain-intact%s)\n",
 			short(res.SHA), short(res.ProvenCommit), res.Record.RunID, len(res.Record.StepsRun), signerNote(res))
-		printProvenNote(w, res)
+		printProvenNote(w, res, notePinned)
 		return
 	}
 	if res.Validated {
@@ -133,9 +133,16 @@ func printVerifyTree(w io.Writer, res service.VerifyResult, key domain.ProofKey,
 	}
 }
 
-// printProvenNote names the note object a pinned verify judged (kiln#239).
-func printProvenNote(w io.Writer, res service.VerifyResult) {
-	if res.ProvenNote != "" {
-		_, _ = fmt.Fprintf(w, "  judged note object %s, read from the object store\n", res.ProvenNote)
+// printProvenNote names the note object the verify judged, and where it was
+// read: the object store for a pinned one (kiln#239), else refs/notes/warden
+// at the moment of the read (#442).
+func printProvenNote(w io.Writer, res service.VerifyResult, notePinned bool) {
+	if res.ProvenNote == "" {
+		return
 	}
+	from := "refs/notes/warden"
+	if notePinned {
+		from = "the object store"
+	}
+	_, _ = fmt.Fprintf(w, "  judged note object %s, read from %s\n", res.ProvenNote, from)
 }
