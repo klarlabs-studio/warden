@@ -86,49 +86,57 @@ func (f *squashFixture) verifyC(t *testing.T) VerifyResult {
 	return res
 }
 
-func TestReattest_CommitScopedStepsAreNotCarried(t *testing.T) {
+// ADR 0013: a source run with commit-scoped steps is re-attested only by
+// re-running them; the partial note of ADR 0011 is no longer written. Here
+// no --runner is declared, so nothing is re-run and nothing is written.
+func TestReattest_CommitScopedStepsAreReRunOrNothingIsWritten(t *testing.T) {
 	f := newSquashFixture(t, msgLintConfig, "test", "commit-msg")
 
 	res, err := f.svc.Reattest(f.c, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Wrote || res.Source != f.p {
-		t.Fatalf("want C relocated from P, got %+v", res)
+	if res.Wrote || !res.Refused || res.Source != f.p || res.Proven() {
+		t.Fatalf("want a refusal naming P as the source, got %+v", res)
 	}
 	if !slices.Equal(res.NotRechecked, []domain.StepName{"commit-msg"}) {
-		t.Fatalf("NotRechecked = %v, want [commit-msg]", res.NotRechecked)
+		t.Errorf("NotRechecked = %v, want [commit-msg]", res.NotRechecked)
 	}
+	if !slices.ContainsFunc(res.RecheckWhy, func(s string) bool { return strings.Contains(s, "--runner") }) {
+		t.Errorf("RecheckWhy = %q, want it to say a runner is needed", res.RecheckWhy)
+	}
+	if note, _ := f.svc.Repo().ReadNote(f.c); note != nil {
+		t.Errorf("a partial note was written: %+v", note)
+	}
+}
 
-	note, err := f.svc.Repo().ReadNote(f.c)
-	if err != nil || note == nil {
-		t.Fatalf("no note on C: %v", err)
-	}
-	if !slices.Equal(note.NotRechecked, []domain.StepName{"commit-msg"}) {
-		t.Errorf("note.NotRechecked = %v, want [commit-msg]", note.NotRechecked)
-	}
-	// StepsRun lists only the verdicts the note carries.
-	if !slices.Equal(note.StepsRun, []domain.StepName{"test"}) {
-		t.Errorf("note.StepsRun = %v, want [test]", note.StepsRun)
-	}
-	if !note.VerifySignature() {
-		t.Error("the partial re-attestation must be signed and verify")
-	}
+// writeLegacyPartial writes the partial re-attestation (ADR 0011) exactly
+// as a warden before ADR 0013 wrote it: verify, range verify and doctor
+// must keep refusing the ones that exist.
+func (f *squashFixture) writeLegacyPartial(t *testing.T) {
+	t.Helper()
+	writeLegacyPartialFor(t, f.svc, f.p, f.c)
+}
 
-	v := f.verifyC(t)
-	if v.Validated {
-		t.Fatal("verify accepted a re-attestation whose commit-message lint never ran on C")
+// writeLegacyPartialFor writes, on c, the partial re-attestation of p's run
+// a warden before ADR 0013 wrote.
+func writeLegacyPartialFor(t *testing.T, svc *Service, p, c string) {
+	t.Helper()
+	src, err := svc.Repo().ReadNote(p)
+	if err != nil || src == nil {
+		t.Fatalf("P's note: %v", err)
 	}
-	if !v.RecheckRefused {
-		t.Errorf("the note is otherwise sound: RecheckRefused should say so, got %+v", v)
+	uncarried, _ := svc.notRecheckedWhy(c, &domain.RunRecord{ReattestedFrom: p, CarriedOriginal: src.Root()}, nil)
+	rec := *src
+	rec.CommitSHA, rec.ReattestedFrom, rec.CoversFrom = c, p, ""
+	if len(uncarried) > 0 {
+		rec.NotRechecked = uncarried
+		rec.StepsRun = withoutSteps(src.Root().StepsRun, uncarried)
 	}
-	if !slices.Equal(v.NotRechecked, []domain.StepName{"commit-msg"}) {
-		t.Errorf("verify NotRechecked = %v, want [commit-msg]", v.NotRechecked)
-	}
-
-	// P's own proof is untouched.
-	if pv, err := f.svc.Verify(f.p, f.keys...); err != nil || !pv.Validated {
-		t.Errorf("P must still verify on its own: %+v %v", pv, err)
+	rec.CarriedOriginal = src.Root()
+	rec.Timings, rec.TreeScope = nil, nil
+	if err := svc.Repo().WriteNote(c, signAs(t, svc, rec)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -142,9 +150,7 @@ func TestReattest_SquashCommitMessageWouldFailTheLint(t *testing.T) {
 	if lint.Run() == nil {
 		t.Fatal("fixture: the squash commit's message must fail the lint")
 	}
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	f.writeLegacyPartial(t)
 	if f.verifyC(t).Validated {
 		t.Fatal("C verified although its commit-message lint would fail")
 	}
@@ -229,9 +235,7 @@ func TestVerify_LegacyReattestationOfTreeOnlyGateStillVerifies(t *testing.T) {
 // When the classification cannot be made, nothing is carried.
 func TestVerify_ReattestationWithUnreadableConfigIsRefused(t *testing.T) {
 	f := newSquashFixture(t, "steps: [this is not\n", "test", "lint")
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	f.writeLegacyPartial(t)
 	v := f.verifyC(t)
 	if v.Validated {
 		t.Fatal("verify accepted a re-attestation it could not classify")
@@ -268,9 +272,7 @@ func TestReattest_KeylessRefusesCommitScopedRelocation(t *testing.T) {
 // loop, and still reports what is missing.
 func TestReattest_PartialNoteIsNotRewritten(t *testing.T) {
 	f := newSquashFixture(t, msgLintConfig, "test", "commit-msg")
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	f.writeLegacyPartial(t)
 	first, _ := f.svc.Repo().ReadNote(f.c)
 	res, err := f.svc.Reattest(f.c, false)
 	if err != nil {
@@ -289,9 +291,7 @@ func TestReattest_PartialNoteIsNotRewritten(t *testing.T) {
 // and its note must win.
 func TestReattest_GateNoteReplacesPartialNote(t *testing.T) {
 	f := newSquashFixture(t, msgLintConfig, "test", "commit-msg")
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	f.writeLegacyPartial(t)
 	gated := attestRecord(f.c, "rC")
 	gated.StepsRun = []domain.StepName{"test", "commit-msg"}
 	if err := f.svc.Repo().WriteNote(f.c, signAs(t, f.svc, gated)); err != nil {
@@ -304,9 +304,7 @@ func TestReattest_GateNoteReplacesPartialNote(t *testing.T) {
 
 func TestVerifyRange_ReattestationWithCommitScopedSteps(t *testing.T) {
 	f := newSquashFixture(t, msgLintConfig, "test", "commit-msg")
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	f.writeLegacyPartial(t)
 	res, err := f.svc.VerifyRange(f.base, f.c, RangeVerifyOptions{TrustedKeys: f.keys})
 	if err != nil {
 		t.Fatal(err)
@@ -330,9 +328,7 @@ func TestVerifyRange_ReattestationWithCommitScopedSteps(t *testing.T) {
 
 func TestDoctor_ClassifiesPartialReattestation(t *testing.T) {
 	f := newSquashFixture(t, msgLintConfig, "test", "commit-msg")
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	f.writeLegacyPartial(t)
 	st := f.svc.classify(f.c)
 	if !st.HasNote || !st.ChainIntact || !slices.Equal(st.NotRechecked, []domain.StepName{"commit-msg"}) {
 		t.Fatalf("classify(C) = %+v, want an intact note with NotRechecked [commit-msg]", st)
@@ -348,9 +344,7 @@ func TestDoctor_ClassifiesPartialReattestation(t *testing.T) {
 // unmarshal. Each of its three acceptance paths must refuse the note.
 func TestReattest_PartialNoteIsRefusedByOlderVerifiers(t *testing.T) {
 	f := newSquashFixture(t, msgLintConfig, "test", "commit-msg")
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	f.writeLegacyPartial(t)
 	note, _ := f.svc.Repo().ReadNote(f.c)
 	old := dropJSONField(t, *note, "not_rechecked")
 	if old.VerifySignature() {

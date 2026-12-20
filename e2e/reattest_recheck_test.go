@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -121,38 +120,32 @@ func TestGoldenFleet_SquashOfACommitScopedGateIsNotProven(t *testing.T) {
 		t.Fatalf("verify of the PR head: %d\n%s", code, out)
 	}
 
+	// ADR 0013: the source run had a commit-scoped step (msg), so the squash
+	// is re-attested only by re-running it, which needs a --runner and a
+	// tree-keyed proof. Neither is here: nothing is written, and the refusal
+	// says so. (The partial note of ADR 0011 is gone.)
 	out, code := s.run("reattest", "--commit", squash)
-	if code != 1 || !strings.Contains(out, "PARTIAL") || !strings.Contains(out, "msg") {
-		t.Fatalf("reattest: %d, want 1 naming the partial relocation and msg\n%s", code, out)
+	if code != 1 || !strings.Contains(out, "not re-attesting") || !strings.Contains(out, "msg") ||
+		!strings.Contains(out, "--runner") || !strings.Contains(out, "Nothing was written") {
+		t.Fatalf("reattest: %d, want 1 refusing, naming msg and the missing runner\n%s", code, out)
 	}
 	if strings.Contains(out, "warden: re-attested ") {
-		t.Errorf("a partial relocation must not read as a repair:\n%s", out)
+		t.Errorf("a refusal must not read as a repair:\n%s", out)
+	}
+	if out, err := exec.Command("git", "-C", s.dir, "notes", "--ref=warden", "show", squash).CombinedOutput(); err == nil {
+		t.Fatalf("a refused re-attestation wrote a note:\n%s", out)
 	}
 
-	out, code = s.run("verify", "--commit", squash, "--key", fp)
-	if code == 0 || !strings.Contains(out, string(domain.ReasonNotRechecked)) || !strings.Contains(out, "run the gate on this commit") {
-		t.Fatalf("verify of the squash: %d, want refused with the reason and the fix\n%s", code, out)
+	// With no note, the squash is the gap it was: unverified. (fleet runs
+	// with a config dir that does not hold the key that proved the head, so
+	// it cannot tell the content was gated; how it labels such a gap is not
+	// this test's concern, only that it is no proof and no partial one.)
+	if out, code := s.run("verify", "--commit", squash, "--key", fp); code == 0 {
+		t.Fatalf("verify of the squash passed with no note\n%s", out)
 	}
-	out, _ = s.run("verify", "--commit", squash, "--key", fp, "--json")
-	var v struct {
-		Validated    bool              `json:"validated"`
-		NotRechecked []domain.StepName `json:"not_rechecked"`
-	}
-	if err := json.Unmarshal([]byte(out), &v); err != nil {
-		t.Fatalf("verify --json: %v\n%s", err, out)
-	}
-	if v.Validated || !slices.Equal(v.NotRechecked, []domain.StepName{"msg"}) {
-		t.Errorf("verify --json = %+v, want refused naming [msg]", v)
-	}
-	if out, code := s.run("verify", "--range", head+"^.."+squash, "--key", fp); code == 0 || !strings.Contains(out, "never run on") {
-		t.Errorf("verify --range: %d, want the squash refused\n%s", code, out)
-	}
-
-	// doctor/fleet: gated content, neither verified nor a bypass. The
-	// adoption commit carries its own gate note.
 	got := s.classify()
-	if got.Commits != 2 || got.NotRechecked != 1 || got.Verified != 1 || got.Bypassed+got.Unattributable != 0 {
-		t.Errorf("fleet = %+v: want the squash counted as not re-checked and nothing else unproven", got)
+	if got.Commits != 2 || got.Verified != 1 || got.NotRechecked != 0 || got.Bypassed+got.Reattestable != 1 {
+		t.Errorf("fleet = %+v: want the squash an unverified gap, neither proven nor partially re-attested", got)
 	}
 
 	// The fix the refusal names: run the gate on the squash commit. Its

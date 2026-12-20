@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -91,5 +92,63 @@ func TestRunner_RecheckSettingsNeedANamedAttestOnlyCommit(t *testing.T) {
 				t.Error("a refused run wrote a note")
 			}
 		})
+	}
+}
+
+// ComposeRecord adds the re-attestation's fields under the run's own
+// signature: the note reattest writes is the re-run's record of C, composed.
+func TestRunner_ComposeRecordIsInsideTheSignature(t *testing.T) {
+	r, git, _, _ := newCommitRunner(t, "m1")
+	r.Settings.OnlySteps = []domain.StepName{"lint"}
+	r.Settings.ComposeRecord = func(rec *domain.RunRecord) error {
+		rec.ReattestedFrom, rec.Rechecked, rec.RecheckBase = "p1", []domain.StepName{"lint"}, "b0"
+		return nil
+	}
+	if _, err := r.Run(context.Background(), domain.PrePush); err != nil {
+		t.Fatal(err)
+	}
+	n := git.note
+	if n.ReattestedFrom != "p1" || !slices.Equal(n.Rechecked, []domain.StepName{"lint"}) || n.RecheckBase != "b0" {
+		t.Fatalf("composed fields missing from the note: %+v", n)
+	}
+	if !n.VerifySignature() || !n.Attests("m1") {
+		t.Error("the composed note must be signed over its composed fields and attest the commit")
+	}
+}
+
+func TestRunner_ComposeRecordRefusalWritesNothing(t *testing.T) {
+	r, git, _, _ := newCommitRunner(t, "m1")
+	r.Settings.ComposeRecord = func(*domain.RunRecord) error { return errors.New("the source note changed") }
+	if _, err := r.Run(context.Background(), domain.PrePush); err == nil {
+		t.Fatal("a refused composition must fail the run")
+	}
+	if git.wroteNote {
+		t.Error("a refused composition wrote a note")
+	}
+}
+
+// An unsigned composed note would pass an older verifier's unpinned check
+// on Attests alone: a recheck run that cannot sign writes nothing.
+func TestRunner_ComposedRecordMustBeSigned(t *testing.T) {
+	r, git, _, _ := newCommitRunner(t, "m1")
+	r.Signer = nil
+	r.Settings.ComposeRecord = func(rec *domain.RunRecord) error { rec.Rechecked = []domain.StepName{"lint"}; return nil }
+	if _, err := r.Run(context.Background(), domain.PrePush); err == nil {
+		t.Fatal("an unsigned rechecked note must refuse the run")
+	}
+	if git.wroteNote {
+		t.Error("an unsigned rechecked note was written")
+	}
+}
+
+func TestRunner_KeepNoteLocal(t *testing.T) {
+	r, git, _, _ := newCommitRunner(t, "m1")
+	r.Settings.KeepNoteLocal = true
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !git.wroteNote || git.notesPushed || res.Provenance != "local" {
+		t.Errorf("wrote %v, pushed %v, provenance %q: want a local note only", git.wroteNote, git.notesPushed, res.Provenance)
 	}
 }

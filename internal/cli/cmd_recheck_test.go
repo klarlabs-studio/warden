@@ -227,3 +227,44 @@ func TestFacadeRecheckRefused(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0013: reattest says what it re-ran, or why it re-ran nothing.
+func TestReportReattest_Rechecked(t *testing.T) {
+	var b bytes.Buffer
+	res := service.ReattestResult{Target: "abcdef1234567890", Source: "1234567890ab", Wrote: true, Rechecked: []domain.StepName{"commit-msg"}}
+	if code := reportReattest(&b, res, true); code != 0 {
+		t.Errorf("exit %d, want 0: C is proven", code)
+	}
+	for _, want := range []string{"warden: re-attested abcdef1", "re-ran commit-msg on abcdef1", "pushed"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, b.String())
+		}
+	}
+}
+
+func TestReportReattest_RefusalNamesEveryReason(t *testing.T) {
+	var b bytes.Buffer
+	res := service.ReattestResult{Target: "abcdef1234567890", Source: "1234567890ab", Refused: true,
+		NotRechecked: []domain.StepName{"commit-msg"}, RecheckWhy: []string{"no --runner was declared: …"}}
+	if code := reportReattest(&b, res, false); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	out := b.String()
+	for _, want := range []string{"not re-attesting abcdef1", "commit-msg", "no --runner was declared", "Nothing was written"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "no signing key") {
+		t.Errorf("the refusal blames a signing key the machine has:\n%s", out)
+	}
+}
+
+func TestReportReattest_AlreadyHadARefusedRecheckedNote(t *testing.T) {
+	var b bytes.Buffer
+	res := service.ReattestResult{Target: "abcdef1234567890", AlreadyHad: true, Rechecked: []domain.StepName{"commit-msg"}, RecheckRefused: recheckWhy}
+	if code := reportReattest(&b, res, false); code != 1 {
+		t.Errorf("exit %d, want 1: the note is no proof", code)
+	}
+	wantRecheckRefused(t, b.String())
+}

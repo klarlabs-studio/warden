@@ -261,6 +261,16 @@ type Settings struct {
 	OnlySteps    []domain.StepName
 	DiffBase     string
 	PolicyBranch string
+	// ComposeRecord, when set, completes a passing run's record before it is
+	// signed (ADR 0013 §4): a re-attestation adds the original it carries
+	// and the recheck fields, so one signature covers the re-run and what it
+	// is composed with. An error refuses the run and writes nothing, and so
+	// does a record that cannot be signed: an unsigned composed note would
+	// pass an older verifier on Attests alone.
+	ComposeRecord func(*domain.RunRecord) error
+	// KeepNoteLocal writes the note without publishing it, for a caller
+	// that publishes on its own terms (`warden reattest` without --push).
+	KeepNoteLocal bool
 }
 
 // ErrRecheckNeedsNamedCommit refuses a recheck setting on a run that is not
@@ -727,11 +737,19 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	if err := r.bindAuthorship(record, resolved, cfg); err != nil {
 		return r.result(run, ""), err
 	}
+	if r.Settings.ComposeRecord != nil {
+		if err := r.Settings.ComposeRecord(record); err != nil {
+			return r.result(run, ""), fmt.Errorf("compose the record: %w", err)
+		}
+	}
 	// Signing degrades silently by design (see sign), which is why the reason is
 	// captured and surfaced rather than discarded. A repo that never learns its
 	// notes stopped being signed discovers it only when a CI --require-signed
 	// starts failing, by which point the commits are already in history.
 	reason := r.sign(record)
+	if reason != "" && r.Settings.ComposeRecord != nil {
+		return r.result(run, ""), fmt.Errorf("refusing to write an unsigned composed note: %s", reason)
+	}
 	// Timings are signed after, and apart from, the record: they sit outside
 	// its payload so older verifiers keep verifying it (see RunTimings).
 	timingsUnsigned = r.signTimings(record)
@@ -803,11 +821,15 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			// Staying quiet about that was survivable while a developer's machine
 			// was the only writer of refs/notes/warden; CI is a second one now
 			// (#186).
-			if err := r.Git.PushNotes(r.Settings.Remote); err != nil {
-				notePushWarning = "provenance note written locally but NOT published: " + err.Error() +
-					". This commit will read as ungated to everyone else until the note reaches the remote."
-			} else {
-				provenance = "published"
+			// KeepNoteLocal: the caller publishes, or chose not to, so
+			// provenance stays local.
+			if !r.Settings.KeepNoteLocal {
+				if err := r.Git.PushNotes(r.Settings.Remote); err != nil {
+					notePushWarning = "provenance note written locally but NOT published: " + err.Error() +
+						". This commit will read as ungated to everyone else until the note reaches the remote."
+				} else {
+					provenance = "published"
+				}
 			}
 		}
 	}
