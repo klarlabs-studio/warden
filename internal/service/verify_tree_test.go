@@ -18,6 +18,14 @@ import (
 type stubToolchain struct {
 	platform string
 	digests  map[string]string
+	operator string
+}
+
+func (s stubToolchain) OperatorConfig() (string, error) {
+	if s.operator == "" {
+		return "sha256:operator", nil
+	}
+	return s.operator, nil
 }
 
 func (s stubToolchain) Probe(names []string) []domain.ToolProbe {
@@ -173,7 +181,10 @@ func TestVerifyTree_ReusesAnExactMatchAndNamesTheProvenCommit(t *testing.T) {
 // tree proof, judged on what it binds.
 func TestVerifyTree_AVersionOneScopeIsStillReadable(t *testing.T) {
 	f := newTreeFixture(t, treeConfig)
-	f.prove(t, "main", func(rec *domain.RunRecord) { rec.TreeScope.Version = domain.TreeScopeVersionV1 })
+	f.prove(t, "main", func(rec *domain.RunRecord) {
+		// A version 1 scope predates the operator configuration.
+		rec.TreeScope.Version, rec.TreeScope.Fingerprint.OperatorConfig = domain.TreeScopeVersionV1, ""
+	})
 	if res := f.verify(t); !res.Validated || res.ProvenCommit != f.p {
 		t.Fatalf("a version 1 tree scope no longer lends its proof: %+v", res.TreeCandidates)
 	}
