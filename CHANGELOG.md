@@ -6,6 +6,16 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **A reuse verify shares one verified view (#459).** #456 ran each
+  verified walk (merge base, mainline fork, the fingerprint diff) in a
+  private repository rebuilt from hash-verified objects for that one walk,
+  so a tree-keyed verify copied the whole history several times. A tree or
+  equivalent verify now opens one view for all its walks, and each commit is
+  read, checked and copied once: on warden's own 455 commits a verify's set
+  of walks went from about 1.5 s to 0.6 s. The answers are unchanged; git
+  still walks only verified objects. A walk that fails poisons the shared
+  view for the rest of that verify, so a later walk is refused rather than
+  answered from a history the failed walk left incomplete.
 - **Reuse verifies take the refs they rest on from the caller (#460).**
   `verify --proof-key tree|equivalent --trusted-anchor <commit>` judges reuse
   declarations against that commit instead of `<remote>/HEAD|main|master`,

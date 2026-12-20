@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Verified object reads (warden#456, kiln#239).
@@ -329,6 +330,93 @@ func (r *Repo) openVerifiedView() (*verifiedView, error) {
 		}
 	}
 	return v, nil
+}
+
+// viewSession is one verified view shared by every verified walk of one
+// verify (#459). Each walk copies only the commits no earlier walk copied: a
+// commit in the view has its whole history there, because a walk that copies
+// a commit copies its ancestry, down to the root or the shallow boundary,
+// before it returns. A walk that fails may leave a commit without its
+// ancestry, so the first error poisons the session: every later walk is
+// refused, never answered from a partial history (#456).
+type viewSession struct {
+	mu    sync.Mutex
+	view  *verifiedView
+	err   error
+	depth int
+}
+
+// VerifiedSession makes every verified walk until end share one view, so a
+// verify reads and copies each commit once, not once per walk. Sessions nest;
+// the view is removed when the outermost end runs.
+func (r *Repo) VerifiedSession() (end func()) {
+	sessionsMu.Lock()
+	s := r.session
+	if s == nil {
+		s = &viewSession{}
+		r.session = s
+	}
+	sessionsMu.Unlock()
+	s.mu.Lock()
+	s.depth++
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		s.depth--
+		last := s.depth == 0
+		if last && s.view != nil {
+			s.view.Close()
+			s.view = nil
+		}
+		s.mu.Unlock()
+		if last {
+			sessionsMu.Lock()
+			if r.session == s {
+				r.session = nil
+			}
+			sessionsMu.Unlock()
+		}
+	}
+}
+
+// sessionsMu guards Repo.session, which Repo copies share by pointer.
+var sessionsMu sync.Mutex
+
+func (r *Repo) currentSession() *viewSession {
+	sessionsMu.Lock()
+	defer sessionsMu.Unlock()
+	return r.session
+}
+
+// inVerifiedView runs fn in the session's view, or in a view of its own
+// outside a session.
+func (r *Repo) inVerifiedView(fn func(v *verifiedView) error) error {
+	s := r.currentSession()
+	if s == nil {
+		v, err := r.openVerifiedView()
+		if err != nil {
+			return err
+		}
+		defer v.Close()
+		return fn(v)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return fmt.Errorf("git: an earlier verified walk of this verify failed, so its view may hold a commit without its history: %w", s.err)
+	}
+	if s.view == nil {
+		v, err := r.openVerifiedView()
+		if err != nil {
+			return err
+		}
+		s.view = v
+	}
+	if err := fn(s.view); err != nil {
+		s.err = err
+		return err
+	}
+	return nil
 }
 
 // Close removes the view.
