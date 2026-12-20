@@ -65,7 +65,7 @@ func TestHookPathOverrideHidesInstalledShims(t *testing.T) {
 		if conflict, err := svc.HookPathConflict(); err != nil || conflict == "" {
 			t.Fatalf("missing path diagnostic: %q %v", conflict, err)
 		}
-		if err := svc.RepinHook(domain.PreCommit); err == nil {
+		if err := svc.RepinHook(domain.PreCommit, "v1.0.0"); err == nil {
 			t.Fatal("repin accepted an inactive directory")
 		}
 	}

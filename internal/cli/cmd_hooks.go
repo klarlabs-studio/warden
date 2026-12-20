@@ -9,11 +9,11 @@ import (
 
 // cmdHooks handles `warden hooks enable|disable <hook>`.
 func cmdHooks(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "repin" {
-		return hooksRepin(stdout, stderr)
+	if len(args) >= 1 && args[0] == "repin" {
+		return hooksRepin(args[1:], stdout, stderr)
 	}
 	if len(args) != 2 {
-		_, _ = fmt.Fprintln(stderr, "usage: warden hooks enable|disable <pre-commit|pre-push>\n       warden hooks repin")
+		_, _ = fmt.Fprintln(stderr, "usage: warden hooks enable|disable <pre-commit|pre-push>\n       warden hooks repin [vX.Y.Z]")
 		return 2
 	}
 	action := args[0]
@@ -62,41 +62,18 @@ func repinTargets(installed map[domain.Hook]bool, pins map[domain.Hook]string, r
 	return out
 }
 
-// autoRepinTargets decides which armed hooks a run should re-pin on its own:
-// those whose recorded pin is strictly OLDER than the running binary.
-//
-// Separate from repinTargets, and deliberately narrower. `warden hooks repin`
-// is someone asking for the shim to match whatever they are running, in either
-// direction. This is warden deciding for them, and it only moves forward.
-//
-// Forward is a no-op in practice: a warden on PATH already runs whatever its
-// version, so the shim's number was simply stale and the drift notice was the
-// only consequence. Backward would be a real change -- a checkout with no
-// warden on PATH downloads exactly the pinned version, so silently pinning
-// backwards would turn one developer running an old binary into a repository
-// that fetches an old binary for everyone.
-func autoRepinTargets(installed map[domain.Hook]bool, pins map[domain.Hook]string, running string) []domain.Hook {
-	var out []domain.Hook
-	for _, h := range domain.AllHooks {
-		if installed[h] && domain.IsNewer(running, pins[h]) {
-			out = append(out, h)
-		}
-	}
-	return out
+// isRelease says whether the running binary is a release a hook may pin:
+// a stamped build of a plain version, not the unstamped literal.
+func isRelease(v string) bool {
+	return v != defaultVersion && domain.IsReleaseVersion(v)
 }
 
-// autoRepin brings armed hook shims up to the running version, so an upgrade
-// does not leave every hook reporting drift until someone runs `warden hooks
-// repin` by hand.
-//
-// Safe to call from inside a hook. The shim's last line is `exec warden run`,
-// which replaces the shell process, so by the time this executes no shell is
-// still reading the file being rewritten.
-//
-// Best-effort and quiet on failure: a repository where the shim cannot be
-// rewritten is one that keeps working with a stale pin, which is the situation
-// this improves rather than a reason to fail a gate.
-func autoRepin(stdout io.Writer) {
+// hookPinNotice says, once per run, which armed hooks pin a version other
+// than the running one, and how to change that. It never changes a pin
+// (#468): a run used to re-pin the shared hooks to whatever was running, so a
+// one-off development build silently became the version every later push
+// from that clone would download.
+func hookPinNotice(stderr io.Writer) {
 	svc, err := newService(autoApprover{})
 	if err != nil {
 		return
@@ -109,15 +86,16 @@ func autoRepin(stdout io.Writer) {
 	if err != nil {
 		return
 	}
-	for _, h := range autoRepinTargets(installed, pins, Version) {
-		if err := svc.RepinHook(h); err != nil {
-			continue // a shim that cannot be rewritten keeps its stale pin
+	for _, h := range repinTargets(installed, pins, Version) {
+		pin := pins[h]
+		if pin == "" {
+			pin = "no version"
 		}
-		was := pins[h]
-		if was == "" {
-			was = "unpinned"
+		how := "`warden hooks repin` pins this release"
+		if !isRelease(Version) {
+			how = "this build is not a release, so it pins nothing; `warden hooks repin vX.Y.Z` pins a release"
 		}
-		_, _ = fmt.Fprintf(stdout, "warden: repinned %s %s -> %s\n", h, was, Version)
+		_, _ = fmt.Fprintf(stderr, "warden: the %s hook pins %s, and this is %s; the pin is unchanged (%s)\n", h, pin, Version, how)
 	}
 }
 
@@ -128,7 +106,22 @@ func autoRepin(stdout io.Writer) {
 // <hook>` as the fix, which is accurate and reads wrong — "enable" describes
 // arming, so the remedy for a pin looks like it would change whether the hook
 // runs at all. The operation people want has its own name now.
-func hooksRepin(stdout, stderr io.Writer) int {
+func hooksRepin(args []string, stdout, stderr io.Writer) int {
+	target := Version
+	switch {
+	case len(args) > 1:
+		_, _ = fmt.Fprintln(stderr, "usage: warden hooks repin [vX.Y.Z]")
+		return 2
+	case len(args) == 1:
+		target = args[0]
+		if !domain.IsReleaseVersion(target) {
+			_, _ = fmt.Fprintf(stderr, "warden: %s is not a release version (vMAJOR.MINOR.PATCH): a hook pins only a released, verifiable warden\n", target)
+			return 2
+		}
+	case !isRelease(target):
+		_, _ = fmt.Fprintf(stderr, "warden: this warden (%s) is not a release, so the hooks cannot pin it: a shim downloads and verifies exactly the pinned release. Name one: `warden hooks repin vX.Y.Z`\n", target)
+		return 2
+	}
 	svc, err := newService(autoApprover{})
 	if err != nil {
 		return fail(stderr, err)
@@ -139,16 +132,16 @@ func hooksRepin(stdout, stderr io.Writer) int {
 	}
 	pins, _ := svc.HookPins() // diagnostic only; an unreadable pin just repins it
 
-	targets := repinTargets(installed, pins, Version)
+	targets := repinTargets(installed, pins, target)
 	for _, h := range targets {
-		if err := svc.RepinHook(h); err != nil {
+		if err := svc.RepinHook(h, target); err != nil {
 			return fail(stderr, err)
 		}
 		was := pins[h]
 		if was == "" {
 			was = "unpinned"
 		}
-		_, _ = fmt.Fprintf(stdout, "warden: repinned %s %s -> %s\n", h, was, Version)
+		_, _ = fmt.Fprintf(stdout, "warden: repinned %s %s -> %s\n", h, was, target)
 	}
 	if len(targets) > 0 {
 		return 0
@@ -157,7 +150,7 @@ func hooksRepin(stdout, stderr io.Writer) int {
 	if !anyInstalled(installed) {
 		_, _ = fmt.Fprintln(stdout, "warden: no hooks are armed; nothing to repin (`warden hooks enable pre-commit`)")
 	} else {
-		_, _ = fmt.Fprintf(stdout, "warden: hooks already pin %s\n", Version)
+		_, _ = fmt.Fprintf(stdout, "warden: hooks already pin %s\n", target)
 	}
 	return 0
 }

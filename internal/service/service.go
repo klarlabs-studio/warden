@@ -516,8 +516,8 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 	return s.configs.SetHooks(cfg.Hooks)
 }
 
-// RepinHook rewrites an installed hook's shim so it records the running
-// version. It does not touch .warden.yaml.
+// RepinHook rewrites an installed hook's shim so it records version. It does
+// not touch .warden.yaml.
 //
 // SetHook would, because it also maintains the hooks selection -- and a repin
 // has no business changing which hooks are armed. That coupling had a sharper
@@ -526,12 +526,19 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 // parsed the pin was already rewritten by the time the config write failed.
 // SetHook returned an error, the caller skipped its "repinned X -> Y" line, and
 // the pin had moved with nothing said about it.
-func (s *Service) RepinHook(hook domain.Hook) error {
+//
+// The pin is version, which must be a release (#468): the shim downloads and
+// checksum-verifies exactly that version when no warden is on PATH, and a
+// pseudo-version or dirty build has nothing to download or verify.
+func (s *Service) RepinHook(hook domain.Hook, version string) error {
+	if !domain.IsReleaseVersion(version) {
+		return fmt.Errorf("%s is not a release: a hook pins only a released, verifiable warden", version)
+	}
 	gitDir, err := s.hooksGitDir(true)
 	if err != nil {
 		return err
 	}
-	return hooks.Install(gitDir, []domain.Hook{hook}, s.version)
+	return hooks.Install(gitDir, []domain.Hook{hook}, version)
 }
 
 // InstalledHooks reports managed shims in Git's active hook directory. A shim

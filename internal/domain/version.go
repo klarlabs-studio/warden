@@ -96,3 +96,26 @@ func splitVersion(v string) []int {
 	}
 	return out
 }
+
+// IsReleaseVersion reports whether v names a release: a plain
+// MAJOR.MINOR.PATCH, with or without a leading "v", and nothing after it. A
+// pseudo-version (v0.48.3-0.2026…-abcdef), a prerelease, build metadata such
+// as +dirty, and "dev+<rev>" are not: no release exists for a shim to
+// download and verify, so a hook must never be pinned to one (#468).
+func IsReleaseVersion(v string) bool {
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || (len(p) > 1 && p[0] == '0') {
+			return false
+		}
+		for _, c := range p {
+			if c < '0' || c > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}

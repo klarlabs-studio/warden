@@ -94,7 +94,7 @@ Usage:
                                               audit as GRC evidence: period-scoped population,
                                               exceptions with reasons, control mapping and limits
   warden hooks enable|disable <hook>          change hook selection
-  warden hooks repin                          re-pin armed hooks to the running version
+  warden hooks repin [vX.Y.Z]                 re-pin armed hooks to the running release, or the one named
   warden run <pre-commit|pre-push>            run the gate (invoked by hooks)
   warden policy explain [--hook h] [--branch b] [--paths glob,...] [--chart]
   warden steps list                           list built-in + custom steps

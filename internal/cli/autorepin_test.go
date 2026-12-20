@@ -6,107 +6,42 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 )
 
-// An upgrade used to leave every armed shim pinning the previous version, and
-// the shim reported that on every run until someone ran `warden hooks repin` by
-// hand. The notice described a difference that changed nothing -- a warden on
-// PATH runs whatever the pin records -- so it was a permanent warning with no
-// action behind it.
-//
-// These cover autoRepinTargets rather than autoRepin, because the decision is
-// the part worth pinning down: which hooks move, and in which direction.
-func TestAutoRepinTargets(t *testing.T) {
-	armedBoth := map[domain.Hook]bool{domain.PreCommit: true, domain.PrePush: true}
-
-	tests := []struct {
-		name      string
-		installed map[domain.Hook]bool
-		pins      map[domain.Hook]string
-		running   string
-		want      []domain.Hook
-	}{
-		{
-			name:      "upgrade repins every armed hook",
-			installed: armedBoth,
-			pins:      map[domain.Hook]string{domain.PreCommit: "0.26.0", domain.PrePush: "0.26.0"},
-			running:   "0.27.0",
-			want:      []domain.Hook{domain.PreCommit, domain.PrePush},
-		},
-		{
-			name:      "same version is left alone",
-			installed: armedBoth,
-			pins:      map[domain.Hook]string{domain.PreCommit: "0.27.0", domain.PrePush: "0.27.0"},
-			running:   "0.27.0",
-			want:      nil,
-		},
-		{
-			// The asymmetry this exists for. A checkout with no warden on PATH
-			// downloads exactly the pinned version, so pinning backwards would
-			// turn one developer running an old binary into a repository that
-			// fetches an old binary for everyone.
-			name:      "downgrade never repins",
-			installed: armedBoth,
-			pins:      map[domain.Hook]string{domain.PreCommit: "0.27.0", domain.PrePush: "0.27.0"},
-			running:   "0.26.0",
-			want:      nil,
-		},
-		{
-			name:      "a disarmed hook is never armed by repinning",
-			installed: map[domain.Hook]bool{domain.PreCommit: true},
-			pins:      map[domain.Hook]string{domain.PreCommit: "0.26.0", domain.PrePush: "0.26.0"},
-			running:   "0.27.0",
-			want:      []domain.Hook{domain.PreCommit},
-		},
-		{
-			name:      "an unpinned armed hook gets its first pin",
-			installed: map[domain.Hook]bool{domain.PreCommit: true},
-			pins:      map[domain.Hook]string{},
-			running:   "0.27.0",
-			want:      []domain.Hook{domain.PreCommit},
-		},
-		{
-			name:      "patch upgrades count",
-			installed: map[domain.Hook]bool{domain.PrePush: true},
-			pins:      map[domain.Hook]string{domain.PrePush: "0.27.0"},
-			running:   "0.27.1",
-			want:      []domain.Hook{domain.PrePush},
-		},
-		{
-			name:      "nothing armed, nothing to do",
-			installed: map[domain.Hook]bool{},
-			pins:      map[domain.Hook]string{domain.PreCommit: "0.1.0"},
-			running:   "9.9.9",
-			want:      nil,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := autoRepinTargets(tt.installed, tt.pins, tt.running)
-			if len(got) != len(tt.want) {
-				t.Fatalf("targets = %v, want %v", got, tt.want)
-			}
-			for i := range got {
-				if got[i] != tt.want[i] {
-					t.Errorf("targets[%d] = %v, want %v", i, got[i], tt.want[i])
-				}
-			}
-		})
+// #468: a run never re-pins the hooks; only `warden hooks repin` does, and
+// only to a release. These pin down what counts as one. The end-to-end
+// behavior is e2e/hook_pin_test.go.
+func TestIsReleaseVersion(t *testing.T) {
+	for v, want := range map[string]bool{
+		"v0.47.1": true, "0.47.1": true, "v1.0.0": true, "v10.20.30": true,
+		"v0.48.3-0.20261219204400-1116054efd96":       false, // pseudo-version
+		"v0.48.3-0.20261219232304-fd37c1b8fc8a+dirty": false,
+		"v0.48.2+dirty": false, "v0.48.2-rc.1": false, "dev+1116054efd96": false,
+		"(devel)": false, "latest": false, "0.48": false, "v0.48.2.1": false,
+		"v01.2.3": false, "": false, "v": false,
+	} {
+		if got := domain.IsReleaseVersion(v); got != want {
+			t.Errorf("IsReleaseVersion(%q) = %v, want %v", v, got, want)
+		}
 	}
 }
 
-// autoRepin only moves forward; `warden hooks repin` moves in either direction
-// because a person asked for it. If these two ever collapse into one function,
-// the downgrade protection goes with it.
-func TestAutoRepinIsNarrowerThanExplicitRepin(t *testing.T) {
+// The unstamped literal looks like a release and is not one: a binary that
+// reports it was never built as one.
+func TestIsReleaseExcludesTheUnstampedLiteral(t *testing.T) {
+	if isRelease(defaultVersion) {
+		t.Errorf("isRelease(%q): the unstamped literal must not pin a hook", defaultVersion)
+	}
+	if !isRelease("v0.47.1") {
+		t.Error("isRelease(v0.47.1) = false")
+	}
+}
+
+// `warden hooks repin` still moves in either direction, because a person
+// asked for it: a deliberate downgrade to a release is theirs to make.
+func TestExplicitRepinHonorsADowngrade(t *testing.T) {
 	installed := map[domain.Hook]bool{domain.PreCommit: true}
 	pins := map[domain.Hook]string{domain.PreCommit: "0.27.0"}
-	const running = "0.26.0" // a downgrade
-
-	if got := autoRepinTargets(installed, pins, running); len(got) != 0 {
-		t.Errorf("autoRepinTargets repinned on a downgrade: %v", got)
-	}
-	if got := repinTargets(installed, pins, running); len(got) != 1 {
-		t.Errorf("explicit repin should still honor a deliberate downgrade, got %v", got)
+	if got := repinTargets(installed, pins, "0.26.0"); len(got) != 1 {
+		t.Errorf("explicit repin should honor a deliberate downgrade, got %v", got)
 	}
 }
 
