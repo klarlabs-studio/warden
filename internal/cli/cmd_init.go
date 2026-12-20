@@ -55,6 +55,9 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, " %s", h)
 	}
 	_, _ = fmt.Fprintln(stdout)
+	if res.ConfigKept {
+		_, _ = fmt.Fprintln(stdout, ".warden.yaml exists and is unchanged: it is the repository's shared policy, and the hooks installed here are this clone's choice.")
+	}
 	if res.Lang != domain.LangUnknown {
 		_, _ = fmt.Fprintf(stdout, "detected %s — pre-filled lint/test commands in .warden.yaml (adjust as needed).\n", res.Lang)
 	}

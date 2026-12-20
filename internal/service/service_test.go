@@ -138,12 +138,14 @@ func TestService_InitDoesNotClobberUserConfig(t *testing.T) {
 	if cfg.Commands["lint"] != "custom" {
 		t.Errorf("init clobbered user config: %+v", cfg.Commands)
 	}
-	if !cfg.Hooks.PrePush {
-		t.Error("init should still sync the hook selection")
+	if cfg.Hooks.PrePush {
+		t.Error("init wrote this clone's hook selection into the existing config (#445)")
 	}
 }
 
-func TestService_SetHookTogglesShimAndConfig(t *testing.T) {
+// SetHook installs or removes this clone's shim only; the config, the
+// repository's shared policy, keeps its recorded selection (#445).
+func TestService_SetHookTogglesOnlyTheShim(t *testing.T) {
 	dir := initRepo(t)
 	svc, _ := New(dir, "test", autoApprover{})
 	pinHooks(t, svc)
@@ -158,8 +160,8 @@ func TestService_SetHookTogglesShimAndConfig(t *testing.T) {
 		t.Error("pre-commit shim should be removed")
 	}
 	cfg, _ := svc.Config()
-	if cfg.Hooks.PreCommit {
-		t.Error("config should reflect the disabled hook")
+	if !cfg.Hooks.PreCommit {
+		t.Error("disabling this clone's pre-commit shim rewrote the shared config (#445)")
 	}
 	if _, err := filepath.Abs(dir); err != nil {
 		t.Fatal(err)

@@ -288,9 +288,9 @@ func marshalSet(cfg domain.Config) ([]byte, error) {
 	if err := zero.Encode(domain.Config{}); err != nil {
 		return nil, err
 	}
-	// hooks is written whole. `warden hooks enable|disable` rewrites the two
-	// values in place, byte for byte, and can only do that for a key that is
-	// there; a missing one forces a re-encode of the whole file (see SetHooks).
+	// hooks is written whole. SetHooks rewrites the two values in place,
+	// byte for byte, and can only do that for a key that is there; a missing
+	// one forces a re-encode of the whole file.
 	pruneUnset(&doc, &zero, "hooks")
 	return yaml.Marshal(&doc)
 }

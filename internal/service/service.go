@@ -366,6 +366,10 @@ type InitResult struct {
 	// config, LangUnknown when a config already existed or none was
 	// recognized.
 	Lang domain.Language
+	// ConfigKept reports that a .warden.yaml already existed and Init left
+	// it untouched (#445): it is the repository's shared policy, and which
+	// hooks one clone installs is not written into it.
+	ConfigKept bool
 	// Adoption is the point in force after Init.
 	Adoption string
 	// Previous is the point that was in force before, empty on a repo
@@ -429,6 +433,7 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 		}
 	}
 
+	kept := s.configs.Exists()
 	lang, err := s.writeStarterConfig(selected)
 	if err != nil {
 		return InitResult{}, err
@@ -440,7 +445,7 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 	if err := hooks.Install(gitDir, selected, pin); err != nil {
 		return InitResult{}, err
 	}
-	res := InitResult{Lang: lang, Previous: previous}
+	res := InitResult{Lang: lang, ConfigKept: kept, Previous: previous}
 
 	if keep {
 		res.Adoption = previous
@@ -493,8 +498,9 @@ func (s *Service) adoptionTarget() (string, error) {
 	return domain.AdoptionRoot, nil
 }
 
-// SetHook enables or disables a single hook after init, updating both the
-// installed shim and the recorded selection in .warden.yaml.
+// SetHook installs or removes a single hook's shim in this clone. It never
+// writes .warden.yaml (#445): the committed config is the repository's
+// shared policy, and one clone's hook selection is not part of it.
 func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 	gitDir, err := s.hooksGitDir(enabled)
 	if err != nil {
@@ -505,26 +511,9 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 		if err != nil {
 			return err
 		}
-		if err := hooks.Install(gitDir, []domain.Hook{hook}, pin); err != nil {
-			return err
-		}
-	} else if err := hooks.Remove(gitDir, hook); err != nil {
-		return err
+		return hooks.Install(gitDir, []domain.Hook{hook}, pin)
 	}
-
-	cfg, err := s.Config()
-	if err != nil {
-		return err
-	}
-	switch hook {
-	case domain.PreCommit:
-		cfg.Hooks.PreCommit = enabled
-	case domain.PrePush:
-		cfg.Hooks.PrePush = enabled
-	}
-	// Update only the hooks selection in place so the user's config comments
-	// and formatting survive the toggle.
-	return s.configs.SetHooks(cfg.Hooks)
+	return hooks.Remove(gitDir, hook)
 }
 
 // PinHooksTo makes the shims Init and SetHook install pin version, which
@@ -610,8 +599,12 @@ func (s *Service) HookPins() (map[domain.Hook]string, error) {
 func (s *Service) writeStarterConfig(selected []domain.Hook) (domain.Language, error) {
 	hookCfg := hookConfigFrom(selected)
 
-	// An existing .warden.yaml is user-authored, full stop: leave it untouched
-	// except for the hooks selection.
+	// An existing .warden.yaml is user-authored, full stop: leave it
+	// untouched, hooks selection included (#445). It is the repository's
+	// shared policy; which hooks one clone installs is that clone's choice.
+	// `init --hooks=pre-push` used to write pre_commit: false into the
+	// tracked file, and the next commit changed the team's gate policy as a
+	// side effect.
 	//
 	// This used to infer authorship from the parsed config — "has rules or
 	// commands" — which silently misread any policy built on built-in steps. A
@@ -620,7 +613,7 @@ func (s *Service) writeStarterConfig(selected []domain.Hook) (domain.Language, e
 	// among everything else. Whether a file exists is not something to deduce
 	// from its contents.
 	if s.configs.Exists() {
-		return domain.LangUnknown, s.configs.SetHooks(hookCfg)
+		return domain.LangUnknown, nil
 	}
 
 	// Detect every ecosystem (a monorepo has several) and compose a lint+test

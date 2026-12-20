@@ -93,7 +93,7 @@ Usage:
   warden evidence [--from D] [--to D] [--format md|json|oscal] [--frameworks soc2,iso27001]
                                               audit as GRC evidence: period-scoped population,
                                               exceptions with reasons, control mapping and limits
-  warden hooks enable|disable <hook>          change hook selection
+  warden hooks enable|disable <hook>          install or remove a hook in this clone (never edits .warden.yaml)
   warden hooks repin [vX.Y.Z]                 re-pin armed hooks to the running release, or the one named
   warden run <pre-commit|pre-push>            run the gate (invoked by hooks)
   warden policy explain [--hook h] [--branch b] [--paths glob,...] [--chart]

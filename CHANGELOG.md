@@ -6,6 +6,15 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`init` and the hook toggles no longer rewrite `.warden.yaml` (#445).**
+  On a repository with a committed config, `warden init --hooks=pre-push`
+  rewrote the tracked file to `pre_commit: false` without a word, and the
+  next commit shipped that change to the team's gate policy. A committed
+  `.warden.yaml` is the repository's shared policy; which hooks one clone
+  installs is that clone's choice. `init`, `hooks enable` and `hooks
+  disable` now install or remove shims only and leave an existing config
+  byte-identical; `init` says so. A repository with no config still gets a
+  starter one recording the selection.
 - **Hook pin follow-ups (#470).** A run never replaces a pin it cannot order:
   only an empty pin or an older release is re-pinned automatically, so a
   `dev+…`, garbage or overflowing pin stays. When the pin is newer than the
