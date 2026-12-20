@@ -193,3 +193,24 @@ func TestDependencyFreeCopyCarriesNoSession(t *testing.T) {
 		t.Fatal("making the copy closed the parent's session")
 	}
 }
+
+// #472 review (mutant Sh2): when the view cannot list a commit's history,
+// reachesShallow must fail, not report "no shallow commit": that would let
+// a "no merge base" cut short at the boundary pass as the gate's own
+// no-common-ancestor case.
+func TestReachesShallow_FailsWhenTheHistoryCannotBeListed(t *testing.T) {
+	c := newChain(t)
+	if err := os.WriteFile(filepath.Join(c.r.Dir, ".git", "shallow"), c.shallowListing(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v, err := c.r.openVerifiedView()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	// M2 was never copied into this view, so rev-list cannot walk it.
+	cut, err := v.reachesShallow(c.m2)
+	if err == nil {
+		t.Fatalf("reachesShallow over a history the view cannot list = (%v, nil); want an error", cut)
+	}
+}

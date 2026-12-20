@@ -6,6 +6,23 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`init` and the hook toggles no longer rewrite `.warden.yaml` (#445).**
+  On a repository with a committed config, `warden init --hooks=pre-push`
+  rewrote the tracked file to `pre_commit: false` without a word, and the
+  next commit shipped that change to the team's gate policy. A committed
+  `.warden.yaml` is the repository's shared policy; which hooks one clone
+  installs is that clone's choice. `init`, `hooks enable` and `hooks
+  disable` now install or remove shims only and leave an existing config
+  byte-identical; `init` says so. A repository with no config still gets a
+  starter one recording the selection. `init` still refuses an existing
+  `.warden.yaml` it cannot read (no permission, a directory, a dangling
+  symlink) before writing anything.
+- **warden never writes a config through a symlink.** A dangling
+  `.warden.yaml` symlink made `init` write its starter config at the link's
+  target, outside the repository. Writing the config now refuses a symlink
+  or any other non-regular file, and replaces a regular one atomically (a
+  temporary file renamed over it). `warden import --write` still replaces
+  an existing regular `.warden.yaml`, as documented; `init` never does.
 - **An unpinned reuse verify names the note object it judged (#442).** A
   tree or equivalent verify that lends a proof read from
   `refs/notes/warden` now reports that note's blob id as `proven_note`, with
