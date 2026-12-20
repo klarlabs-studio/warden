@@ -1,6 +1,6 @@
 # ADR 0013 — A re-attestation re-runs the commit-scoped steps
 
-- Status: **Proposed**
+- Status: **Accepted** (2026-12-20, by the owner on #478, as revised for its review)
 - Date: 2026-12-20
 - Issue: #435 (ADR 0011 §1, the owner's target on #436). Throughput milestone.
 
