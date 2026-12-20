@@ -290,10 +290,28 @@ type verifiedView struct {
 	// shallow are the clone's shallow commits: their parents are not in the
 	// clone, and git does not read them.
 	shallow map[string]bool
-	// reachedShallow says a walk copied a shallow commit: the history it
-	// holds is cut short there, so an absence of common history in it
-	// proves nothing about the commits' real history.
-	reachedShallow bool
+}
+
+// reachesShallow reports whether the history of any of oids, as the view
+// holds it, includes a shallow commit: that history is cut short there, so
+// an absence of common history in it proves nothing about the commits' real
+// history. It is judged from the commits' own ancestry, not from what
+// earlier walks copied: in a view shared by a verify (#459), one walk
+// reaching the boundary says nothing about another walk's commits.
+func (v *verifiedView) reachesShallow(oids ...string) (bool, error) {
+	if len(v.shallow) == 0 {
+		return false, nil
+	}
+	out, err := v.git(append([]string{"rev-list"}, oids...)...)
+	if err != nil {
+		return false, err
+	}
+	for _, oid := range strings.Fields(out) {
+		if v.shallow[oid] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (r *Repo) openVerifiedView() (*verifiedView, error) {
@@ -381,6 +399,17 @@ func (r *Repo) VerifiedSession() (end func()) {
 
 // sessionsMu guards Repo.session, which Repo copies share by pointer.
 var sessionsMu sync.Mutex
+
+// withoutSession copies r without its verify session (#471 review): a copy
+// did not open the session, so its walks must not join or poison it. The
+// copy is taken under sessionsMu, which guards the field.
+func (r *Repo) withoutSession() *Repo {
+	sessionsMu.Lock()
+	defer sessionsMu.Unlock()
+	c := *r
+	c.session = nil
+	return &c
+}
 
 func (r *Repo) currentSession() *viewSession {
 	sessionsMu.Lock()
@@ -517,9 +546,7 @@ func (v *verifiedView) addCommits(tips ...string) error {
 		if err := v.write(oid, typ, content); err != nil {
 			return err
 		}
-		if v.shallow[oid] {
-			v.reachedShallow = true
-		} else {
+		if !v.shallow[oid] {
 			queue = append(queue, parents...)
 		}
 	}

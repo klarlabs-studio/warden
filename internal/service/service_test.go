@@ -48,6 +48,7 @@ func TestService_InitWritesConfigHooksAndAdoption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +86,7 @@ func TestService_InitDetectsLanguageAndPrefillsCommands(t *testing.T) {
 	}
 	svc, _ := New(dir, "test", autoApprover{})
 
+	pinHooks(t, svc)
 	res, err := svc.Init(domain.AllHooks, false)
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +106,7 @@ func TestService_InitDetectsLanguageAndPrefillsCommands(t *testing.T) {
 func TestService_InitUnknownLanguageLeavesPlaceholders(t *testing.T) {
 	dir := initRepo(t) // no marker files
 	svc, _ := New(dir, "test", autoApprover{})
+	pinHooks(t, svc)
 	res, err := svc.Init(domain.AllHooks, false)
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +130,7 @@ func TestService_InitDoesNotClobberUserConfig(t *testing.T) {
 	if err := svc.configs.Save(domain.Config{Commands: map[string]string{"lint": "custom"}}); err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init([]domain.Hook{domain.PrePush}, false); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +146,7 @@ func TestService_InitDoesNotClobberUserConfig(t *testing.T) {
 func TestService_SetHookTogglesShimAndConfig(t *testing.T) {
 	dir := initRepo(t)
 	svc, _ := New(dir, "test", autoApprover{})
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
@@ -240,6 +245,7 @@ func TestService_DoctorFlagsUnverifiedCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
@@ -291,6 +297,7 @@ func TestService_InitPreservesAConfigWithNoCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
@@ -317,6 +324,7 @@ func TestService_InitWritesStarterWhenNoConfigExists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
@@ -354,6 +362,7 @@ func TestService_InitKeepsAnExistingAdoptionPoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	first, err := svc.Init(domain.AllHooks, false)
 	if err != nil {
 		t.Fatal(err)
@@ -368,6 +377,7 @@ func TestService_InitKeepsAnExistingAdoptionPoint(t *testing.T) {
 	commitEmpty(t, dir, "commit B")
 	commitEmpty(t, dir, "commit C")
 
+	pinHooks(t, svc)
 	second, err := svc.Init(domain.AllHooks, false)
 	if err != nil {
 		t.Fatal(err)
@@ -401,6 +411,7 @@ func TestService_InitReAdoptMovesAndReportsWhatLeftTheAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	first, err := svc.Init(domain.AllHooks, false)
 	if err != nil {
 		t.Fatal(err)
@@ -408,6 +419,7 @@ func TestService_InitReAdoptMovesAndReportsWhatLeftTheAudit(t *testing.T) {
 	commitEmpty(t, dir, "commit B")
 	commitEmpty(t, dir, "commit C")
 
+	pinHooks(t, svc)
 	moved, err := svc.Init(domain.AllHooks, true)
 	if err != nil {
 		t.Fatal(err)
@@ -435,9 +447,11 @@ func TestService_InitReAdoptAtHeadIsNotAMove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	again, err := svc.Init(domain.AllHooks, true)
 	if err != nil {
 		t.Fatal(err)
@@ -493,6 +507,7 @@ func TestService_InitInAnEmptyRepositoryAdoptsFromTheFirstCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	res, err := svc.Init(domain.AllHooks, false)
 	if err != nil {
 		t.Fatalf("init in an empty repository: %v", err)
@@ -540,6 +555,7 @@ func TestService_InitInAnEmptyRepositoryAdoptsFromTheFirstCommit(t *testing.T) {
 	}
 
 	// A second init keeps the point, like any other adoption.
+	pinHooks(t, svc)
 	again, err := svc.Init(domain.AllHooks, false)
 	if err != nil {
 		t.Fatal(err)
@@ -549,6 +565,7 @@ func TestService_InitInAnEmptyRepositoryAdoptsFromTheFirstCommit(t *testing.T) {
 	}
 
 	// Moving off it costs every commit so far, and says so.
+	pinHooks(t, svc)
 	moved, err := svc.Init(domain.AllHooks, true)
 	if err != nil {
 		t.Fatal(err)
@@ -599,6 +616,7 @@ func TestService_ARefusedInitChangesNothing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			pinHooks(t, svc)
 			_, err = svc.Init(domain.AllHooks, false)
 			if err == nil {
 				t.Fatal("init succeeded, want a refusal")
@@ -622,6 +640,7 @@ func TestService_DoctorOnABranchWithNoCommits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}

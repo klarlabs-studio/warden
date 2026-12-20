@@ -102,8 +102,12 @@ func splitVersion(v string) []int {
 // pseudo-version (v0.48.3-0.2026…-abcdef), a prerelease, build metadata such
 // as +dirty, and "dev+<rev>" are not: no release exists for a shim to
 // download and verify, so a hook must never be pinned to one (#468).
+//
+// Whitespace is not trimmed (#470): a version is written into the shim and
+// a download URL as it is given, so " v1.2.3" is not v1.2.3. Each number must
+// fit an int, or it cannot be ordered against another release.
 func IsReleaseVersion(v string) bool {
-	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
 	if len(parts) != 3 {
 		return false
 	}
@@ -116,6 +120,19 @@ func IsReleaseVersion(v string) bool {
 				return false
 			}
 		}
+		if _, err := strconv.Atoi(p); err != nil {
+			return false // overflows: no order against another release
+		}
 	}
 	return true
+}
+
+// UnstampedVersion is what a warden built from a source tree that was never
+// stamped reports. It parses as a release but names none: no hook may pin it.
+const UnstampedVersion = "0.9.0"
+
+// IsPinnableRelease reports whether a hook may pin v: a release, and not the
+// unstamped literal.
+func IsPinnableRelease(v string) bool {
+	return v != UnstampedVersion && IsReleaseVersion(v)
 }

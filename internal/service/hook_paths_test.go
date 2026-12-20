@@ -28,9 +28,11 @@ func TestHookPathConflictStopsInitBeforeArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err == nil || !strings.Contains(err.Error(), "core.hooksPath") {
 		t.Fatalf("inactive initialization accepted: %v", err)
 	}
+	pinHooks(t, svc)
 	if err := svc.SetHook(domain.PreCommit, true); err == nil {
 		t.Fatal("enable claimed success for an unreachable hook")
 	}
@@ -53,6 +55,7 @@ func TestHookPathOverrideHidesInstalledShims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +95,7 @@ func TestHookPathGlobalConfigAndLinkedWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err == nil {
 		t.Fatal("global override ignored")
 	}
@@ -106,6 +110,7 @@ func TestHookPathGlobalConfigAndLinkedWorktree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}

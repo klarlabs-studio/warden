@@ -6,6 +6,25 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **Hook pin follow-ups (#470).** A run never replaces a pin it cannot order:
+  only an empty pin or an older release is re-pinned automatically, so a
+  `dev+…`, garbage or overflowing pin stays. When the pin is newer than the
+  running release, the notice says so and suggests upgrading warden instead
+  of a repin to the older version. `0.48.0` and `v0.48.0` count as the same
+  pin. A version with whitespace is not a release, so `--pin " v1.2.3 "` is
+  refused rather than written into the shim. Init and `hooks enable` refuse a
+  non-release fallback too. The release workflow's `-X` version stamp now
+  works (`cli.Version` is a plain string, resolved from build info in
+  `init`), stamps the tag, and both release jobs check that the built
+  binary's `--version` is exactly the tag; in the goreleaser job the check
+  runs on a single-target build BEFORE `goreleaser release` publishes. The
+  unstamped literal (`0.9.0`) is refused as a pin by the service too.
+- **Shared verified view follow-ups (#459).** On a shallow clone, one walk of
+  a verify reaching the shallow boundary no longer makes a later walk over
+  history that never crosses it refuse: whether "no merge base" is
+  trustworthy is judged from the two commits' own ancestry. The
+  dependency-free adapter's copy of the repository no longer carries (and
+  could no longer poison) the verify session it did not open.
 - **A reuse verify shares one verified view (#459).** #456 ran each
   verified walk (merge base, mainline fork, the fingerprint diff) in a
   private repository rebuilt from hash-verified objects for that one walk,

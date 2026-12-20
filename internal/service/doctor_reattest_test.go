@@ -16,6 +16,7 @@ import (
 func initAdopted(t *testing.T) (string, *Service) {
 	t.Helper()
 	dir, svc := newRepoSvc(t)
+	pinHooks(t, svc)
 	if _, err := svc.Init(domain.AllHooks, false); err != nil {
 		t.Fatal(err)
 	}

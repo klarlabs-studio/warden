@@ -580,7 +580,11 @@ func mergeBaseIn(v *verifiedView, a, b string) (string, error) {
 	}
 	base, err := v.git("merge-base", ao, bo)
 	if exitedWithOne(err) && base == "" {
-		if v.reachedShallow {
+		cut, err := v.reachesShallow(ao, bo)
+		if err != nil {
+			return "", err
+		}
+		if cut {
 			// The walk stopped at a shallow boundary: the common history
 			// may lie behind it. A shallow file names its boundary, and a
 			// planted one would choose the gate's fallback base.
