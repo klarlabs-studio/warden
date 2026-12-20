@@ -78,6 +78,9 @@ type VerifyOutput struct {
 	// steps that never ran on this commit (ADR 0011). The fix is to run the
 	// gate on the commit.
 	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
+	// RecheckRefused names why a rechecked note (ADR 0013) is not a proof
+	// of this commit. The fix is to run the gate on the commit.
+	RecheckRefused []string `json:"recheck_refused,omitempty"`
 }
 
 // RangeVerifyOutput gates a whole base..head span — the shape a PR check needs.
@@ -175,6 +178,9 @@ type AuditCommit struct {
 	// NotRechecked names the commit-scoped steps a re-attestation carries
 	// without their having run on this commit (ADR 0011).
 	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
+	// RecheckRefused names why the commit's rechecked note (ADR 0013) is
+	// not a proof of it.
+	RecheckRefused []string `json:"recheck_refused,omitempty"`
 }
 
 // StatusOutput describes the gate's installed state — what an agent needs to
@@ -279,6 +285,7 @@ func newVerifyOutput(sha string, r ProvenanceRecord) VerifyOutput {
 		Trusted:        r.Trusted,
 		ScopeRefused:   r.ScopeRefused,
 		NotRechecked:   r.NotRechecked,
+		RecheckRefused: r.RecheckRefused,
 	}
 	if r.Record != nil {
 		out.FullScope = r.Record.FullScope()
@@ -331,6 +338,7 @@ func newAuditOutput(rep domain.AuditReport) AuditOutput {
 			ReattestableFrom: c.ReattestableFrom,
 			Scope:            c.Scope,
 			NotRechecked:     c.NotRechecked,
+			RecheckRefused:   c.RecheckRefused,
 		})
 	}
 	return out

@@ -28,7 +28,19 @@ type recheckFixture struct {
 
 func newRecheckFixture(t *testing.T, config string, featureFiles map[string]string) *recheckFixture {
 	t.Helper()
+	return newRecheckFixtureRoster(t, config, featureFiles, false)
+}
+
+// newRecheckFixtureRoster is newRecheckFixture with, when roster is set,
+// this machine's key on the roster committed at the trusted anchor, so an
+// unpinned verify (and doctor) can trust it.
+func newRecheckFixtureRoster(t *testing.T, config string, featureFiles map[string]string, roster bool) *recheckFixture {
+	t.Helper()
 	dir, svc := newRepoSvc(t)
+	if roster {
+		pub, _ := svc.SigningKey()
+		config += "trusted_keys: [\"" + domain.KeyFingerprint(pub) + "\"]\n"
+	}
 	base := commitConfig(t, dir, config, "chore: adopt warden")
 	trunk := gitIn(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
 	gitIn(t, dir, "checkout", "-q", "-b", "feature")
@@ -123,6 +135,12 @@ func TestRechecked_AWellFormedNoteIsAProof(t *testing.T) {
 	// this fixture's roster is empty, so the note is refused there.
 	if un := f.verify(t); un.Validated {
 		t.Error("unpinned: a rechecked note from a signer on no roster must be refused")
+	}
+	// With the key on the roster committed at the anchor, it holds unpinned.
+	r := newRecheckFixtureRoster(t, recheckConfig, nil, true)
+	r.write(t, signAs(t, r.svc, r.note(t)))
+	if un := r.verify(t); !un.Validated {
+		t.Errorf("unpinned, with the signer on the anchor's roster: %q", un.RecheckWhy)
 	}
 }
 
@@ -293,5 +311,50 @@ func TestRechecked_AStepCommitScopedForTheCommitMustBeRechecked(t *testing.T) {
 	}
 	if !slices.ContainsFunc(res.RecheckWhy, func(s string) bool { return strings.Contains(s, "test is commit-scoped") }) {
 		t.Errorf("RecheckWhy = %q, want it to name test as commit-scoped", res.RecheckWhy)
+	}
+}
+
+// ADR 0013 §5: verify --range and doctor read the same verdict.
+func TestRechecked_RangeAndDoctorReadTheSameVerdict(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		edit  func(f *recheckFixture, rec *domain.RunRecord)
+		valid bool
+	}{
+		{"well formed", func(*recheckFixture, *domain.RunRecord) {}, true},
+		{"wrong recheck base", func(f *recheckFixture, rec *domain.RunRecord) { rec.RecheckBase = f.p }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRecheckFixtureRoster(t, recheckConfig, nil, true)
+			rec := f.note(t)
+			tc.edit(f, &rec)
+			f.write(t, signAs(t, f.svc, rec))
+
+			rng, err := f.svc.VerifyRange(f.base, f.c, RangeVerifyOptions{TrustedKeys: f.keys})
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := rng.Commits[len(rng.Commits)-1]
+			if v.SHA != f.c {
+				t.Fatalf("range verdicts end at %s, want C", v.SHA)
+			}
+			st := f.svc.classify(f.c)
+			tally := domain.AuditReport{Commits: []domain.CommitStatus{st}}.Counts()
+			if tc.valid {
+				if v.Reason != "" || len(st.RecheckRefused) > 0 || tally.Verified != 1 {
+					t.Errorf("range %q, doctor %q, tally %+v: a sound rechecked note is verified everywhere", v.Reason, st.RecheckRefused, tally)
+				}
+				return
+			}
+			if v.Reason != domain.ReasonRecheckRefused || !slices.ContainsFunc(v.NotRecheckedWhy, func(s string) bool { return strings.Contains(s, "recheck base") }) {
+				t.Errorf("range verdict = %q %q, want recheck-refused naming the base", v.Reason, v.NotRecheckedWhy)
+			}
+			if !slices.ContainsFunc(st.RecheckRefused, func(s string) bool { return strings.Contains(s, "recheck base") }) {
+				t.Errorf("doctor RecheckRefused = %q, want the base named", st.RecheckRefused)
+			}
+			if len(st.NotRechecked) > 0 || tally.Unverified != 1 || tally.Verified != 0 || tally.NotRechecked != 0 {
+				t.Errorf("tally %+v (NotRechecked %v): a refused rechecked note is unverified, not 'not rechecked'", tally, st.NotRechecked)
+			}
+		})
 	}
 }

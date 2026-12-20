@@ -371,8 +371,13 @@ func (s *Service) verdictFor(sha string, opts RangeVerifyOptions) (domain.Commit
 	if len(opts.TrustedKeys) > 0 && !keyTrusted(rec, opts.TrustedKeys) {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonUntrusted}, rec
 	}
-	// A re-attestation carries only tree-scoped verdicts (ADR 0011).
-	if steps, why := s.notRecheckedWhy(sha, rec, opts.declAnchor); len(steps) > 0 {
+	// A rechecked note is judged on its own terms (ADR 0013), against the
+	// gate's own anchor and keys.
+	if !rec.IsPlainReattest() {
+		if why := s.recheckObstacles(sha, rec, opts.TrustedKeys, opts.declAnchor); len(why) > 0 {
+			return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonRecheckRefused, NotRecheckedWhy: why}, rec
+		}
+	} else if steps, why := s.notRecheckedWhy(sha, rec, opts.declAnchor); len(steps) > 0 {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonNotRechecked, NotRechecked: steps, NotRecheckedWhy: why}, rec
 	}
 	// Last, so the reason names a note that is sound in every other respect

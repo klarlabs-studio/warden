@@ -146,3 +146,84 @@ func TestCoveredByANotRecheckedTipRendersNotRechecked(t *testing.T) {
 		t.Errorf("evidence state = %q, want reattested_not_rechecked (not covered)", got)
 	}
 }
+
+// ADR 0013: a refused rechecked note is named as that, with the reasons
+// verify recomputed, never as steps "never run" it did re-run.
+var recheckWhy = []string{"its recheck base 1a2b3c is not abcdef1's trusted base 4d5e6f"}
+
+func rechecked() *domain.RunRecord {
+	return &domain.RunRecord{Rechecked: []domain.StepName{"commit-msg"}}
+}
+
+func wantRecheckRefused(t *testing.T, out string) {
+	t.Helper()
+	for _, want := range []string{string(domain.ReasonRecheckRefused), "its recheck base 1a2b3c"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "never run on") || strings.Contains(out, string(domain.ReasonNotRechecked)+":") {
+		t.Errorf("a rechecked note re-ran its steps; output says otherwise:\n%s", out)
+	}
+}
+
+func TestPrintVerify_RecheckRefused(t *testing.T) {
+	var b bytes.Buffer
+	printVerify(&b, service.VerifyResult{SHA: "abcdef1234567890", Record: rechecked(), RecheckWhy: recheckWhy, RecheckRefused: true}, true)
+	if !strings.HasPrefix(b.String(), "unverified abcdef1") {
+		t.Errorf("got %q", b.String())
+	}
+	wantRecheckRefused(t, b.String())
+}
+
+func TestPrintVerifyJSON_RecheckRefused(t *testing.T) {
+	var b, e bytes.Buffer
+	res := service.VerifyResult{SHA: "abcdef1234567890", Record: rechecked(), RecheckWhy: recheckWhy, RecheckRefused: true}
+	if code := printVerifyJSON(&b, &e, res, service.ScopeClaim{}, false, false); code != 0 {
+		t.Fatalf("exit %d: %s", code, e.String())
+	}
+	var got verifyExport
+	if err := json.Unmarshal(b.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Validated {
+		t.Errorf("export = %+v", got)
+	}
+	wantRecheckRefused(t, strings.Join(got.Failures, "\n"))
+}
+
+func TestPrintRange_RecheckRefused(t *testing.T) {
+	var b bytes.Buffer
+	printRange(&b, service.RangeVerifyResult{Base: "b", Head: "h", Commits: []domain.CommitVerdict{
+		{SHA: "abcdef1234567890", Reason: domain.ReasonRecheckRefused, NotRecheckedWhy: recheckWhy}}})
+	wantRecheckRefused(t, b.String())
+}
+
+func TestAudit_RecheckRefusedIsNotValidated(t *testing.T) {
+	r := domain.AuditReport{Commits: []domain.CommitStatus{{SHA: "abcdef1234567890", HasNote: true, ChainIntact: true, RecheckRefused: recheckWhy}}}
+	var b, e bytes.Buffer
+	if code := printAuditJSON(&b, &e, r); code != 0 {
+		t.Fatalf("exit %d: %s", code, e.String())
+	}
+	if strings.Contains(b.String(), `"validated": true`) || strings.Contains(b.String(), `"validated":true`) {
+		t.Errorf("a refused rechecked note exported as validated:\n%s", b.String())
+	}
+	var txt bytes.Buffer
+	printAuditText(&txt, r)
+	wantRecheckRefused(t, txt.String())
+}
+
+func TestFacadeRecheckRefused(t *testing.T) {
+	refused := service.VerifyResult{Record: rechecked(), RecheckWhy: recheckWhy}
+	if got := recheckRefused(refused); len(got) != 1 {
+		t.Errorf("refused rechecked note: %q", got)
+	}
+	held := refused
+	held.Validated = true
+	plain := service.VerifyResult{Record: &domain.RunRecord{}, RecheckWhy: []string{"tree_safe not vouched for"}}
+	for name, res := range map[string]service.VerifyResult{"validated": held, "plain re-attestation": plain, "no note": {}} {
+		if got := recheckRefused(res); got != nil {
+			t.Errorf("%s: %q, want nothing", name, got)
+		}
+	}
+}

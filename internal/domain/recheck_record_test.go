@@ -113,3 +113,25 @@ func TestFingerprint_OperatorConfig(t *testing.T) {
 		t.Errorf("an unset operator configuration must not change a fingerprint's bytes: %s", raw)
 	}
 }
+
+// A refused rechecked note is unverified in the tally, so evidence must list
+// it as an exception and fold it into the digest: one fact, one
+// classification. Unset, nothing changes.
+func TestEvidence_RecheckRefusedIsAnException(t *testing.T) {
+	plain := Evidence{Population: []CommitStatus{{SHA: "a", HasNote: true, ChainIntact: true}}}
+	refused := Evidence{Population: []CommitStatus{{SHA: "a", HasNote: true, ChainIntact: true,
+		RecheckRefused: []string{"its recheck base x is not a's trusted base y"}}}}
+	if refused.Digest() == plain.Digest() {
+		t.Error("a refused rechecked note must change the digest")
+	}
+	ex := refused.Exceptions()
+	if len(ex) != 1 || !strings.Contains(ex[0].Reason, "recheck-refused") || !strings.Contains(ex[0].Reason, "recheck base") {
+		t.Fatalf("exceptions = %+v, want the commit, named recheck-refused with its reason", ex)
+	}
+	if len(plain.Exceptions()) != 0 {
+		t.Error("a sound note is no exception")
+	}
+	if got := (AuditReport{Commits: refused.Population}).Counts(); got.Unverified != 1 {
+		t.Errorf("tally %+v: the exception and the tally must agree", got)
+	}
+}
