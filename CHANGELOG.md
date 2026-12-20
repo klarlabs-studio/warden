@@ -6,6 +6,15 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **A squash gated under a key you do not trust no longer reads as a bypass
+  (#485).** `doctor`, `fleet`, `audit`, `evidence` and `axi` called a commit
+  "bypassed" when its exact tree had been gated and signed, but by a key the
+  observing machine does not trust, while counting a commit signed by that
+  same key as verified. Such a commit is now **unattributable**: it names the
+  tree-identical source and the key (`untrusted_source_from`,
+  `untrusted_signer` in `audit --format json` and `axi`), stays unverified and
+  an evidence exception, and is never offered as a `reattest` source.
+
 - **`hooks:` in `.warden.yaml` is deprecated (#474).** It never decided
   which hooks run: hooks are armed per clone with `warden init --hooks` and
   `warden hooks enable|disable`. A command run in a repository whose config

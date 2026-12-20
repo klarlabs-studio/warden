@@ -59,6 +59,13 @@ type CommitStatus struct {
 	// can bind that proof to this SHA. Empty when nothing content-identical is
 	// validated, which is the genuine "never gated" case.
 	ReattestableFrom string
+	// UntrustedSourceFrom names a commit that reproduces this commit's tree
+	// exactly and whose note attests it with a valid signature, by a key this
+	// machine does not trust (UntrustedSigner), when no trusted source exists
+	// (#485). The content was gated, but warden cannot say by whom it trusts:
+	// that is not a bypass, and not a repair reattest would accept either.
+	UntrustedSourceFrom string `json:"untrusted_source_from,omitempty"`
+	UntrustedSigner     string `json:"untrusted_signer,omitempty"`
 	// Affected marks a commit whose provenance is an affected-scope run
 	// (design 0006): its own intact note, or the note whose push span covers
 	// it, records that the per-workspace checks ran only for the workspaces
@@ -131,10 +138,15 @@ func (c CommitStatus) Unpushed() bool {
 }
 
 // Unattributable reports whether this commit's status cannot be determined from
-// what was recorded, because the provenance around it predates push spans.
-// See PreSpanProvenance.
+// what this machine can rely on: the provenance around it predates push spans
+// (PreSpanProvenance), or its tree was gated only under a key this machine
+// does not trust (UntrustedSourceFrom, #485).
 func (c CommitStatus) Unattributable() bool {
-	return !c.HasNote && !c.Covered() && !c.Reattestable() && !c.Unpushed() && c.PreSpanProvenance
+	return !c.HasNote && !c.Covered() && !c.Reattestable() && !c.Unpushed() && c.unattributableReason()
+}
+
+func (c CommitStatus) unattributableReason() bool {
+	return c.PreSpanProvenance || c.UntrustedSourceFrom != ""
 }
 
 // Bypassed reports whether this commit demonstrably went round the gate: no
@@ -149,7 +161,7 @@ func (c CommitStatus) Unattributable() bool {
 // called a bypass if the absence of a span is EVIDENCE, and it is only evidence
 // once warden was capable of writing one — and had the chance.
 func (c CommitStatus) Bypassed() bool {
-	return !c.HasNote && !c.Covered() && !c.Reattestable() && !c.Unpushed() && !c.PreSpanProvenance
+	return !c.HasNote && !c.Covered() && !c.Reattestable() && !c.Unpushed() && !c.unattributableReason()
 }
 
 // NewCommitStatus classifies a commit from its metadata and optional note.

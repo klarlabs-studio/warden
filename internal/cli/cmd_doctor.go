@@ -96,6 +96,9 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 			// a gate that was never reachable.
 			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNPUSHED (never pushed; the pre-push gate has not run)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40))
+		case c.Unattributable() && c.UntrustedSourceFrom != "":
+			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNATTRIBUTABLE (%s)\n",
+				short(c.SHA), c.Date, truncate(c.Subject, 40), untrustedSourceLabel(c))
 		case c.Unattributable():
 			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNATTRIBUTABLE (provenance predates push spans)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40))
@@ -148,7 +151,7 @@ func summaryLine(prefix string, t domain.Tally) string {
 		s += fmt.Sprintf("; %d gated by an affected-scope run (a partial check: not verified, not a bypass)", t.Affected)
 	}
 	if t.Unknown > 0 {
-		s += fmt.Sprintf("; %d unattributable (never pushed, or provenance predating push spans)", t.Unknown)
+		s += fmt.Sprintf("; %d unattributable (never pushed, provenance predating push spans, or gated only under a key this machine does not trust)", t.Unknown)
 	}
 	return s + "\n"
 }
