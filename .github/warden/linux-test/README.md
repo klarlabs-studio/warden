@@ -208,6 +208,16 @@ config ids equal the receipts, and `dpkg-query` inside each reports libexpat1
 2.38.1-5+deb12u4. They are now the pinned images. The base still ships expat
 deb12u5, so the expat pin and its waivers stay.
 
+The base waivers that base made obsolete are gone (#450): 65 entries of
+`.nox/baseline.json`, removed by `scripts/nox_image_waivers.py` from two nox
+1.72.0 scans kept in `evidence/` (the tree before #476 and `main` after
+#482). An entry went only when its finding was reported against this
+Dockerfile before and its advisory (rule, file, package, vuln id) is
+reported nowhere after; matching by fingerprint alone is not enough, because
+nox reports the same advisory under a new fingerprint when a live lookup
+returns different metadata. Re-running the script on the evidence
+reproduces the edit byte for byte.
+
 ## Independently prepare per-commit expectations
 
 Reviewed publication pins are checked in under `profiles/amd64` and
