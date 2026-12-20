@@ -442,7 +442,7 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 	}
 
 	kept := s.configs.Exists()
-	lang, err := s.writeStarterConfig(selected)
+	lang, err := s.writeStarterConfig()
 	if err != nil {
 		return InitResult{}, err
 	}
@@ -524,6 +524,10 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 	return hooks.Remove(gitDir, hook)
 }
 
+// ConfigDeprecations are notices for deprecated keys the repository's
+// .warden.yaml sets (#474).
+func (s *Service) ConfigDeprecations() []string { return s.configs.Deprecations() }
+
 // PinHooksTo makes the shims Init and SetHook install pin version, which
 // must be a release (#468): a shim downloads and checksum-verifies exactly
 // its pinned version when no warden is on PATH.
@@ -595,9 +599,7 @@ func (s *Service) HookPins() (map[domain.Hook]string, error) {
 // existing config is never written, hooks selection included (#445). When it
 // does write a starter, it detects the project language and pre-fills
 // lint/test commands, returning the detected language for reporting.
-func (s *Service) writeStarterConfig(selected []domain.Hook) (domain.Language, error) {
-	hookCfg := hookConfigFrom(selected)
-
+func (s *Service) writeStarterConfig() (domain.Language, error) {
 	// An existing .warden.yaml is user-authored, full stop: leave it
 	// untouched, hooks selection included (#445). It is the repository's
 	// shared policy; which hooks one clone installs is that clone's choice.
@@ -635,7 +637,6 @@ func (s *Service) writeStarterConfig(selected []domain.Hook) (domain.Language, e
 	}
 	cfg := domain.Config{
 		Agent:    "auto",
-		Hooks:    hookCfg,
 		Commands: commands,
 		Steps:    stepList,
 		Risk:     domain.RiskConfig(domain.DefaultRiskThresholds()),
@@ -662,20 +663,6 @@ func primaryLanguage(ecos []domain.Ecosystem) domain.Language {
 func noxAvailable() bool {
 	_, err := exec.LookPath("nox")
 	return err == nil
-}
-
-// hookConfigFrom turns a hook selection list into a HookConfig.
-func hookConfigFrom(selected []domain.Hook) domain.HookConfig {
-	var h domain.HookConfig
-	for _, hook := range selected {
-		switch hook {
-		case domain.PreCommit:
-			h.PreCommit = true
-		case domain.PrePush:
-			h.PrePush = true
-		}
-	}
-	return h
 }
 
 // SetPushTarget pins the branch and SHA supplied by Git's pre-push hook.

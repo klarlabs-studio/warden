@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
@@ -97,7 +99,62 @@ func errUntrustedMCPRun() error {
 // newService opens the repository at the current working directory and wires
 // the service with the given approver.
 func newService(approver application.Approver) (*service.Service, error) {
-	return service.New(mustCwd(), Version, approver)
+	svc, err := service.New(mustCwd(), Version, approver)
+	if err == nil {
+		warnDeprecations(svc)
+	}
+	return svc, err
+}
+
+// diagnostics is where Run sends notices that are not a command's output,
+// such as a deprecated configuration key (#474). Run points it at stderr.
+var (
+	diagnosticsMu sync.Mutex
+	diagnostics   io.Writer = io.Discard
+	warned        bool
+)
+
+// beginInvocation resets the once-per-command notices for a new Run. A
+// machine-readable invocation (--json, axi, mcp) gets none: a consumer that
+// merges stderr into what it parses must still read valid output.
+func beginInvocation(args []string, stderr io.Writer) {
+	diagnosticsMu.Lock()
+	defer diagnosticsMu.Unlock()
+	diagnostics, warned = stderr, false
+	if machineReadable(args) {
+		diagnostics = io.Discard
+	}
+}
+
+// machineReadable reports whether args ask for output a program parses.
+func machineReadable(args []string) bool {
+	if len(args) > 0 && (args[0] == "axi" || args[0] == "mcp") {
+		return true
+	}
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "--json" || a == "-json" || strings.HasPrefix(a, "--json=") || strings.HasPrefix(a, "-json=") {
+			return true
+		}
+	}
+	return false
+}
+
+// warnDeprecations prints the repository's configuration deprecations, once
+// per command however many services it builds.
+func warnDeprecations(svc *service.Service) {
+	notes := svc.ConfigDeprecations()
+	diagnosticsMu.Lock()
+	defer diagnosticsMu.Unlock()
+	if warned || len(notes) == 0 {
+		return
+	}
+	warned = true
+	for _, n := range notes {
+		_, _ = fmt.Fprintln(diagnostics, "warden: "+n)
+	}
 }
 
 // mustCwd returns the working directory, or "." if it cannot be determined.

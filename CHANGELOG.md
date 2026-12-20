@@ -6,6 +6,14 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`hooks:` in `.warden.yaml` is deprecated (#474).** It never decided
+  which hooks run: hooks are armed per clone with `warden init --hooks` and
+  `warden hooks enable|disable`. A command run in a repository whose config
+  sets it now warns on stderr, once, naming those commands. The key still
+  parses, so nothing fails. `warden init` and `warden import --write` no
+  longer write it. **Remove it from your `.warden.yaml`**: a later minor
+  release will stop accepting it, and an older warden accepts a config
+  without it, so removing it is safe on every version.
 - **`hooks:` in `.warden.yaml` is documented as advisory (#474).** It
   records the hooks a repository intends to have armed; nothing installs,
   arms or runs hooks from it. Hooks are armed per clone with `warden init

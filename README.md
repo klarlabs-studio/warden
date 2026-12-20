@@ -722,8 +722,6 @@ profile: standard   # optional — permissive|standard|strict (or name@1): built
                     # reject the key or cannot verify profiled notes. See docs/agent-profiles.md for what each level enforces today
 agent: claude   # default agent for intent/review/document — applied only under a profile, and only
                 # when it names a bundled preset (claude, codex); otherwise inert
-hooks: { pre_commit: true, pre_push: true }   # advisory: records the intended hooks; which hooks run is set per clone
-                                              # by `warden init --hooks` / `warden hooks enable|disable` (#474)
 commands:
   lint: "golangci-lint run ./..."
   test: "go test -race ./..."
@@ -811,6 +809,13 @@ the config or verifies its notes. The `@1`
 definitions are frozen since 0.37.0. [Compliance profiles](docs/agent-profiles.md) lists what each level
 enforces;
 [ADR 0007](docs/adr/0007-agent-compliance-profiles.md) is the design.
+
+**Deprecated: `hooks:`** (#474). A `.warden.yaml` that sets
+`hooks: { pre_commit: …, pre_push: … }` still loads, but the key has no
+effect: hooks are installed per clone with `warden init --hooks` and
+`warden hooks enable|disable`. A command run in such a repository prints a
+notice once on stderr (not under `--json`, `axi` or `mcp`). Remove the key;
+a later minor release will stop accepting it.
 
 ### Parallel steps
 

@@ -431,13 +431,6 @@ func TestSave_SparseFileLoadsLikeTheFullOne(t *testing.T) {
 			if len(sparse) >= len(full) {
 				t.Errorf("sparse file (%d bytes) is not smaller than the full dump (%d bytes)", len(sparse), len(full))
 			}
-			// Both hook keys stay, so a later `warden hooks enable|disable`
-			// can rewrite the value in place instead of re-encoding the file.
-			for _, key := range []string{"pre_commit:", "pre_push:"} {
-				if !strings.Contains(string(sparse), key) {
-					t.Errorf("sparse file dropped %s\n%s", key, sparse)
-				}
-			}
 		})
 	}
 }

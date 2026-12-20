@@ -188,10 +188,25 @@ both architectures from `b434168` (amd64
 `sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9`,
 arm64 `sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9`).
 Both carry libexpat1 2.5.0-1+deb12u6, read with `dpkg-query` inside each image,
-along with every fix above, and are now the pinned images. The three findings
-are waived in `.nox/baseline.json` as expiring entries (2027-01-02) that cite
-this run and these digests; drop them with the `FROM` bump to a base that ships
-deb12u6, and drop the recipe's pin then too.
+along with every fix above. The three findings are waived in
+`.nox/baseline.json` as expiring entries (2027-01-02) that cite this run and
+these digests; drop them with the `FROM` bump to a base that ships deb12u6,
+and drop the recipe's pin then too.
+
+#450 moved the `FROM` to that rebuilt base (`d82c8c8...`, #476), which ships
+the linux, shadow, glibc, util-linux, pam, zlib and libzstd fixes the base
+waivers waited for, and run `50595820202` republished both architectures from
+`1c5dce4` (amd64
+`sha256:fc99dda93ebf08bfffdca37b26b981b2fc35b22360524f87dc233a60c243aeb8`,
+config `sha256:255e7693003923955a72848e724f8410b38c14b1abe85fa82a5bcf6a186ef6e4`;
+arm64 `sha256:37ae31a4f192c46db6ca266a1bebc5cb3b9ee20580f547dfb7c77d0200b091b3`,
+config `sha256:f6ed6a9f494f938834391d11d3cd006c0fa4fd024ab48fe76ba36c2e3ab28f15`).
+Both are cosign-verified against `linux-test-image.yml@refs/heads/main`, their
+config ids equal the receipts, and `dpkg-query` inside each reports libexpat1
+2.5.0-1+deb12u6, linux-libc-dev 6.1.195-1, login and passwd
+1:4.13.1+dfsg1-0+deb12u1, libc6 2.36-9+deb12u15 and util-linux
+2.38.1-5+deb12u4. They are now the pinned images. The base still ships expat
+deb12u5, so the expat pin and its waivers stay.
 
 ## Independently prepare per-commit expectations
 
@@ -213,7 +228,7 @@ Pull the pinned image before running Warden; hook validation never needs to
 download a runtime or image. For Apple silicon:
 
 ```sh
-container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9
+container image pull ghcr.io/klarlabs-studio/warden/linux-test@sha256:37ae31a4f192c46db6ca266a1bebc5cb3b9ee20580f547dfb7c77d0200b091b3
 # In a disposable checkout, copy profiles/arm64/.warden.yaml to .warden.yaml,
 # commit it, then run the test-only pre-push gate.
 warden run pre-push --attest-only
@@ -267,7 +282,7 @@ production job or measured CI savings. Cross-architecture compiler failures on
 an Apple silicon host cannot substitute for this native execution.
 
 The read-only `Verify protected test reuse` job builds the verifier and preparer
-from reviewed commit `b5f00a1f8c99d88c0b8a2c8961af444cb0fdfb0b`, outside the
+from reviewed commit `b49211699ddc8567c3f17754129272817309ddb8`, outside the
 candidate checkout. It executes no candidate code. Its protected amd64 Docker
 policy and publication receipt must match the exact contract supplied to shared
 CI: image, config identity, platform, command, network and publisher.

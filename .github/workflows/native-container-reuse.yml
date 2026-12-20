@@ -31,7 +31,7 @@ jobs:
       - name: Check out protected tools and profile
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: b5f00a1f8c99d88c0b8a2c8961af444cb0fdfb0b
+          ref: b49211699ddc8567c3f17754129272817309ddb8
           path: protected
           persist-credentials: false
       - name: Check out integration test source
