@@ -76,6 +76,11 @@ type Fingerprint struct {
 	// Runner is the identity the caller declared for this runner; it may be
 	// empty, and then must be empty at verify time too.
 	Runner string `json:"runner,omitempty"`
+	// OperatorConfig is the digest of the operator's global warden
+	// configuration the run read (ADR 0013 §2): settings outside the tree
+	// that can change a verdict. Empty in scopes written before it existed,
+	// and omitempty so their bytes are unchanged.
+	OperatorConfig string `json:"operator_config,omitempty"`
 }
 
 // Mismatches names every component in which other differs from f, or nil
@@ -93,6 +98,9 @@ func (f Fingerprint) Mismatches(other Fingerprint) []string {
 	}
 	if f.Runner != other.Runner {
 		out = append(out, "runner")
+	}
+	if f.OperatorConfig != other.OperatorConfig {
+		out = append(out, "operator configuration")
 	}
 	mine := map[string]ToolProbe{}
 	for _, t := range f.Tools {
