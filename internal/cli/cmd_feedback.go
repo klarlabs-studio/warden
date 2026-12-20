@@ -20,6 +20,16 @@ import (
 // whenever an editor asks, so it must answer quickly or not at all.
 const feedbackReadTimeout = 10 * time.Second
 
+// feedbackDefaultFormat is what `feedback status` prints without --format.
+const feedbackDefaultFormat = "json"
+
+// defaultFormat is the --format a command prints when none is given, where
+// that default is machine-readable; machineReadable reads it. It is declared
+// here because only this command has one, and the feedback boundary
+// (internal/infrastructure/feedback/boundary_test.go) keeps its name out of
+// common.go.
+var defaultFormat = map[string]string{"feedback": feedbackDefaultFormat}
+
 const feedbackUsage = "warden: usage: warden feedback status [--format json|sarif|problems]"
 
 // noFeedbackMessage is what every reader surface says when no watcher has
@@ -40,7 +50,7 @@ func cmdFeedback(args []string, stdout, stderr io.Writer) int {
 	}
 	fs := flag.NewFlagSet("feedback status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	format := fs.String("format", "json", "output format: json, sarif or problems")
+	format := fs.String("format", feedbackDefaultFormat, "output format: json, sarif or problems")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
