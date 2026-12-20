@@ -126,20 +126,45 @@ func beginInvocation(args []string, stderr io.Writer) {
 	}
 }
 
-// machineReadable reports whether args ask for output a program parses.
+// machineReadable reports whether args, the whole argv (args[0] is the
+// program, args[1] the subcommand), ask for output a program parses: axi
+// and mcp, --json, a --format other than text or md (or, with no --format,
+// a command whose default format is machine-readable: defaultFormat), and
+// policy explain --chart. Arguments after "--" are not warden's.
 func machineReadable(args []string) bool {
-	if len(args) > 0 && (args[0] == "axi" || args[0] == "mcp") {
+	if len(args) < 2 {
+		return false
+	}
+	cmd := args[1]
+	if cmd == "axi" || cmd == "mcp" {
 		return true
 	}
-	for _, a := range args {
+	format := defaultFormat[cmd]
+	for i := 2; i < len(args); i++ {
+		a := args[i]
 		if a == "--" {
 			break
 		}
-		if a == "--json" || a == "-json" || strings.HasPrefix(a, "--json=") || strings.HasPrefix(a, "-json=") {
-			return true
+		name, value, hasValue := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !strings.HasPrefix(a, "-") {
+			continue
+		}
+		switch name {
+		case "json", "chart":
+			if !hasValue || value == "true" {
+				return true
+			}
+		case "format":
+			switch {
+			case hasValue:
+				format = value
+			case i+1 < len(args):
+				format = args[i+1]
+				i++
+			}
 		}
 	}
-	return false
+	return format != "" && format != "text" && format != "md"
 }
 
 // warnDeprecations prints the repository's configuration deprecations, once
