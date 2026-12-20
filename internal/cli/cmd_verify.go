@@ -173,7 +173,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		case signatureMissing:
 			_, _ = fmt.Fprintf(stdout, "unverified %s — a valid signature is required\n", short(res.SHA))
 		case proofKey == domain.ProofKeyTree, proofKey == domain.ProofKeyEquivalent:
-			printVerifyTree(stdout, res, proofKey, len(trusted) > 0)
+			printVerifyTree(stdout, res, proofKey, len(trusted) > 0, *noteObject != "")
 		default:
 			printVerify(stdout, res, len(trusted) > 0)
 			if res.Validated {
@@ -766,14 +766,17 @@ type verifyExport struct {
 	// another commit with the same tree (and, for equivalent, parents).
 	ProofKey     string `json:"proof_key,omitempty"`
 	ProvenCommit string `json:"proven_commit,omitempty"`
-	// ProvenNote is the note object the proof was read from, set only when
-	// the caller pinned it with --note-object (kiln#239). It names the object
-	// judged, not one any ref or remote holds: a consumer must also check
-	// proven_commit, and that the object is the one it expects to lend.
+	// ProvenNote is the note object the proof was read from: the one the
+	// caller pinned with --note-object (kiln#239), or, unpinned, the blob
+	// refs/notes/warden held for proven_commit when warden read it (#442).
+	// It names the object judged, not one any ref or remote holds: a
+	// consumer must also check proven_commit, and that the object is the one
+	// it expects to lend.
 	ProvenNote string `json:"proven_note,omitempty"`
 	// ProvenNoteHashVerified is true when proven_note's bytes were read once
-	// and recomputed to hash to proven_note (kiln#239). A consumer lending a
-	// pinned proof should require it: a warden that does not check omits it.
+	// and recomputed to hash to proven_note (kiln#239), pinned or not. A
+	// consumer lending a proof should require it: a warden that does not
+	// check omits it.
 	ProvenNoteHashVerified bool `json:"proven_note_hash_verified,omitempty"`
 	// TrustedAnchor and PushBase are the inputs a reuse verify read and where
 	// each came from (#460): "caller" when pinned, otherwise the ref read,

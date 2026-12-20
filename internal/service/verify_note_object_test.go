@@ -323,16 +323,14 @@ func annotatedTag(t *testing.T, dir, object string) string {
 }
 
 // kiln#239: a pinned verdict says the object judged was hash-verified, on
-// the path that hashed it, under both keys; an unpinned verdict never does.
+// the path that hashed it, under both keys. (#442: so does an unpinned one,
+// whose read has been hash-verified since #457; see below.)
 func TestVerifyPinned_VerdictSaysTheObjectWasHashVerified(t *testing.T) {
 	tf := newTreeFixture(t, treeConfig)
 	tf.prove(t, "main", nil)
 	a := noteObject(t, tf.dir, tf.p)
 	if res := tf.verifyPinned(t, a); !res.Validated || res.ProvenNote != a || !res.ProvenNoteHashVerified {
 		t.Fatalf("tree, pinned: validated %v note %q hash-verified %v", res.Validated, res.ProvenNote, res.ProvenNoteHashVerified)
-	}
-	if res := tf.verify(t); !res.Validated || res.ProvenNoteHashVerified {
-		t.Fatalf("tree, unpinned: validated %v hash-verified %v", res.Validated, res.ProvenNoteHashVerified)
 	}
 
 	ef := newEquivFixture(t, equivConfig, "")
@@ -349,17 +347,38 @@ func TestVerifyPinned_VerdictSaysTheObjectWasHashVerified(t *testing.T) {
 func TestPinnedNote_HashVerifiedNeedsTheHashedIDToBeThePinnedOne(t *testing.T) {
 	const a, b = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	for name, tc := range map[string]struct {
-		pin  *pinnedNote
+		pin  *judgedNote
 		want bool
 	}{
-		"hashed to the pinned id": {&pinnedNote{oid: a, hashedID: a}, true},
-		"hashed to another id":    {&pinnedNote{oid: a, hashedID: b}, false},
-		"never hashed":            {&pinnedNote{oid: a}, false},
-		"an empty pin":            {&pinnedNote{}, false},
+		"hashed to the pinned id": {&judgedNote{oid: a, hashedID: a}, true},
+		"hashed to another id":    {&judgedNote{oid: a, hashedID: b}, false},
+		"never hashed":            {&judgedNote{oid: a}, false},
+		"an empty pin":            {&judgedNote{}, false},
 		"no pin":                  {nil, false},
 	} {
 		if got := tc.pin.hashVerified(); got != tc.want {
 			t.Errorf("%s: hashVerified() = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// #442: an unpinned verdict names the note object it judged, the blob
+// refs/notes/warden held for P when warden read it, hash-verified, under
+// both keys. A caller comparing note ids before and after no longer has to
+// trust that a second read saw what the verify saw: the verify says which
+// object it judged.
+func TestVerifyUnpinned_NamesTheNoteObjectItJudged(t *testing.T) {
+	tf := newTreeFixture(t, treeConfig)
+	tf.prove(t, "main", nil)
+	a := noteObject(t, tf.dir, tf.p)
+	if res := tf.verify(t); !res.Validated || res.ProvenNote != a || !res.ProvenNoteHashVerified {
+		t.Fatalf("tree, unpinned: validated %v note %q (want %s) hash-verified %v", res.Validated, res.ProvenNote, a, res.ProvenNoteHashVerified)
+	}
+
+	ef := newEquivFixture(t, equivConfig, "")
+	ef.prove(t, ef.p, nil)
+	a = noteObject(t, ef.dir, ef.p)
+	if res := ef.verify(t); !res.Validated || res.ProvenNote != a || !res.ProvenNoteHashVerified {
+		t.Fatalf("equivalent, unpinned: validated %v note %q (want %s) hash-verified %v", res.Validated, res.ProvenNote, a, res.ProvenNoteHashVerified)
 	}
 }

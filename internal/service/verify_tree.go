@@ -114,8 +114,8 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{excludedByCaller}})
 			continue
 		}
-		rec, err := s.candidateNote(p, pin)
-		if err != nil || rec == nil {
+		judged, err := s.candidateNote(p, pin)
+		if err != nil || judged == nil {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: []string{"the note cannot be read"}})
 			continue
 		}
@@ -123,12 +123,13 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		// C and P (#440): after a rebase-merge, C's own parent can carry the
 		// declaration P's series introduced.
 		obstacles := s.reuseObstacles(resolved, anchor, res.SHA, p)
+		rec := judged.rec
 		refusals := treeRefusals(rec, p, tree, want, obstacles, trustedKeys)
 		if len(refusals) > 0 {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
 			continue
 		}
-		lend(&res, rec, p, domain.ProofKeyTree, pin)
+		lend(&res, judged, p, domain.ProofKeyTree)
 		return res, nil
 	}
 	return res, nil
@@ -138,7 +139,7 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 // the commit key, then the refusals made before any candidate is considered.
 // With a pinned note object the own note is not read (pinnedStart). A
 // validated result or a TreeRefusal is the answer.
-func (s *Service) treeStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *pinnedNote, error) {
+func (s *Service) treeStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *judgedNote, error) {
 	if noteObject != "" {
 		res, pin, err := s.pinnedStart(commitish, noteObject)
 		if err == nil && len(trustedKeys) == 0 {
@@ -163,13 +164,19 @@ func (s *Service) treeStart(commitish, noteObject string, trustedKeys []string) 
 
 const treeNeedsKey = "tree reuse needs a pinned signer (--key): an unpinned proof could come from anyone, a fork's run included"
 
-// candidateNote is the note a candidate is judged on: the pinned object when
-// there is one, otherwise what refs/notes/warden names for p.
-func (s *Service) candidateNote(p string, pin *pinnedNote) (*domain.RunRecord, error) {
+// candidateNote is the note P is judged by: the pinned object when the
+// caller named one, else P's note in refs/notes/warden, read hash-verified
+// and named by its object id (#442), so the verdict can say which object it
+// judged. A candidate with no note is (nil, nil).
+func (s *Service) candidateNote(p string, pin *judgedNote) (*judgedNote, error) {
 	if pin != nil {
-		return pin.rec, nil
+		return pin, nil
 	}
-	return s.repo.ReadNote(p)
+	obj, blob, err := s.repo.ReadNoteOf(p)
+	if err != nil || obj == nil {
+		return nil, err
+	}
+	return &judgedNote{oid: blob, rec: obj.Record, hashedID: obj.HashedID}, nil
 }
 
 // treeEqualNoted lists the noted commits other than target whose tree is
