@@ -3,6 +3,7 @@ package service
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -85,5 +86,98 @@ func TestInitWritesAStarterConfigWhenThereIsNone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".warden.yaml")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// #473 review (B2): init keeps an existing config only if it can read it.
+// An unreadable file or a directory in its place was refused on main (the
+// hooks rewrite read it); keeping it unread would arm the hooks and report
+// a policy "unchanged" that nobody can load. Refused before anything is
+// written: no shim, no adoption point.
+func TestInitRefusesAnExistingConfigItCannotRead(t *testing.T) {
+	for name, plant := range map[string]func(t *testing.T, path string){
+		"unreadable": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("hooks: { pre_push: true }\n"), 0o000); err != nil {
+				t.Fatal(err)
+			}
+			if f, err := os.Open(path); err == nil {
+				_ = f.Close()
+				t.Skip("this user can read a mode-000 file (root)")
+			}
+		},
+		"a directory": func(t *testing.T, path string) {
+			if err := os.Mkdir(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a dangling symlink": func(t *testing.T, path string) {
+			if err := os.Symlink(filepath.Join(t.TempDir(), "elsewhere.yaml"), path); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, svc := newRepoSvc(t)
+			pinHooks(t, svc)
+			plant(t, filepath.Join(dir, ".warden.yaml"))
+			if _, err := svc.Init([]domain.Hook{domain.PrePush}, false); err == nil {
+				t.Fatal("Init kept a .warden.yaml it cannot read")
+			}
+			installed, err := svc.InstalledHooks()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if installed[domain.PrePush] {
+				t.Error("a refused init armed the hook")
+			}
+		})
+	}
+}
+
+// #473 review (B3): a .warden.yaml that is a dangling symlink is not "no
+// config". main followed it and wrote the starter config at the link's
+// target, outside the repository.
+func TestInitNeverWritesThroughASymlink(t *testing.T) {
+	dir, svc := newRepoSvc(t)
+	pinHooks(t, svc)
+	target := filepath.Join(t.TempDir(), "outside.yaml")
+	if err := os.Symlink(target, filepath.Join(dir, ".warden.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.Init([]domain.Hook{domain.PrePush}, false)
+	if _, statErr := os.Lstat(target); statErr == nil {
+		t.Fatal("init wrote the starter config through the symlink, outside the repository")
+	}
+	// The link is a config someone put there, not an absent one: refused as
+	// unreadable, not as a starter config that cannot be created.
+	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Errorf("init must refuse the dangling link as an unreadable config: %v", err)
+	}
+}
+
+// Save creates a config and never replaces one (#473 review, B3): with
+// O_CREATE|O_EXCL it cannot follow a symlink either. `warden import
+// --write` onto an existing config is refused rather than overwriting it.
+func TestImportWriteRefusesAnExistingConfig(t *testing.T) {
+	dir, svc := newRepoSvc(t)
+	policy := []byte("# hand-written\nrules: []\n")
+	path := filepath.Join(dir, ".warden.yaml")
+	if err := os.WriteFile(path, policy, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("lint:\n\ttrue\ntest:\n\ttrue\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := svc.ImportConfig(true)
+	if err == nil && len(cfg.Commands) == 0 {
+		t.Fatal("the fixture is wrong: the importer detected nothing, so nothing was written")
+	}
+	if err == nil {
+		t.Error("import --write replaced an existing .warden.yaml")
+	} else if !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("the refusal must say the config exists: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != string(policy) {
+		t.Errorf("the existing config changed:\n%s", got)
 	}
 }

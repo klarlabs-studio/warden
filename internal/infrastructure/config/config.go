@@ -9,11 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	pathpkg "path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -57,9 +57,31 @@ func (r *Repository) Load() (domain.Config, error) {
 // same values, and treating the second as absent overwrites a real policy. That
 // is exactly how `warden init` used to reset a config that configured `steps:`
 // and `trusted_keys:` but no `commands:`.
+//
+// It asks whether anything is at that path, without following a symlink
+// (#473 review): a dangling .warden.yaml symlink is a file someone put
+// there, not an absent config, and following it is how init came to write
+// its starter config at the link's target, outside the repository.
 func (r *Repository) Exists() bool {
-	_, err := os.Stat(filepath.Join(r.root, FileName))
+	_, err := os.Lstat(filepath.Join(r.root, FileName))
 	return err == nil
+}
+
+// CheckReadable reports whether the existing .warden.yaml can be read and
+// parsed as YAML: a caller keeping a config it never loads (init, #445) must
+// still refuse one nobody can load, such as a file it may not read, a
+// directory, or a symlink to nothing, rather than report it "unchanged".
+func (r *Repository) CheckReadable() error {
+	path := filepath.Join(r.root, FileName)
+	data, err := readConfigFile(path)
+	if err != nil {
+		return fmt.Errorf("%s exists but cannot be read: %w", path, err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return fmt.Errorf("%s exists but is not valid YAML: %w", path, err)
+	}
+	return nil
 }
 
 // maxExtends bounds the extends chain so a misconfiguration can't loop forever.
@@ -264,13 +286,33 @@ func readConfigFile(path string) ([]byte, error) {
 // hardest to find, and each empty key looked like a decision somebody had
 // made. Config layers already treat a zero value as "not set" (see
 // domain.Config merging), so the empty keys carried no information either.
-func (r *Repository) Save(cfg domain.Config) error {
+//
+// Save only creates (#473 review). O_CREATE|O_EXCL fails when anything is at
+// the path, a symlink included, dangling or not, so it neither replaces a
+// policy someone wrote nor writes through a link to a file outside the
+// repository.
+func (r *Repository) Save(cfg domain.Config) (err error) {
 	path := filepath.Join(r.root, FileName)
 	data, err := marshalSet(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s already exists: warden writes a config only where there is none, and never replaces one", path)
+	}
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil && cerr != nil {
+			err = fmt.Errorf("write %s: %w", path, cerr)
+		}
+		if err != nil {
+			_ = os.Remove(path)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
@@ -288,9 +330,8 @@ func marshalSet(cfg domain.Config) ([]byte, error) {
 	if err := zero.Encode(domain.Config{}); err != nil {
 		return nil, err
 	}
-	// hooks is written whole. SetHooks rewrites the two values in place,
-	// byte for byte, and can only do that for a key that is there; a missing
-	// one forces a re-encode of the whole file.
+	// hooks is written whole: a starter config records both values, false
+	// included, so the selection it was written with reads explicitly.
 	pruneUnset(&doc, &zero, "hooks")
 	return yaml.Marshal(&doc)
 }
@@ -335,193 +376,6 @@ func sameNode(a, b *yaml.Node) bool {
 	return true
 }
 
-// SetHooks updates only the hooks selection in an existing .warden.yaml,
-// preserving the rest of the file byte-for-byte — comments, ordering, blank
-// lines, and comment alignment — so `warden hooks enable/disable` and `init`
-// never strip a user's inline documentation. When no file exists yet it falls
-// back to a minimal Save.
-//
-// It tries a byte-level splice of the two hook values first, because editing
-// the YAML node tree is NOT enough: yaml.Node round-trips comments but not
-// blank lines or intra-line spacing, so re-encoding the document reflows the
-// whole file (#134). That churn is cosmetic in effect but not in consequence —
-// it dirties the working tree during unrelated work, and the noisiest part of
-// the resulting diff lands on trusted_keys, the one block where a reviewer
-// should see nothing but real changes. The node encoder remains the fallback
-// for the case the splice cannot handle: a key that must be *created*.
-func (r *Repository) SetHooks(h domain.HookConfig) error {
-	path := filepath.Join(r.root, FileName)
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return r.Save(domain.Config{Hooks: h})
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-
-	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
-	}
-	if len(doc.Content) == 0 {
-		return r.Save(domain.Config{Hooks: h})
-	}
-	root := doc.Content[0]
-
-	// Nothing to change, so change nothing. This has to come before the
-	// choice of write path, not inside one of them: the splice bails on
-	// flow style, and a file written as `hooks: {pre_commit: true,
-	// pre_push: true}` then fell through to the encoder and was reflowed
-	// for a toggle that was already in the requested position (#269).
-	//
-	// This is #134's own "suggested direction", finally taken. Comparing
-	// before writing covers the case a per-clone setup target hits every
-	// single time after the first — `make install-hooks` run by a
-	// contributor whose gate is already armed — no matter how the file is
-	// formatted or which write path would have handled it.
-	if declared, ok := declaredHooks(root); ok && declared == h {
-		return nil
-	}
-
-	if out, ok := spliceHooks(data, root, h); ok {
-		if bytes.Equal(out, data) {
-			// Already correct. Writing identical bytes would still bump mtime and
-			// make the file look touched to every watcher and build cache, so the
-			// honest no-op is to not write at all — and re-pinning hooks after an
-			// upgrade is exactly this case.
-			return nil
-		}
-		if err := os.WriteFile(path, out, 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", path, err)
-		}
-		return nil
-	}
-
-	hooks := findOrCreateMap(root, "hooks")
-	setScalarBool(hooks, "pre_commit", h.PreCommit)
-	setScalarBool(hooks, "pre_push", h.PrePush)
-
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(&doc); err != nil {
-		return fmt.Errorf("encode %s: %w", path, err)
-	}
-	_ = enc.Close()
-	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
-	return nil
-}
-
-// declaredHooks reports the hooks this file states outright, and whether
-// it states both of them.
-//
-// Deliberately read from this file's own node tree rather than from
-// Load(): Load resolves `extends`, and a value inherited from a base is
-// not this file's. Treating it as this file's would skip the write that
-// overrides it — a toggle silently not applied, which is the failure
-// shape this project keeps rediscovering under new clothes.
-//
-// A missing or partial hooks block reports false rather than defaulting
-// the absent half to false. The two are equivalent to a reader, but not
-// to a caller deciding whether a write is needed: without the key on the
-// page there is nothing to compare, so the write goes ahead and the
-// block gets created.
-func declaredHooks(root *yaml.Node) (domain.HookConfig, bool) {
-	hooks := mapValue(root, "hooks")
-	if hooks == nil || hooks.Kind != yaml.MappingNode {
-		return domain.HookConfig{}, false
-	}
-	preCommit := mapValue(hooks, "pre_commit")
-	prePush := mapValue(hooks, "pre_push")
-	if !spliceable(preCommit) || !spliceable(prePush) {
-		return domain.HookConfig{}, false
-	}
-	return domain.HookConfig{
-		PreCommit: preCommit.Value == "true",
-		PrePush:   prePush.Value == "true",
-	}, true
-}
-
-// spliceHooks rewrites the two hook values directly in the original bytes,
-// leaving every other byte exactly as the author wrote it. It reports false
-// when the file does not already carry both scalars — creating a key is a
-// structural edit, which is the node encoder's job, not a splice's.
-func spliceHooks(data []byte, root *yaml.Node, h domain.HookConfig) ([]byte, bool) {
-	hooks := mapValue(root, "hooks")
-	if hooks == nil || hooks.Kind != yaml.MappingNode {
-		return nil, false
-	}
-	preCommit := mapValue(hooks, "pre_commit")
-	prePush := mapValue(hooks, "pre_push")
-	if !spliceable(preCommit) || !spliceable(prePush) {
-		return nil, false
-	}
-	// Flow style (`hooks: {pre_commit: true, pre_push: false}`) puts both values
-	// on one line, where the first edit invalidates the second's column. Bail
-	// rather than reason about the shift; the fallback handles it correctly.
-	if preCommit.Line == prePush.Line {
-		return nil, false
-	}
-
-	lines := splitLinesKeepEnds(data)
-	if !replaceScalar(lines, preCommit, strconv.FormatBool(h.PreCommit)) ||
-		!replaceScalar(lines, prePush, strconv.FormatBool(h.PrePush)) {
-		return nil, false
-	}
-	return bytes.Join(lines, nil), true
-}
-
-// spliceable reports whether n is a plain boolean scalar we can rewrite in
-// place. A non-bool tag means the user wrote something we did not expect there,
-// and quietly overwriting it would be worse than reflowing the file.
-func spliceable(n *yaml.Node) bool {
-	return n != nil && n.Kind == yaml.ScalarNode && n.Tag == "!!bool"
-}
-
-// replaceScalar swaps n's value token for want within its own line, keeping
-// anything before it (indentation, the key) and after it (a trailing comment).
-//
-// It verifies the computed span actually holds the value the parser reported
-// before writing. yaml.Node columns are the parser's view, not a byte offset we
-// derived ourselves, so a mismatch means our arithmetic does not apply to this
-// file — and a bad splice would corrupt config rather than merely reformat it.
-// Reporting false there routes the caller to the safe fallback.
-func replaceScalar(lines [][]byte, n *yaml.Node, want string) bool {
-	idx := n.Line - 1
-	if idx < 0 || idx >= len(lines) {
-		return false
-	}
-	line := lines[idx]
-	start, end := n.Column-1, n.Column-1+len(n.Value)
-	if start < 0 || end > len(line) || string(line[start:end]) != n.Value {
-		return false
-	}
-	out := make([]byte, 0, len(line)-len(n.Value)+len(want))
-	out = append(out, line[:start]...)
-	out = append(out, want...)
-	out = append(out, line[end:]...)
-	lines[idx] = out
-	return true
-}
-
-// splitLinesKeepEnds splits data into lines that each retain their trailing
-// newline, so re-joining them reproduces the input byte-for-byte — including a
-// final line with no newline of its own.
-func splitLinesKeepEnds(data []byte) [][]byte {
-	var out [][]byte
-	for len(data) > 0 {
-		i := bytes.IndexByte(data, '\n')
-		if i < 0 {
-			return append(out, data)
-		}
-		out = append(out, data[:i+1])
-		data = data[i+1:]
-	}
-	return out
-}
-
 // mapValue returns the value node for key in a mapping node, or nil.
 func mapValue(mapping *yaml.Node, key string) *yaml.Node {
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
@@ -530,31 +384,6 @@ func mapValue(mapping *yaml.Node, key string) *yaml.Node {
 		}
 	}
 	return nil
-}
-
-// findOrCreateMap returns the mapping value node for key, creating an empty one
-// (appended to mapping) when absent.
-func findOrCreateMap(mapping *yaml.Node, key string) *yaml.Node {
-	if v := mapValue(mapping, key); v != nil {
-		return v
-	}
-	k := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}
-	v := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	mapping.Content = append(mapping.Content, k, v)
-	return v
-}
-
-// setScalarBool sets (or adds) a boolean scalar under key in a mapping node,
-// leaving every other node — and its comments — untouched.
-func setScalarBool(mapping *yaml.Node, key string, val bool) {
-	s := strconv.FormatBool(val)
-	if v := mapValue(mapping, key); v != nil {
-		v.Kind, v.Tag, v.Value = yaml.ScalarNode, "!!bool", s
-		return
-	}
-	k := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}
-	v := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: s}
-	mapping.Content = append(mapping.Content, k, v)
 }
 
 // Parse decodes config bytes, rejecting unknown fields so typos surface early.

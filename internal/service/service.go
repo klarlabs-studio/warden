@@ -418,6 +418,14 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 	if err := hooks.Check(gitDir, selected); err != nil {
 		return InitResult{}, err
 	}
+	// An existing config is kept unread and unwritten (#445), so it must at
+	// least be one that can be read: refusing here, with the other checks,
+	// writes nothing (#473 review).
+	if s.configs.Exists() {
+		if err := s.configs.CheckReadable(); err != nil {
+			return InitResult{}, err
+		}
+	}
 	// A read failure is not "never adopted". Treating it as one is how the
 	// point would get overwritten by the very error path meant to protect
 	// it.
@@ -539,16 +547,8 @@ func (s *Service) pinVersion() (string, error) {
 	return s.version, nil
 }
 
-// RepinHook rewrites an installed hook's shim so it records version. It does
-// not touch .warden.yaml.
-//
-// SetHook would, because it also maintains the hooks selection -- and a repin
-// has no business changing which hooks are armed. That coupling had a sharper
-// consequence than the redundant write: SetHook installs the shim FIRST and
-// updates the config SECOND, so on a repository whose .warden.yaml cannot be
-// parsed the pin was already rewritten by the time the config write failed.
-// SetHook returned an error, the caller skipped its "repinned X -> Y" line, and
-// the pin had moved with nothing said about it.
+// RepinHook rewrites an installed hook's shim so it records version. Like
+// every hook command, it never touches .warden.yaml (#445).
 //
 // The pin is version, which must be a release (#468): the shim downloads and
 // checksum-verifies exactly that version when no warden is on PATH, and a
@@ -591,11 +591,10 @@ func (s *Service) HookPins() (map[domain.Hook]string, error) {
 	return hooks.Pinned(gitDir), nil
 }
 
-// writeStarterConfig writes a minimal .warden.yaml only when none exists. On an
-// existing (user-authored) config it never rewrites the file — it updates just
-// the hooks selection in place, preserving comments and formatting. When it does
-// write a starter, it detects the project language and pre-fills lint/test
-// commands, returning the detected language for reporting.
+// writeStarterConfig writes a minimal .warden.yaml only when none exists. An
+// existing config is never written, hooks selection included (#445). When it
+// does write a starter, it detects the project language and pre-fills
+// lint/test commands, returning the detected language for reporting.
 func (s *Service) writeStarterConfig(selected []domain.Hook) (domain.Language, error) {
 	hookCfg := hookConfigFrom(selected)
 
