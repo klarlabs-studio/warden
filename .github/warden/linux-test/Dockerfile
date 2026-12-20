@@ -1,6 +1,6 @@
 # Build outside the hook. The resulting image identity, not this recipe alone,
 # must be reviewed and pinned in execution requirements.
-FROM docker.io/library/golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+FROM docker.io/library/golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0
 
 # The Go suite exercises Python reporting, shell/JQ actions and the npm wrapper.
 # Record resolved distro versions; consumers pin the finished image identity.
@@ -10,7 +10,7 @@ FROM docker.io/library/golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411
 #
 # libexpat1 is pinned to the bookworm-security fix for DEBIAN-CVE-2026-113351
 # (2.5.0-1+deb12u6, published 2026-12-19): no golang:1.26.12-bookworm digest
-# carries it yet (the rebuilt d82c8c8... still ships deb12u5). --only-upgrade
+# carries it yet (the base above, d82c8c8..., still ships deb12u5). --only-upgrade
 # installs nothing new, and the exact version fails the build rather than
 # shipping anything older. Drop the pin when the base image carries the fix,
 # and before Debian supersedes deb12u6, which would make this version
