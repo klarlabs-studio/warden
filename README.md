@@ -810,6 +810,13 @@ definitions are frozen since 0.37.0. [Compliance profiles](docs/agent-profiles.m
 enforces;
 [ADR 0007](docs/adr/0007-agent-compliance-profiles.md) is the design.
 
+**Deprecated: `hooks:`** (#474). A `.warden.yaml` that sets
+`hooks: { pre_commit: …, pre_push: … }` still loads, but the key has no
+effect: hooks are installed per clone with `warden init --hooks` and
+`warden hooks enable|disable`. A command run in such a repository prints a
+notice once on stderr (not under `--json`, `axi` or `mcp`). Remove the key;
+a later minor release will stop accepting it.
+
 ### Parallel steps
 
 By default Warden runs independent steps concurrently, so the gate is as slow as
