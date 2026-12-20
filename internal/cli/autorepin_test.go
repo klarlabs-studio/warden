@@ -133,14 +133,14 @@ func TestHookPins_RepinsOnlyToANewerRelease(t *testing.T) {
 		if strings.Contains(out.String(), "re-pinned") {
 			t.Errorf("running %s reports a re-pin:\n%s", running, out.String())
 		}
-		if running != "v0.47.1" && !strings.Contains(out.String(), "warden hooks repin") {
+		if running != "v0.47.1" && running != "v0.47.0" && !strings.Contains(out.String(), "warden hooks repin") {
 			t.Errorf("running %s must name the command:\n%s", running, out.String())
 		}
 	}
 	var older bytes.Buffer
 	hookPins(&older, "v0.47.0")
-	if !strings.Contains(older.String(), "`warden hooks repin v0.47.0`") {
-		t.Errorf("an older release must name the exact command:\n%s", older.String())
+	if strings.Contains(older.String(), "warden hooks repin v0.47.0") || !strings.Contains(older.String(), "upgrade warden") {
+		t.Errorf("an older release must suggest upgrading warden, never a downgrade (#470):\n%s", older.String())
 	}
 
 	var out bytes.Buffer

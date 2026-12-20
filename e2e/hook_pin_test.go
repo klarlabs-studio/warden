@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -179,5 +180,65 @@ func TestE2E_HooksEnablePinsOnlyARelease(t *testing.T) {
 	}
 	if got := pinOf(t, h, "pre-push"); got != "v0.48.2" {
 		t.Errorf("pre-push pins %s, want v0.48.2", got)
+	}
+}
+
+// releaseBinary builds warden stamped as version through the release
+// workflow's -X ldflag (#470: it was dead code until Version stopped being
+// initialized by a function call).
+func releaseBinary(t *testing.T, version string) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "warden")
+	build := exec.Command("go", "build", "-o", bin, "-ldflags", "-X go.klarlabs.de/warden/internal/cli.Version="+version, ".")
+	build.Dir = ".."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build %s: %v\n%s", version, err, out)
+	}
+	if out, err := exec.Command(bin, "--version").CombinedOutput(); err != nil || !strings.Contains(string(out), version) {
+		t.Fatalf("the -X stamp did not take: --version says %q (%v)", out, err)
+	}
+	return bin
+}
+
+func runAs(t *testing.T, h *harness, bin string, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = h.dir
+	out, err := cmd.CombinedOutput()
+	if ee, ok := err.(*exec.ExitError); ok {
+		return string(out), ee.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return string(out), 0
+}
+
+// #468/#470: a stamped release newer than the pin re-pins the hooks on its
+// own and says what it changed; a newer pin is never downgraded.
+func TestE2E_ANewerReleaseRepinsAndSaysSo(t *testing.T) {
+	bin := releaseBinary(t, "v0.99.0")
+	h := releasedPins(t)
+	out, code := runAs(t, h, bin, "run", "pre-push", "--attest-only")
+	if code != 0 {
+		t.Fatalf("the gate run failed (%d):\n%s", code, out)
+	}
+	for _, hook := range []string{"pre-commit", "pre-push"} {
+		if got := pinOf(t, h, hook); got != "v0.99.0" {
+			t.Errorf("%s pins %s after a v0.99.0 run, want v0.99.0", hook, got)
+		}
+	}
+	if !strings.Contains(out, "hooks re-pinned v0.47.1 → v0.99.0") {
+		t.Errorf("the run must say what it re-pinned:\n%s", out)
+	}
+
+	for _, hook := range []string{"pre-commit", "pre-push"} {
+		pinTo(t, h, hook, "v1.0.0")
+	}
+	out, _ = runAs(t, h, bin, "run", "pre-push", "--attest-only")
+	if got := pinOf(t, h, "pre-push"); got != "v1.0.0" {
+		t.Errorf("a v0.99.0 run downgraded the pin to %s", got)
+	}
+	if strings.Contains(out, "re-pinned") || !strings.Contains(out, "upgrade warden") {
+		t.Errorf("a newer pin must be left alone, with the advice to upgrade warden:\n%s", out)
 	}
 }

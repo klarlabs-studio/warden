@@ -16,11 +16,20 @@ import (
 // there is a false statement in an evidence document.
 //
 // So when ldflags did not set it, ask the binary what it was built from.
-var Version = resolveVersion(defaultVersion, debug.ReadBuildInfo)
+//
+// It must stay a plain string variable initialized to a constant: that is the
+// only kind `-X` can set, and a function-call initialiser made the release
+// workflow's stamp a silent no-op (#470). The build-info fallback runs in
+// init instead.
+var Version = defaultVersion
 
-// The config loader names the running version when it meets a key it does not
-// know, since the usual cause is a config written for a newer release.
-func init() { config.ReaderVersion = Version }
+// init resolves Version, then hands it to the config loader, which names the
+// running version when it meets a key it does not know (the usual cause is a
+// config written for a newer release).
+func init() {
+	Version = resolveVersion(Version, debug.ReadBuildInfo)
+	config.ReaderVersion = Version
+}
 
 // defaultVersion is what a source tree that was never stamped reports.
 const defaultVersion = "0.9.0"

@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -69,7 +70,7 @@ func cmdHooks(args []string, stdout, stderr io.Writer) int {
 func repinTargets(installed map[domain.Hook]bool, pins map[domain.Hook]string, running string) []domain.Hook {
 	var out []domain.Hook
 	for _, h := range domain.AllHooks {
-		if installed[h] && pins[h] != running {
+		if installed[h] && strings.TrimPrefix(pins[h], "v") != strings.TrimPrefix(running, "v") {
 			out = append(out, h)
 		}
 	}
@@ -104,8 +105,11 @@ func isRelease(v string) bool {
 // literal) and strictly newer than pin. Never a downgrade, and never to a
 // build no release exists for: a shim downloads and checksum-verifies
 // exactly its pin when no warden is on PATH.
+//
+// The pin must be empty or a release itself (#470): a dev, garbage or
+// overflowing pin cannot be ordered, and it may be newer than this release.
 func autoRepins(pin, running string) bool {
-	return isRelease(running) && domain.IsNewer(running, pin)
+	return isRelease(running) && (pin == "" || domain.IsReleaseVersion(pin)) && domain.IsNewer(running, pin)
 }
 
 // hookPins brings armed hooks up to the running release when autoRepins
@@ -136,11 +140,14 @@ func hookPins(stderr io.Writer, running string) {
 				continue
 			}
 		}
-		how := "`warden hooks repin " + running + "` pins this release"
-		if !isRelease(running) {
-			how = "this build is not a release, so it is not pinned; `warden hooks repin vX.Y.Z` pins a release"
+		switch {
+		case !isRelease(running):
+			_, _ = fmt.Fprintf(stderr, "warden: the %s hook pins %s, and this is %s; the pin is unchanged (this build is not a release, so it is not pinned; `warden hooks repin vX.Y.Z` pins a release)\n", h, pin, running)
+		case domain.IsReleaseVersion(pins[h]) && domain.IsNewer(pins[h], running):
+			_, _ = fmt.Fprintf(stderr, "warden: the %s hook pins %s, newer than this warden (%s); the pin is unchanged: upgrade warden to %s or later\n", h, pin, running, pin)
+		default:
+			_, _ = fmt.Fprintf(stderr, "warden: the %s hook pins %s, and this is %s; the pin is unchanged (`warden hooks repin %s` pins this release)\n", h, pin, running, running)
 		}
-		_, _ = fmt.Fprintf(stderr, "warden: the %s hook pins %s, and this is %s; the pin is unchanged (%s)\n", h, pin, running, how)
 	}
 }
 

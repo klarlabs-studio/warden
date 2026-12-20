@@ -170,6 +170,25 @@ jobs:
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
 
+      # The binary must report exactly the tag (#470). Its version comes from
+      # the -X stamp in .goreleaser.yaml; before #470 that stamp was a no-op
+      # and the version came from build info, so a dirty or off-tag build
+      # shipped a +dirty or pseudo-version, which never auto-repins hooks and
+      # makes `warden init` refuse without --pin. Run the native binary.
+      - name: Check the built binary reports exactly the tag
+        run: |
+          set -euo pipefail
+          bin=$(find dist -type f -name warden -path '*linux_amd64*' | head -1)
+          if [ -z "$bin" ]; then
+            echo "::error::no linux/amd64 warden under dist/"
+            exit 1
+          fi
+          got=$("$bin" --version)
+          if [ "$got" != "warden ${GITHUB_REF_NAME}" ]; then
+            echo "::error::$bin --version says '$got', want 'warden ${GITHUB_REF_NAME}'"
+            exit 1
+          fi
+          echo "$bin: $got"
       # Check the binaries, not goreleaser's exit status. A Developer ID
       # signature embeds the certificate chain in the Mach-O, so its subject is
       # readable from Linux; an ad-hoc signature (what the Go linker applies by
@@ -335,6 +354,25 @@ jobs:
           MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+      # The binary must report exactly the tag (#470). Its version comes from
+      # the -X stamp in .goreleaser.yaml; before #470 that stamp was a no-op
+      # and the version came from build info, so a dirty or off-tag build
+      # shipped a +dirty or pseudo-version, which never auto-repins hooks and
+      # makes `warden init` refuse without --pin. Run the native binary.
+      - name: Check the built binary reports exactly the tag
+        run: |
+          set -euo pipefail
+          bin=$(find dist -type f -name warden -path '*linux_amd64*' | head -1)
+          if [ -z "$bin" ]; then
+            echo "::error::no linux/amd64 warden under dist/"
+            exit 1
+          fi
+          got=$("$bin" --version)
+          if [ "$got" != "warden ${GITHUB_REF_NAME}" ]; then
+            echo "::error::$bin --version says '$got', want 'warden ${GITHUB_REF_NAME}'"
+            exit 1
+          fi
+          echo "$bin: $got"
       # Check the binaries, not goreleaser's exit status. A Developer ID
       # signature embeds the certificate chain in the Mach-O, so its subject is
       # readable from Linux; an ad-hoc signature (what the Go linker applies by

@@ -6,6 +6,17 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **Hook pin follow-ups (#470).** A run never replaces a pin it cannot order:
+  only an empty pin or an older release is re-pinned automatically, so a
+  `dev+…`, garbage or overflowing pin stays. When the pin is newer than the
+  running release, the notice says so and suggests upgrading warden instead
+  of a repin to the older version. `0.48.0` and `v0.48.0` count as the same
+  pin. A version with whitespace is not a release, so `--pin " v1.2.3 "` is
+  refused rather than written into the shim. Init and `hooks enable` refuse a
+  non-release fallback too. The release workflow's `-X` version stamp now
+  works (`cli.Version` is a plain string, resolved from build info in
+  `init`), stamps the tag, and both release jobs check that the built
+  binary's `--version` is exactly the tag.
 - **Hooks pin only releases (#468).** Every `warden run` re-pinned the armed
   hook shims to the running binary when it was newer than the pin, and a
   development build's pseudo-version (`v0.48.3-0.2026…-<rev>+dirty`) counts

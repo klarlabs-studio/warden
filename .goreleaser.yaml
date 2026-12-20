@@ -19,7 +19,7 @@ builds:
     goarch: [amd64, arm64]
     # Stamp the release version into the binary's cli.Version.
     ldflags:
-      - -s -w -X go.klarlabs.de/warden/internal/cli.Version={{ .Version }}
+      - -s -w -X go.klarlabs.de/warden/internal/cli.Version={{ .Tag }}
 
 archives:
   - id: warden

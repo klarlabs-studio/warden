@@ -433,7 +433,11 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 	if err != nil {
 		return InitResult{}, err
 	}
-	if err := hooks.Install(gitDir, selected, s.pinVersion()); err != nil {
+	pin, err := s.pinVersion()
+	if err != nil {
+		return InitResult{}, err
+	}
+	if err := hooks.Install(gitDir, selected, pin); err != nil {
 		return InitResult{}, err
 	}
 	res := InitResult{Lang: lang, Previous: previous}
@@ -497,7 +501,11 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 		return err
 	}
 	if enabled {
-		if err := hooks.Install(gitDir, []domain.Hook{hook}, s.pinVersion()); err != nil {
+		pin, err := s.pinVersion()
+		if err != nil {
+			return err
+		}
+		if err := hooks.Install(gitDir, []domain.Hook{hook}, pin); err != nil {
 			return err
 		}
 	} else if err := hooks.Remove(gitDir, hook); err != nil {
@@ -530,11 +538,16 @@ func (s *Service) PinHooksTo(version string) error {
 	return nil
 }
 
-func (s *Service) pinVersion() string {
+func (s *Service) pinVersion() (string, error) {
 	if s.hookPin != "" {
-		return s.hookPin
+		return s.hookPin, nil
 	}
-	return s.version
+	// The fallback pins only a release too (#470): a caller that forgot
+	// PinHooksTo must not install a shim pinning a build nobody can verify.
+	if !domain.IsReleaseVersion(s.version) {
+		return "", fmt.Errorf("this warden (%s) is not a release, so a hook cannot pin it: name a release to pin", s.version)
+	}
+	return s.version, nil
 }
 
 // RepinHook rewrites an installed hook's shim so it records version. It does
