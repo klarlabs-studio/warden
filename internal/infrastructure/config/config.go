@@ -298,6 +298,9 @@ func readConfigFile(path string) ([]byte, error) {
 	return data, nil
 }
 
+// rename is os.Rename; a test replaces it to make the final step fail.
+var rename = os.Rename
+
 // Save serializes cfg to .warden.yaml, writing only the settings cfg actually
 // makes.
 //
@@ -318,9 +321,6 @@ func readConfigFile(path string) ([]byte, error) {
 // would name. Whether an existing config may be replaced at all is the
 // caller's call: `warden init` never does (writeStarterConfig, #445);
 // `warden import --write` does.
-// rename is os.Rename; a test replaces it to make the final step fail.
-var rename = os.Rename
-
 func (r *Repository) Save(cfg domain.Config) (err error) {
 	path := filepath.Join(r.root, FileName)
 	data, err := marshalSet(cfg)
