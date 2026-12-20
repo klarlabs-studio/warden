@@ -17,6 +17,16 @@ All notable changes to warden are documented here. The format follows
   works (`cli.Version` is a plain string, resolved from build info in
   `init`), stamps the tag, and both release jobs check that the built
   binary's `--version` is exactly the tag.
+- **A reuse verify shares one verified view (#459).** #456 ran each
+  verified walk (merge base, mainline fork, the fingerprint diff) in a
+  private repository rebuilt from hash-verified objects for that one walk,
+  so a tree-keyed verify copied the whole history several times. A tree or
+  equivalent verify now opens one view for all its walks, and each commit is
+  read, checked and copied once: on warden's own 455 commits a verify's set
+  of walks went from about 1.5 s to 0.6 s. The answers are unchanged; git
+  still walks only verified objects. A walk that fails poisons the shared
+  view for the rest of that verify, so a later walk is refused rather than
+  answered from a history the failed walk left incomplete.
 - **Hooks pin only releases (#468).** Every `warden run` re-pinned the armed
   hook shims to the running binary when it was newer than the pin, and a
   development build's pseudo-version (`v0.48.3-0.2026…-<rev>+dirty`) counts

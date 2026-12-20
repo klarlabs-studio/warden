@@ -48,6 +48,8 @@ type EquivalentOptions struct {
 // There is no fingerprint and no runner identity: the trust is the commit
 // key's. It is read-only.
 func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, trustedKeys ...string) (VerifyResult, error) {
+	// Every verified walk of this verify shares one view (#459).
+	defer s.repo.VerifiedSession()()
 	res, pin, err := s.equivalentStart(commitish, opts.NoteObject, trustedKeys)
 	if err != nil || res.Validated || res.TreeRefusal != "" {
 		return res, err

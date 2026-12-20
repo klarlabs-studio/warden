@@ -1,0 +1,136 @@
+package git
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// #459: inside a VerifiedSession every verified walk shares one view. The
+// answers must be the ones each walk gives in a view of its own.
+func TestVerifiedSession_AgreesWithAViewPerWalk(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			h := newHistory(t, format)
+			type answers struct {
+				base1, base2 string
+				fork         string
+				forkFound    bool
+				changed      int
+			}
+			ask := func() answers {
+				t.Helper()
+				var a answers
+				var err error
+				if a.base1, err = h.r.VerifiedMergeBaseOf(h.feat, h.main1); err != nil {
+					t.Fatal(err)
+				}
+				if a.fork, a.forkFound, err = h.r.MainlineFork(h.merg, h.main1); err != nil {
+					t.Fatal(err)
+				}
+				stats, err := h.r.VerifiedDiffStatsBetween(h.base, h.feat)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.changed = stats.FilesTouched*100000 + stats.LinesChanged
+				if a.base2, err = h.r.VerifiedMergeBaseOf(h.merg, h.base); err != nil {
+					t.Fatal(err)
+				}
+				return a
+			}
+			alone := ask()
+			end := h.r.VerifiedSession()
+			shared := ask()
+			end()
+			if alone != shared {
+				t.Errorf("a shared view answered %+v, a view per walk %+v", shared, alone)
+			}
+			if alone.base1 == "" || alone.changed == 0 {
+				t.Fatalf("the fixture is wrong: %+v", alone)
+			}
+		})
+	}
+}
+
+// One view per session: walks after the first copy only what is new, and
+// the view is removed when the session ends.
+func TestVerifiedSession_OneViewCopiedOnceAndRemoved(t *testing.T) {
+	h := newHistory(t, "sha1")
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	views := func() int {
+		t.Helper()
+		m, err := filepath.Glob(filepath.Join(tmp, "warden-verified-*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(m)
+	}
+	end := h.r.VerifiedSession()
+	if _, err := h.r.VerifiedMergeBaseOf(h.merg, h.base); err != nil {
+		t.Fatal(err)
+	}
+	s := h.r.currentSession()
+	copied := len(s.view.written)
+	if _, err := h.r.VerifiedMergeBaseOf(h.feat, h.main1); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.r.MainlineFork(h.merg, h.main1); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(s.view.written); got != copied {
+		t.Errorf("later walks over the same history copied %d more objects", got-copied)
+	}
+	if n := views(); n != 1 {
+		t.Errorf("%d views during the session, want 1", n)
+	}
+	end()
+	if n := views(); n != 0 {
+		t.Errorf("%d views left after the session ended", n)
+	}
+	if h.r.currentSession() != nil {
+		t.Error("the session outlived its end")
+	}
+}
+
+// A walk that fails may leave a commit in the view without its history, and a
+// later walk would then read "no merge base" from a gap (#456). The first
+// failure refuses every later walk of the session.
+func TestVerifiedSession_AFailedWalkRefusesTheRest(t *testing.T) {
+	c := newChain(t)
+	if base, err := c.r.VerifiedMergeBaseOf(c.b, c.f); err != nil || base == "" {
+		t.Fatalf("the fixture is wrong: alone, B and F have a merge base: %q %v", base, err)
+	}
+	if err := os.Remove(loosePath(c.r.Dir, c.m1)); err != nil {
+		t.Fatal(err)
+	}
+	end := c.r.VerifiedSession()
+	defer end()
+	if _, err := c.r.VerifiedMergeBaseOf(c.m2, c.f); err == nil {
+		t.Fatal("the fixture is wrong: with M1 missing the walk must fail")
+	}
+	_, err := c.r.VerifiedMergeBaseOf(c.b, c.f)
+	if err == nil || !strings.Contains(err.Error(), "earlier verified walk") {
+		t.Errorf("a walk after a failed one must be refused, got %v", err)
+	}
+}
+
+// Sessions nest: an inner end leaves the outer session's view in place.
+func TestVerifiedSession_Nests(t *testing.T) {
+	h := newHistory(t, "sha1")
+	outer := h.r.VerifiedSession()
+	inner := h.r.VerifiedSession()
+	if _, err := h.r.VerifiedMergeBaseOf(h.feat, h.main1); err != nil {
+		t.Fatal(err)
+	}
+	inner()
+	s := h.r.currentSession()
+	if s == nil || s.view == nil {
+		t.Fatal("an inner end closed the outer session")
+	}
+	outer()
+	if h.r.currentSession() != nil {
+		t.Error("the outer end did not close the session")
+	}
+}

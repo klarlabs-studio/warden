@@ -62,6 +62,8 @@ type TreeCandidate struct {
 // The tree key is something only a caller asks for: VerifyWithPolicy, and so
 // every existing caller, never reuses a proof across commits.
 func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trustedKeys ...string) (VerifyResult, error) {
+	// Every verified walk of this verify shares one view (#459).
+	defer s.repo.VerifiedSession()()
 	if strings.TrimSpace(opts.Branch) == "" {
 		return VerifyResult{}, errors.New("the tree proof key needs --branch: the branch a commit is gated for decides its effective policy")
 	}
