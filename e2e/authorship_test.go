@@ -22,7 +22,7 @@ func TestGoldenFleet_AuthorshipSignalsAreBound(t *testing.T) {
 	t.Run("the note lists the declaration", func(t *testing.T) {
 		g := newGoldenRepo(t)
 		g.writeFile(".warden.yaml", "hooks: { pre_push: true }\nprofile: permissive\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n")
-		if out, code := g.warden("init"); code != 0 {
+		if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
 			t.Fatalf("init: %d %s", code, out)
 		}
 		if out, code := g.warden("trust", "add"); code != 0 {

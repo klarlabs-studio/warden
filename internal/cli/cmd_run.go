@@ -144,10 +144,11 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// A pin that differs from the running binary is named, never changed
-	// (#468): only `warden hooks repin` moves a pin, and only to a release.
-	// Here rather than after gating: the run may exit early.
-	hookPinNotice(stderr)
+	// A newer stamped release re-pins the hooks and says so; anything else
+	// (a development build, a prerelease, an older or equal release) only
+	// names the drift and the command (#468). Here rather than after gating:
+	// the run may exit early.
+	hookPins(stderr, Version)
 
 	// A merge-result run gates one commit warden builds, not the push git is
 	// making: it reads no pushed-ref list and never moves a branch.

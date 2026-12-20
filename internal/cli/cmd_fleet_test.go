@@ -259,7 +259,7 @@ func TestFleet_ExitsNonZeroOnARealBypass(t *testing.T) {
 	t.Setenv("WARDEN_CONFIG_DIR", t.TempDir())
 	dir := gitRepo(t)
 	writeConfig(t, dir, "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n")
-	if code, _, errb := run("init"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin); code != 0 {
 		t.Fatalf("init: %d %q", code, errb)
 	}
 	// A commit made without the gate is a bypass by construction.

@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -66,5 +68,89 @@ func TestIsNewer(t *testing.T) {
 		if got := domain.IsNewer(tt.a, tt.b); got != tt.want {
 			t.Errorf("IsNewer(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
 		}
+	}
+}
+
+// testPin is the release CLI tests' hooks pin: the test binary reports the
+// unstamped literal, which is not a release and cannot pin itself (#468).
+const testPin = "v0.47.1"
+
+// #468, owner decision: a run re-pins on its own only to a stamped release
+// strictly newer than the pin. Everything else is a notice.
+func TestAutoRepins(t *testing.T) {
+	for _, tc := range []struct {
+		name, pin, running string
+		want               bool
+	}{
+		{"a newer release re-pins", "v0.47.1", "v0.48.0", true},
+		{"a newer release without the v re-pins", "0.47.1", "0.48.0", true},
+		{"an unpinned shim gets the release", "", "v0.48.0", true},
+		{"an equal release is left alone", "v0.48.0", "v0.48.0", false},
+		{"an older release never downgrades", "v0.48.0", "v0.47.1", false},
+		{"a pseudo-version is not a release", "v0.47.1", "v0.48.3-0.20261219204400-1116054efd96", false},
+		{"a dirty build is not a release", "v0.47.1", "v0.48.3-0.20261219232304-fd37c1b8fc8a+dirty", false},
+		{"dev+<rev> is not a release", "v0.47.1", "dev+1116054efd96", false},
+		{"a prerelease is not a release", "v0.47.1", "v0.49.0-rc.1", false},
+		{"the unstamped literal is not a release", "v0.1.0", defaultVersion, false},
+	} {
+		if got := autoRepins(tc.pin, tc.running); got != tc.want {
+			t.Errorf("%s: autoRepins(%q, %q) = %v, want %v", tc.name, tc.pin, tc.running, got, tc.want)
+		}
+	}
+}
+
+// The run's re-pin, end to end in a real repository: a newer release
+// re-pins every armed hook and says what it changed; an older release, a
+// prerelease and a development build only name the drift and the command.
+// (A release's version comes from its tag, so the e2e binary, built from a
+// working tree, cannot be stamped as one; this drives the same code with
+// the version as a release would report it.)
+func TestHookPins_RepinsOnlyToANewerRelease(t *testing.T) {
+	gitRepo(t)
+	if code, _, errb := run("init", "--pin", "v0.47.1", "--hooks=pre-commit,pre-push"); code != 0 {
+		t.Fatalf("init: %d %s", code, errb)
+	}
+	pinsNow := func() map[domain.Hook]string {
+		t.Helper()
+		svc, err := newService(autoApprover{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pins, err := svc.HookPins()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pins
+	}
+	for _, running := range []string{"v0.47.0", "v0.48.0-rc.1", "v0.48.3-0.20261219232304-fd37c1b8fc8a+dirty", "dev+1116054efd96", "v0.47.1"} {
+		var out bytes.Buffer
+		hookPins(&out, running)
+		for h, pin := range pinsNow() {
+			if pin != "v0.47.1" {
+				t.Fatalf("running %s re-pinned %s to %s", running, h, pin)
+			}
+		}
+		if strings.Contains(out.String(), "re-pinned") {
+			t.Errorf("running %s reports a re-pin:\n%s", running, out.String())
+		}
+		if running != "v0.47.1" && !strings.Contains(out.String(), "warden hooks repin") {
+			t.Errorf("running %s must name the command:\n%s", running, out.String())
+		}
+	}
+	var older bytes.Buffer
+	hookPins(&older, "v0.47.0")
+	if !strings.Contains(older.String(), "`warden hooks repin v0.47.0`") {
+		t.Errorf("an older release must name the exact command:\n%s", older.String())
+	}
+
+	var out bytes.Buffer
+	hookPins(&out, "v0.48.0")
+	for h, pin := range pinsNow() {
+		if pin != "v0.48.0" {
+			t.Errorf("a newer release left %s at %s", h, pin)
+		}
+	}
+	if !strings.Contains(out.String(), "warden: hooks re-pinned v0.47.1 → v0.48.0") {
+		t.Errorf("the re-pin must say what changed:\n%s", out.String())
 	}
 }

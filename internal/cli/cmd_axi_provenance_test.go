@@ -20,7 +20,7 @@ commands:
 `)
 	// doctor/audit report coverage SINCE ADOPTION, so the repo has to have been
 	// adopted for the question to mean anything.
-	if code, _, errb := run("init"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin); code != 0 {
 		t.Fatalf("init: code=%d err=%q", code, errb)
 	}
 

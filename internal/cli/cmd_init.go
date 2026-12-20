@@ -15,6 +15,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	hooksFlag := fs.String("hooks", "", "comma-separated hooks to install (default: pre-commit,pre-push)")
+	pinFlag := fs.String("pin", "", "the warden release the installed hooks pin, vX.Y.Z (default: the running warden, which must then be a release)")
 	reAdopt := fs.Bool("re-adopt", false, "move the adoption point to HEAD on an already-adopted repository (narrows the audit range)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -28,8 +29,16 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 
+	pin, err := hookPinFor(*pinFlag)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "warden: "+err.Error())
+		return 2
+	}
 	svc, err := newService(autoApprover{})
 	if err != nil {
+		return fail(stderr, err)
+	}
+	if err := svc.PinHooksTo(pin); err != nil {
 		return fail(stderr, err)
 	}
 	res, err := svc.Init(selected, *reAdopt)

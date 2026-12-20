@@ -1086,7 +1086,7 @@ The exit status stays the only verdict.
 |---|---|
 | `warden init [--hooks=pre-commit,pre-push]` | initialize, install hooks, record adoption point |
 | `warden hooks enable\|disable <hook>` | change hook selection |
-| `warden hooks repin [vX.Y.Z]` | re-pin the armed hook shims to the running release, or to the release named; only a release (`vMAJOR.MINOR.PATCH`) can be pinned, and a run never re-pins, it only says when the pin differs (#468) |
+| `warden hooks repin [vX.Y.Z]` | re-pin the armed hook shims to the running release, or to the release named; only a release (`vMAJOR.MINOR.PATCH`) is ever pinned. A run re-pins on its own only to a newer release and says so; otherwise it names the drift and this command (#468). `init` and `hooks enable` take `--pin vX.Y.Z` |
 | `warden run <pre-commit\|pre-push>` | run the gate (invoked by the hook shims) |
 | `warden policy explain [--hook h] [--branch b] [--paths glob,...] [--chart]` | print resolved policy (or an XState statechart) |
 | `warden steps list` | list built-in + custom steps by hook |

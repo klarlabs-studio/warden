@@ -109,7 +109,7 @@ func TestAttestExternal_RejectsPositionalArguments(t *testing.T) {
 // naming the run that did the work, and `verify` accepts it only on opt-in.
 func TestAttestExternal_AttestsAndIsAcceptedOnlyOnOptIn(t *testing.T) {
 	gitRepo(t)
-	if code, _, errb := run("init", "--hooks=pre-push"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin, "--hooks=pre-push"); code != 0 {
 		t.Fatalf("init: %d %s", code, errb)
 	}
 
@@ -148,7 +148,7 @@ func TestAttestExternal_AttestsAndIsAcceptedOnlyOnOptIn(t *testing.T) {
 // that re-runs must not replace the record of what happened the first time.
 func TestAttestExternal_SecondRunIsANoOp(t *testing.T) {
 	gitRepo(t)
-	if code, _, errb := run("init", "--hooks=pre-push"); code != 0 {
+	if code, _, errb := run("init", "--pin", testPin, "--hooks=pre-push"); code != 0 {
 		t.Fatalf("init: %d %s", code, errb)
 	}
 	args := []string{"attest-external", "--checks", "lint",

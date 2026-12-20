@@ -58,7 +58,7 @@ func TestE2E_SkippedAgentStepIsNamedNotPassed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, code := g.warden("init"); code != 0 {
+	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
 		t.Fatalf("init: %d %s", code, out)
 	}
 	if out, code := g.warden("trust", "add"); code != 0 {

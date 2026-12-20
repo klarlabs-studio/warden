@@ -6,16 +6,20 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
-- **A run never re-pins the hooks (#468).** Every `warden run` re-pinned the
-  armed hook shims to the running binary when it was newer than the pin, and
-  a development build's pseudo-version (`v0.48.3-0.2026…-<rev>+dirty`) counts
+- **Hooks pin only releases (#468).** Every `warden run` re-pinned the armed
+  hook shims to the running binary when it was newer than the pin, and a
+  development build's pseudo-version (`v0.48.3-0.2026…-<rev>+dirty`) counts
   as newer: running one gate from a local build silently made every later
   push from that clone pin, and without a warden on `PATH` download, a
-  version no release exists for. A run now leaves the pins alone and prints
-  one line per hook whose pin differs from the running binary.
-  `warden hooks repin` pins only a release: it refuses from a non-release
-  build, and `warden hooks repin vX.Y.Z` pins the release named. A
-  pseudo-version, prerelease, `+dirty` or `dev+<rev>` is never pinned.
+  version no release exists for. Now a run re-pins on its own only when the
+  running binary is a stamped release (`vMAJOR.MINOR.PATCH`: no prerelease,
+  pseudo-version, `+dirty`, `dev+` or unstamped build) strictly newer than
+  the pin, and says so (`warden: hooks re-pinned v0.47.1 → v0.48.0`); it
+  never downgrades. Otherwise it prints the drift and the exact
+  `warden hooks repin vX.Y.Z` command and changes nothing. `warden hooks
+  repin`, `warden init` and `warden hooks enable` follow the same rule: from
+  a non-release build they refuse unless given a release (`warden hooks
+  repin vX.Y.Z`, `--pin vX.Y.Z`).
 - **Reuse verifies take the refs they rest on from the caller (#460).**
   `verify --proof-key tree|equivalent --trusted-anchor <commit>` judges reuse
   declarations against that commit instead of `<remote>/HEAD|main|master`,

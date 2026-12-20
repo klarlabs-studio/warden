@@ -47,6 +47,9 @@ type Service struct {
 	// candidate's note has been read and judged: a test seam, nil in
 	// production, for the window in which another process can change it.
 	equivalenceJudged func(p string)
+	// hookPin, when set, is the release a shim Init or SetHook installs
+	// pins (#468); otherwise the running version.
+	hookPin string
 }
 
 // New opens the repository containing startDir and wires the full pipeline.
@@ -430,7 +433,7 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 	if err != nil {
 		return InitResult{}, err
 	}
-	if err := hooks.Install(gitDir, selected, s.version); err != nil {
+	if err := hooks.Install(gitDir, selected, s.pinVersion()); err != nil {
 		return InitResult{}, err
 	}
 	res := InitResult{Lang: lang, Previous: previous}
@@ -494,7 +497,7 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 		return err
 	}
 	if enabled {
-		if err := hooks.Install(gitDir, []domain.Hook{hook}, s.version); err != nil {
+		if err := hooks.Install(gitDir, []domain.Hook{hook}, s.pinVersion()); err != nil {
 			return err
 		}
 	} else if err := hooks.Remove(gitDir, hook); err != nil {
@@ -514,6 +517,24 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 	// Update only the hooks selection in place so the user's config comments
 	// and formatting survive the toggle.
 	return s.configs.SetHooks(cfg.Hooks)
+}
+
+// PinHooksTo makes the shims Init and SetHook install pin version, which
+// must be a release (#468): a shim downloads and checksum-verifies exactly
+// its pinned version when no warden is on PATH.
+func (s *Service) PinHooksTo(version string) error {
+	if !domain.IsReleaseVersion(version) {
+		return fmt.Errorf("%s is not a release: a hook pins only a released, verifiable warden", version)
+	}
+	s.hookPin = version
+	return nil
+}
+
+func (s *Service) pinVersion() string {
+	if s.hookPin != "" {
+		return s.hookPin
+	}
+	return s.version
 }
 
 // RepinHook rewrites an installed hook's shim so it records version. It does
