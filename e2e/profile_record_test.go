@@ -39,7 +39,7 @@ func TestGoldenFleet_UnprofiledNoteWithNoOpStepsIsUnchanged(t *testing.T) {
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [rebase, lint, test, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	g.writeFile(".warden.yaml", cfg)
-	if out, code := g.warden("init"); code != 0 {
+	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
 		t.Fatalf("init: %d %s", code, out)
 	}
 	if out, code := g.warden("trust", "add"); code != 0 {
@@ -108,7 +108,7 @@ func TestGoldenFleet_ProfiledNoteRecordsObservedOutcomes(t *testing.T) {
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nprofile: permissive\nsteps: { pre_push: [lint, test, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	g.writeFile(".warden.yaml", cfg)
-	if out, code := g.warden("init"); code != 0 {
+	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
 		t.Fatalf("init: %d %s", code, out)
 	}
 	if out, code := g.warden("trust", "add"); code != 0 {

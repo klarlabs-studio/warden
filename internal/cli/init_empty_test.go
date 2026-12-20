@@ -37,7 +37,7 @@ func emptyGitRepo(t *testing.T) (string, func(args ...string)) {
 func TestInit_EmptyRepositorySaysWhatItAdopted(t *testing.T) {
 	_, git := emptyGitRepo(t)
 
-	code, out, errb := run("init")
+	code, out, errb := run("init", "--pin", testPin)
 	if code != 0 {
 		t.Fatalf("init in an empty repository: code=%d err=%q", code, errb)
 	}
@@ -77,7 +77,7 @@ func TestInit_EmptyRepositorySaysWhatItAdopted(t *testing.T) {
 	}
 
 	// A second init keeps the point and still names it properly.
-	code, out, errb = run("init")
+	code, out, errb = run("init", "--pin", testPin)
 	if code != 0 || !strings.Contains(out, "adoption point kept at "+label) {
 		t.Errorf("second init: code=%d out=%q err=%q", code, out, errb)
 	}

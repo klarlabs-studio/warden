@@ -169,7 +169,7 @@ func TestE2E_PreCommitGate(t *testing.T) {
 
 	// Pass config: lint = true.
 	h.write(".warden.yaml", cfgLintTestPass)
-	if out, code := h.warden("init"); code != 0 {
+	if out, code := h.warden("init", "--pin", e2ePin); code != 0 {
 		t.Fatalf("init failed (%d): %s", code, out)
 	}
 	h.write("a.txt", "changed\n")
@@ -203,7 +203,7 @@ steps: { pre_commit: [lint, extra-check] }
 rules: []
 `
 	h.write(".warden.yaml", cfg)
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 	h.write("a.txt", "changed\n")
 	h.git("add", "a.txt")
 
@@ -231,7 +231,7 @@ func TestE2E_PrePushPushesWithProvenance(t *testing.T) {
 	h.git("push", "--no-verify", "-u", "origin", "main")
 
 	h.write(".warden.yaml", cfgLintTestPass)
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 	h.write("a.txt", "feature\n")
 	h.git("commit", "--no-verify", "-am", "feature change")
 	localSHA := h.git("rev-parse", "HEAD")
@@ -310,7 +310,7 @@ steps: { pre_push: [amend] }
 writes: [amend]
 rules: []
 `)
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 	h.write("a.txt", "feature\n")
 	h.git("commit", "--no-verify", "-am", "feature change")
 
@@ -368,7 +368,7 @@ func TestE2E_PrePushSkipsNonBranchPush(t *testing.T) {
 	h.git("commit", "--no-verify", "-m", "init")
 	h.git("branch", "-M", "main")
 	h.write(".warden.yaml", cfgLintTestPass)
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 
 	// A notes-only push: git would feed a pre-push hook a single ref line whose
 	// remote ref is refs/notes/warden — no branch is advanced.
@@ -395,7 +395,7 @@ func TestE2E_DoctorDetectsBypass(t *testing.T) {
 	h.git("push", "--no-verify", "-u", "origin", "main")
 
 	h.write(".warden.yaml", cfgLintTestPass)
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 
 	// A --no-verify push sneaks a commit past the gate.
 	h.write("a.txt", "sneaky\n")
@@ -447,7 +447,7 @@ commands: { amender: "git commit -q --allow-empty --no-verify -m warden-added-th
 steps: { pre_commit: [], pre_push: [amender] }
 rules: []
 `)
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 	h.write("a.txt", "feature\n")
 	h.git("commit", "--no-verify", "-am", "feature change")
 	before := h.git("rev-parse", "HEAD")
@@ -505,7 +505,7 @@ func evidenceRepo(t *testing.T) *harness {
 	h.git("branch", "-M", "main")
 
 	h.write(".warden.yaml", cfgLintTestPass)
-	h.warden("init")
+	h.warden("init", "--pin", e2ePin)
 
 	h.write("a.txt", "changed\n")
 	h.git("commit", "--no-verify", "-am", "a change")

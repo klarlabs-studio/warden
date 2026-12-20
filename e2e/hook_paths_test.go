@@ -20,7 +20,7 @@ func TestGoldenFleet_HookPathOverrideIsNotArmed(t *testing.T) {
 		}
 	}
 	write(".warden.yaml", "hooks: { pre_commit: true }\ncommands: { lint: 'false' }\nsteps: { pre_commit: [lint] }\nrules: []\n")
-	if out, code := g.warden("init", "--hooks=pre-commit"); code != 0 {
+	if out, code := g.warden("init", "--pin", e2ePin, "--hooks=pre-commit"); code != 0 {
 		t.Fatalf("init: %d %s", code, out)
 	}
 	if err := os.MkdirAll(filepath.Join(g.dir, ".husky", "_"), 0o755); err != nil {
@@ -57,7 +57,7 @@ func TestGoldenFleet_HookPathOverrideIsNotArmed(t *testing.T) {
 	if out, code := g.warden("status"); code != 0 || !strings.Contains(out, "inactive") || !strings.Contains(out, "core.hooksPath") || strings.Contains(out, "armed") {
 		t.Fatalf("status disagrees with actual Git behavior: %d %s", code, out)
 	}
-	if out, code := g.warden("init"); code == 0 || !strings.Contains(out, "core.hooksPath") {
+	if out, code := g.warden("init", "--pin", e2ePin); code == 0 || !strings.Contains(out, "core.hooksPath") {
 		t.Fatalf("init claimed to re-arm hidden hooks: %d %s", code, out)
 	}
 	// A deliberate path selection makes the very same rejecting shim reachable.

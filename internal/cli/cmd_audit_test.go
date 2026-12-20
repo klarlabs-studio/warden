@@ -33,7 +33,7 @@ func auditRepo(t *testing.T) {
 	t.Chdir(dir)
 
 	var out, errb bytes.Buffer
-	if code := cmdInit([]string{"--hooks=pre-push"}, &out, &errb); code != 0 {
+	if code := cmdInit([]string{"--pin", testPin, "--hooks=pre-push"}, &out, &errb); code != 0 {
 		t.Fatalf("init: code=%d err=%q", code, errb.String())
 	}
 
