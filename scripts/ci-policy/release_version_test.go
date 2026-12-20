@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // #470: a release binary must report exactly its tag. The -X stamp in
@@ -31,5 +33,53 @@ func TestReleaseBinariesReportExactlyTheirTag(t *testing.T) {
 	}
 	if !strings.Contains(string(wf), `"warden ${GITHUB_REF_NAME}"`) {
 		t.Error("the check must compare --version with the tag the release was dispatched for")
+	}
+}
+
+// #472 review: in the goreleaser job the check must run BEFORE
+// `goreleaser release`, which publishes the GitHub release and the brew
+// cask: a check after it reports a wrong binary that has already shipped.
+// So the job builds, checks, and only then releases.
+func TestReleaseChecksTheVersionBeforePublishing(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string            `yaml:"name"`
+				Uses string            `yaml:"uses"`
+				With map[string]string `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	job, ok := wf.Jobs["goreleaser"]
+	if !ok {
+		t.Fatal("release.yml has no goreleaser job")
+	}
+	build, check, release := -1, -1, -1
+	for i, st := range job.Steps {
+		args := strings.Fields(st.With["args"])
+		switch {
+		case strings.HasPrefix(st.Uses, "goreleaser/goreleaser-action@") && len(args) > 0 && args[0] == "build" && build < 0:
+			build = i
+		case st.Name == "Check the built binary reports exactly the tag":
+			check = i
+		case strings.HasPrefix(st.Uses, "goreleaser/goreleaser-action@") && len(args) > 0 && args[0] == "release":
+			release = i
+		}
+	}
+	if release < 0 || check < 0 {
+		t.Fatalf("the goreleaser job needs both the version check (step %d) and `args: release` (step %d)", check, release)
+	}
+	if check > release {
+		t.Errorf("the version check (step %d) runs after `goreleaser release` (step %d), which has already published", check, release)
+	}
+	if build < 0 || build > check {
+		t.Errorf("the check (step %d) needs a `goreleaser build` before it (step %d) to have a binary to check", check, build)
 	}
 }

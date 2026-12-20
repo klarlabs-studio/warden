@@ -321,12 +321,20 @@ func TestReleaseWorkflow_DarwinBinariesAreSignedOrTheReleaseFails(t *testing.T) 
 
 	jobs := 0
 	for name, job := range w.Jobs {
+		// The step that builds the darwin binaries: the first goreleaser run
+		// not confined to one other platform. The release job first builds
+		// linux/amd64 alone to check its version before publishing (#472);
+		// that build makes no darwin binary and needs no Apple credentials.
 		build := -1
 		for i, s := range job.Steps {
-			if strings.Contains(s.Uses, "goreleaser-action") {
-				build = i
-				break
+			if !strings.Contains(s.Uses, "goreleaser-action") {
+				continue
 			}
+			if strings.Contains(s.With["args"], "--single-target") && s.Env["GOOS"] != "" && s.Env["GOOS"] != "darwin" {
+				continue
+			}
+			build = i
+			break
 		}
 		if build < 0 {
 			continue

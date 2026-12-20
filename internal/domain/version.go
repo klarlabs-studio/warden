@@ -126,3 +126,13 @@ func IsReleaseVersion(v string) bool {
 	}
 	return true
 }
+
+// UnstampedVersion is what a warden built from a source tree that was never
+// stamped reports. It parses as a release but names none: no hook may pin it.
+const UnstampedVersion = "0.9.0"
+
+// IsPinnableRelease reports whether a hook may pin v: a release, and not the
+// unstamped literal.
+func IsPinnableRelease(v string) bool {
+	return v != UnstampedVersion && IsReleaseVersion(v)
+}

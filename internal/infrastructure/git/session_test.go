@@ -134,3 +134,62 @@ func TestVerifiedSession_Nests(t *testing.T) {
 		t.Error("the outer end did not close the session")
 	}
 }
+
+// #471 review: in a shared view, one walk reaching the shallow boundary
+// must not make a later walk over histories that never cross it refuse.
+// Whether "no merge base" is trustworthy depends on the two commits' own
+// ancestry, not on what earlier walks of the verify copied.
+func TestVerifiedSession_ShallowIsJudgedPerWalk(t *testing.T) {
+	c := newChain(t)
+	if err := os.WriteFile(filepath.Join(c.r.Dir, ".git", "shallow"), c.shallowListing(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := func(content string) string {
+		t.Helper()
+		blob := writeBlob(t, c.r.Dir, content)
+		mk := gitCmd(c.r.Dir, "mktree")
+		mk.Stdin = strings.NewReader("100644 blob " + blob + "\to.txt\n")
+		tree, err := mk.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := gitCmd(c.r.Dir, "-c", "user.name=warden-test", "-c", "user.email=warden-test@invalid", "commit-tree", strings.TrimSpace(string(tree)), "-m", content).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	o, p := root("orphan o\n"), root("orphan p\n")
+
+	end := c.r.VerifiedSession()
+	defer end()
+	if got, err := c.r.VerifiedMergeBaseOf(c.m2, c.m1); err != nil || got != c.m1 {
+		t.Fatalf("merge base of M2 and the shallow M1 = %q, %v; want M1", got, err)
+	}
+	if got, err := c.r.VerifiedMergeBaseOf(o, p); err != nil || got != "" {
+		t.Fatalf("two unrelated roots after a walk that reached the boundary = %q, %v; want no merge base, no error", got, err)
+	}
+	if _, err := c.r.VerifiedMergeBaseOf(c.m2, c.f); err == nil || !strings.Contains(err.Error(), "shallow") {
+		t.Fatalf("M2 and F, cut short at M1, must still refuse in the same session: %v", err)
+	}
+}
+
+// #471 review: the dependency-free adapter is a by-value copy of the Repo.
+// It must not carry the parent's verify session: its walks would join (and
+// a failure poison) a session it never opened, and copying the field
+// outside sessionsMu races with VerifiedSession.
+func TestDependencyFreeCopyCarriesNoSession(t *testing.T) {
+	c := newChain(t)
+	a := NewAdapter(c.r)
+	end := c.r.VerifiedSession()
+	defer end()
+	if c.r.currentSession() == nil {
+		t.Fatal("the fixture is wrong: no session open")
+	}
+	if s := a.dependencyFree().repo.currentSession(); s != nil {
+		t.Fatal("the dependency-free copy shares the verify session it did not open")
+	}
+	if c.r.currentSession() == nil {
+		t.Fatal("making the copy closed the parent's session")
+	}
+}

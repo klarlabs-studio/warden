@@ -531,7 +531,7 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 // must be a release (#468): a shim downloads and checksum-verifies exactly
 // its pinned version when no warden is on PATH.
 func (s *Service) PinHooksTo(version string) error {
-	if !domain.IsReleaseVersion(version) {
+	if !domain.IsPinnableRelease(version) {
 		return fmt.Errorf("%s is not a release: a hook pins only a released, verifiable warden", version)
 	}
 	s.hookPin = version
@@ -544,7 +544,7 @@ func (s *Service) pinVersion() (string, error) {
 	}
 	// The fallback pins only a release too (#470): a caller that forgot
 	// PinHooksTo must not install a shim pinning a build nobody can verify.
-	if !domain.IsReleaseVersion(s.version) {
+	if !domain.IsPinnableRelease(s.version) {
 		return "", fmt.Errorf("this warden (%s) is not a release, so a hook cannot pin it: name a release to pin", s.version)
 	}
 	return s.version, nil
@@ -565,7 +565,7 @@ func (s *Service) pinVersion() (string, error) {
 // checksum-verifies exactly that version when no warden is on PATH, and a
 // pseudo-version or dirty build has nothing to download or verify.
 func (s *Service) RepinHook(hook domain.Hook, version string) error {
-	if !domain.IsReleaseVersion(version) {
+	if !domain.IsPinnableRelease(version) {
 		return fmt.Errorf("%s is not a release: a hook pins only a released, verifiable warden", version)
 	}
 	gitDir, err := s.hooksGitDir(true)

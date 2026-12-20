@@ -166,7 +166,7 @@ func (a *Adapter) SnapshotDiffStats(base, tree string) (domain.DiffStats, error)
 // dependencyFree is a copy of the adapter whose worktrees expose no
 // host-installed packages.
 func (a *Adapter) dependencyFree() *Adapter {
-	repo := *a.repo
+	repo := a.repo.withoutSession()
 	repo.skipDependencyExposure = true
-	return NewAdapter(&repo)
+	return NewAdapter(repo)
 }

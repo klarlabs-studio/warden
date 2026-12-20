@@ -16,7 +16,15 @@ All notable changes to warden are documented here. The format follows
   non-release fallback too. The release workflow's `-X` version stamp now
   works (`cli.Version` is a plain string, resolved from build info in
   `init`), stamps the tag, and both release jobs check that the built
-  binary's `--version` is exactly the tag.
+  binary's `--version` is exactly the tag; in the goreleaser job the check
+  runs on a single-target build BEFORE `goreleaser release` publishes. The
+  unstamped literal (`0.9.0`) is refused as a pin by the service too.
+- **Shared verified view follow-ups (#459).** On a shallow clone, one walk of
+  a verify reaching the shallow boundary no longer makes a later walk over
+  history that never crosses it refuse: whether "no merge base" is
+  trustworthy is judged from the two commits' own ancestry. The
+  dependency-free adapter's copy of the repository no longer carries (and
+  could no longer poison) the verify session it did not open.
 - **A reuse verify shares one verified view (#459).** #456 ran each
   verified walk (merge base, mainline fork, the fingerprint diff) in a
   private repository rebuilt from hash-verified objects for that one walk,

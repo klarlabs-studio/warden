@@ -3,6 +3,7 @@ package cli
 import (
 	"runtime/debug"
 
+	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/infrastructure/config"
 )
 
@@ -32,7 +33,7 @@ func init() {
 }
 
 // defaultVersion is what a source tree that was never stamped reports.
-const defaultVersion = "0.9.0"
+const defaultVersion = domain.UnstampedVersion
 
 // resolveVersion prefers the module version the binary records over the
 // compiled-in literal. Build info is absent for `go run` and for test

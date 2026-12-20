@@ -82,7 +82,7 @@ func repinTargets(installed map[domain.Hook]bool, pins map[domain.Hook]string, r
 // build without --pin pins nothing: the error names what to pass.
 func hookPinFor(flag string) (string, error) {
 	if flag != "" {
-		if !domain.IsReleaseVersion(flag) {
+		if !domain.IsPinnableRelease(flag) {
 			return "", fmt.Errorf("--pin %s is not a release version (vMAJOR.MINOR.PATCH): a hook pins only a released, verifiable warden", flag)
 		}
 		return flag, nil
@@ -96,7 +96,7 @@ func hookPinFor(flag string) (string, error) {
 // isRelease says whether the running binary is a release a hook may pin:
 // a stamped build of a plain version, not the unstamped literal.
 func isRelease(v string) bool {
-	return v != defaultVersion && domain.IsReleaseVersion(v)
+	return domain.IsPinnableRelease(v)
 }
 
 // autoRepins reports whether a run may re-pin a hook pinning pin, running
@@ -166,7 +166,7 @@ func hooksRepin(args []string, stdout, stderr io.Writer) int {
 		return 2
 	case len(args) == 1:
 		target = args[0]
-		if !domain.IsReleaseVersion(target) {
+		if !domain.IsPinnableRelease(target) {
 			_, _ = fmt.Fprintf(stderr, "warden: %s is not a release version (vMAJOR.MINOR.PATCH): a hook pins only a released, verifiable warden\n", target)
 			return 2
 		}
