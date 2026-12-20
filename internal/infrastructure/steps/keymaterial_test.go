@@ -16,10 +16,15 @@ import (
 
 // ADR 0013 §3 (#478 review, d2): a re-attestation runs repository commands
 // while warden holds its signing key in process, as every gate run does. A
-// step is a subprocess: it gets the scrubbed environment and no descriptor
-// but stdin, stdout and stderr, so neither the key's bytes nor an open
+// step is a subprocess: it gets the scrubbed environment, and every file
+// warden opens is close-on-exec, so neither the key's bytes nor an open
 // handle to its file reach it. (Its file is 0600 and readable by the same
 // user: that limit is stated in the ADR, and is not what this tests.)
+//
+// What a step can still hold is a descriptor warden's OWN process inherited
+// without close-on-exec (under a git hook, git's): Go does not close those.
+// They are the environment's, not warden's, so the test allows exactly the
+// ones this test process inherited, and nothing else.
 func TestShellStep_SeesNoSigningKeyMaterial(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("WARDEN_CONFIG_DIR", dir)
@@ -37,17 +42,24 @@ func TestShellStep_SeesNoSigningKeyMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var probe []string
+	for n := 3; n <= 64; n++ {
+		probe = append(probe, fmt.Sprint(n))
+	}
+	inherited := map[string]bool{}
+	for _, n := range probe {
+		if _, err := os.Stat("/dev/fd/" + n); err == nil {
+			inherited[n] = true
+		}
+	}
 	// Hold the key file open, as a careless writer might while a step runs.
 	f, err := os.Open(keyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-
-	var probe []string
-	for n := 3; n <= 64; n++ {
-		probe = append(probe, fmt.Sprint(n))
-	}
+	keyFD := fmt.Sprint(f.Fd())
+	delete(inherited, keyFD)
 	wt := t.TempDir()
 	cmd := "env > env.txt; exec 1>fds.txt; for n in " + strings.Join(probe, " ") + "; do [ -e /dev/fd/$n ] && echo $n; done; exit 0"
 	sc := application.StepContext{WorktreeDir: wt, Commands: map[string]string{"test": cmd}}
@@ -71,7 +83,12 @@ func TestShellStep_SeesNoSigningKeyMaterial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if open := strings.Fields(string(fds)); len(open) > 0 {
-		t.Errorf("the step inherited descriptors %v beyond stdin, stdout and stderr", open)
+	for _, n := range strings.Fields(string(fds)) {
+		switch {
+		case n == keyFD:
+			t.Errorf("the step holds descriptor %s, the open key file", n)
+		case !inherited[n]:
+			t.Errorf("the step holds descriptor %s, which this process did not inherit: warden passed it", n)
+		}
 	}
 }
