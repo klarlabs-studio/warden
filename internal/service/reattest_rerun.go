@@ -138,14 +138,14 @@ func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runn
 // base did not vouch for the declaration.
 func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, uncarried []domain.StepName, declWhy []string, opts ReattestOptions) (ReattestResult, error) {
 	refused := ReattestResult{Target: target, Source: source, NotRechecked: uncarried, Refused: true}
-	refuse := func(why ...string) (ReattestResult, error) {
+	refuse := func(why ...string) ReattestResult {
 		refused.RecheckWhy = append(slices.Clone(declWhy), why...)
-		return refused, nil
+		return refused
 	}
 	src = src.Root()
 	plan, why := s.planRecheck(target, source, src, opts.Runner)
 	if len(why) > 0 {
-		return refuse(why...)
+		return refuse(why...), nil
 	}
 	orig := *src
 	scope := plan.scope
@@ -174,7 +174,7 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 		if err != nil {
 			reason += ": " + err.Error()
 		}
-		return refuse(reason)
+		return refuse(reason), nil
 	}
 	note, err := s.repo.ReadNote(target)
 	if err != nil || note == nil {
