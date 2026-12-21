@@ -79,50 +79,10 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 			glyph, state := noteState(c)
 			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  (%s, %d steps, %s)\n",
 				glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), c.RunID, len(c.Steps), state)
-		case c.Covered() && len(c.NotRechecked) > 0:
-			// Its span tip is a re-attestation whose commit-scoped steps never
-			// ran on it; the span proves no more than its tip (ADR 0011).
-			_, _ = fmt.Fprintf(w, "  ~ %s  %s  %s  (covered by %s, NOT RE-CHECKED: %s%s never ran on it; run the gate on %s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy), stepList(c.NotRechecked), whyList(c.NotRecheckedWhy), short(c.CoveredBy))
-		case c.Covered() && c.Affected:
-			_, _ = fmt.Fprintf(w, "  ~ %s  %s  %s  (covered by the gated push %s, %s: partial check)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy), c.Scope)
-		case c.Covered():
-			// Published by a gated push, just not individually attested — warden
-			// validates one tree per run and vouches for the span. Reporting this
-			// as UNVERIFIED read as "never checked" and was simply wrong.
-			_, _ = fmt.Fprintf(w, "  ✓ %s  %s  %s  (covered by the gated push %s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy))
-		case c.CoverRefused():
-			// A push record claims it was gated, but the record's proof fails
-			// (ADR 0014 row 9). Not covered, and not called a bypass.
-			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (%s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), coverRefusedLabel(c))
-		case c.Unpushed():
-			// The pre-push gate is what writes the note, and this branch never
-			// reached it. Reporting these as bypasses accused someone of evading
-			// a gate that was never reachable.
-			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNPUSHED (never pushed; the pre-push gate has not run)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40))
-		case c.GatedUntrusted():
-			// Row 12 (ADR 0014): under an anchor, gated only outside it.
-			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (%s, outside the %s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), untrustedSourceLabel(c), r.Anchor.Noun())
-		case c.Unattributable() && c.UntrustedSourceFrom != "":
-			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNATTRIBUTABLE (%s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), untrustedSourceLabel(c))
-		case c.Unattributable():
-			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNATTRIBUTABLE (provenance predates push spans)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40))
-		case c.Reattestable():
-			// The content WAS gated — under the pre-squash commit id. Say which
-			// one, so the reader sees a recoverable binding gap rather than an
-			// unchecked commit.
-			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (reattestable from %s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.ReattestableFrom))
 		default:
-			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (no warden note)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40))
+			l := gapLabel(c)
+			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  %s\n",
+				l.glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), l.text())
 		}
 	}
 	t := r.Counts()
@@ -179,6 +139,70 @@ func anchorLine(a domain.TrustAnchor) string {
 		return fmt.Sprintf("signers judged against the roster at %s (%d trusted)", short(a.At), len(a.Keys))
 	default:
 		return "signers not judged: no trusted_keys roster and no --key"
+	}
+}
+
+// stateLabel is how a commit without a note of its own is named. doctor,
+// audit text and audit markdown all render it from gapLabel, so the three
+// cannot name one commit differently (#493): audit used to call a covered
+// commit "unverified" and an unpushed one "no warden note".
+type stateLabel struct{ glyph, word, detail string }
+
+// text is the label as doctor and audit text print it.
+func (l stateLabel) text() string {
+	if l.word == "" {
+		return "(" + l.detail + ")"
+	}
+	return l.word + " (" + l.detail + ")"
+}
+
+// markdown is the label as an audit markdown status cell.
+func (l stateLabel) markdown() string {
+	if l.word == "" {
+		return l.detail
+	}
+	return strings.ToLower(l.word) + " (" + l.detail + ")"
+}
+
+// gapLabel names a commit that carries no note of its own, in the order of
+// the commit-state partition.
+func gapLabel(c *domain.CommitStatus) stateLabel {
+	switch {
+	case c.Covered() && len(c.NotRechecked) > 0:
+		// Its span tip is a re-attestation whose commit-scoped steps never
+		// ran on it; the span proves no more than its tip (ADR 0011).
+		return stateLabel{"~", "", "covered by " + short(c.CoveredBy) + ", NOT RE-CHECKED: " + stepList(c.NotRechecked) +
+			whyList(c.NotRecheckedWhy) + " never ran on it; run the gate on " + short(c.CoveredBy)}
+	case c.Covered() && c.Affected:
+		return stateLabel{"~", "", "covered by the gated push " + short(c.CoveredBy) + ", " + c.Scope + ": partial check"}
+	case c.Covered():
+		// Published by a gated push, just not individually attested — warden
+		// validates one tree per run and vouches for the span. Reporting this
+		// as UNVERIFIED read as "never checked" and was simply wrong.
+		return stateLabel{"✓", "", "covered by the gated push " + short(c.CoveredBy)}
+	case c.CoverRefused():
+		// A push record claims it was gated, but the record's proof fails
+		// (ADR 0014 row 9). Not covered, and not called a bypass.
+		return stateLabel{"✗", "UNVERIFIED", coverRefusedLabel(c)}
+	case c.Unpushed():
+		// The pre-push gate is what writes the note, and this branch never
+		// reached it. Reporting these as bypasses accused someone of evading
+		// a gate that was never reachable.
+		return stateLabel{"?", "UNPUSHED", "never pushed; the pre-push gate has not run"}
+	case c.GatedUntrusted():
+		// Row 12 (ADR 0014): under an anchor, gated only outside it.
+		return stateLabel{"✗", "UNVERIFIED", untrustedSourceLabel(c) + ", outside the trust anchor"}
+	case c.Unattributable() && c.UntrustedSourceFrom != "":
+		return stateLabel{"?", "UNATTRIBUTABLE", untrustedSourceLabel(c)}
+	case c.Unattributable():
+		return stateLabel{"?", "UNATTRIBUTABLE", "provenance predates push spans"}
+	case c.Reattestable():
+		// The content WAS gated — under the pre-squash commit id. Say which
+		// one, so the reader sees a recoverable binding gap rather than an
+		// unchecked commit.
+		return stateLabel{"✗", "UNVERIFIED", "reattestable from " + short(c.ReattestableFrom)}
+	default:
+		return stateLabel{"✗", "UNVERIFIED", "no warden note"}
 	}
 }
 

@@ -151,7 +151,7 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 			// exported validated=true — in the compliance artifact, of all places.
 			// An affected-scope note attests a partial check, which verify
 			// refuses by default: not validated.
-			Validated:           c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0 && len(c.RecheckRefused) == 0 && c.SignerRefused == "",
+			Validated:           c.Verified(),
 			ChainIntact:         c.ChainIntact,
 			RunID:               c.RunID,
 			Steps:               c.Steps,
@@ -189,27 +189,10 @@ func printAuditText(w io.Writer, r domain.AuditReport) {
 			glyph, state := noteState(c)
 			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  (%s, %d steps, %s)\n",
 				glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), c.RunID, len(c.Steps), state)
-		case c.Covered():
-			label := "covered by the gated push " + short(c.CoveredBy)
-			glyph := "✓"
-			if len(c.NotRechecked) > 0 {
-				glyph, label = "~", label+", NOT RE-CHECKED: "+stepList(c.NotRechecked)+" (not verified; run the gate on "+short(c.CoveredBy)+")"
-			} else if c.Affected {
-				glyph, label = "~", label+", "+c.Scope+": partial check"
-			}
-			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  (%s)\n", glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), label)
-		case c.CoverRefused():
-			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (%s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), coverRefusedLabel(c))
-		case c.Reattestable():
-			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (reattestable from %s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.ReattestableFrom))
-		case c.UntrustedSourceFrom != "":
-			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNVERIFIED (%s)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40), untrustedSourceLabel(c))
 		default:
-			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (no warden note)\n",
-				short(c.SHA), c.Date, truncate(c.Subject, 40))
+			l := gapLabel(c)
+			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  %s\n",
+				l.glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), l.text())
 		}
 	}
 	_, _ = fmt.Fprint(w, summaryLine("summary: ", r.Counts()))
@@ -224,7 +207,8 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 	_, _ = fmt.Fprintln(w, "| --- | --- | --- | --- | --- |")
 	for i := range r.Commits {
 		c := &r.Commits[i]
-		status, run := "unverified", "—"
+		var status string
+		run := "—"
 		switch {
 		case c.HasNote && c.ChainIntact && len(c.RecheckRefused) > 0:
 			status, run = string(domain.ReasonRecheckRefused)+": "+strings.Join(c.RecheckRefused, "; ")+" (not verified)", c.RunID
@@ -240,12 +224,14 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 			status, run = "unverified ("+c.NoteDefect+")", c.RunID
 		case c.Covered() && len(c.NotRechecked) > 0:
 			status, run = "covered by `"+short(c.CoveredBy)+"`, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate on it)", "—"
-		case c.CoverRefused():
-			status, run = "unverified ("+coverRefusedLabel(c)+")", "—"
-		case c.Reattestable():
-			status, run = "unverified (reattestable)", "`"+short(c.ReattestableFrom)+"`"
-		case c.UntrustedSourceFrom != "":
-			status, run = "unverified ("+untrustedSourceLabel(c)+")", "`"+short(c.UntrustedSourceFrom)+"`"
+		default:
+			status = gapLabel(c).markdown()
+			switch {
+			case c.Reattestable():
+				run = "`" + short(c.ReattestableFrom) + "`"
+			case c.Unattributable() && c.UntrustedSourceFrom != "":
+				run = "`" + short(c.UntrustedSourceFrom) + "`"
+			}
 		}
 		_, _ = fmt.Fprintf(w, "| `%s` | %s | %s | %s | %s |\n",
 			short(c.SHA), c.Date, truncate(c.Subject, 40), status, run)

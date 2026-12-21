@@ -127,6 +127,15 @@ func (c *CommitStatus) MarkAffected(rec *RunRecord) {
 	}
 }
 
+// Verified reports whether the commit's own note is a proof of it: exactly
+// the commits Counts tallies as Verified. Every surface that says "verified"
+// or "passed the gate" reads this rather than ChainIntact, which a refused
+// rechecked note, a not-rechecked one and an affected-scope one all share
+// (#493).
+func (c CommitStatus) Verified() bool {
+	return c.HasNote && c.ChainIntact && c.SignerRefused == "" && len(c.RecheckRefused) == 0 && len(c.NotRechecked) == 0 && !c.Affected
+}
+
 // Reattestable reports whether this commit is an un-noted commit whose content
 // a validated commit already covers — i.e. the gap is recoverable rather than a
 // real hole in the history.

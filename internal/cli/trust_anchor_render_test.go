@@ -93,7 +93,7 @@ func TestTrustAnchor_Row12AndEvidenceStates(t *testing.T) {
 	r := anchoredReport()
 	var doc bytes.Buffer
 	printDoctor(&doc, r)
-	if !strings.Contains(doc.String(), "UNVERIFIED (tree gated at src000000000 by untrusted key SHA256:dev, outside the roster)") {
+	if !strings.Contains(doc.String(), "UNVERIFIED (tree gated at src000000000 by untrusted key SHA256:dev, outside the trust anchor)") {
 		t.Errorf("doctor row 12:\n%s", doc.String())
 	}
 	ev := domain.NewEvidence(r, domain.EvidenceOptions{Tool: "warden test", Repository: "/repo"})
