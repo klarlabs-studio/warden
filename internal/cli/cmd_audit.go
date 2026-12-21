@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -210,18 +209,8 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 		var status string
 		run := "—"
 		switch {
-		case c.HasNote && c.ChainIntact && len(c.RecheckRefused) > 0:
-			status, run = string(domain.ReasonRecheckRefused)+": "+strings.Join(c.RecheckRefused, "; ")+" (not verified)", c.RunID
-		case c.HasNote && c.ChainIntact && len(c.NotRechecked) > 0:
-			status, run = "re-attested, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate)", c.RunID
-		case c.HasNote && c.ChainIntact && c.Affected:
-			status, run = "gated, "+c.Scope+" (partial check, not verified)", c.RunID
-		case c.HasNote && c.ChainIntact:
-			status, run = "verified (chain-intact)", c.RunID
 		case c.HasNote:
-			// "verified (TAMPERED)" was doubly wrong: it called an unattested commit
-			// verified, and named the innocent cases tampering.
-			status, run = "unverified ("+c.NoteDefect+")", c.RunID
+			status, run = noteLabel(c).markdown, c.RunID
 		case c.Covered() && len(c.NotRechecked) > 0:
 			status, run = "covered by `"+short(c.CoveredBy)+"`, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate on it)", "—"
 		default:

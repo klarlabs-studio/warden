@@ -228,20 +228,41 @@ func gapLabel(c *domain.CommitStatus) stateLabel {
 // intact note of an affected-scope run gets its own glyph: "✓" would read as
 // verified, and `warden verify` refuses that note by default.
 func noteState(c *domain.CommitStatus) (glyph, state string) {
+	l := noteLabel(c)
+	return l.glyph, l.text
+}
+
+// commitNoteLabel is how a commit that carries a note is named: its glyph,
+// its state as doctor and audit text print it, and its audit markdown
+// status. All three come from noteLabel, as gapLabel does for gaps, so a
+// note state cannot be named in one output and missed in another: audit
+// markdown once had its own switch, and called a row-3 note "verified".
+type commitNoteLabel struct{ glyph, text, markdown string }
+
+// noteLabel names a commit that carries a note, in the order of the
+// partition (ADR 0014 §4): a defect, then the signer, then the note's own
+// states. Only a Verified() commit reaches the last case.
+func noteLabel(c *domain.CommitStatus) commitNoteLabel {
 	switch {
 	case !c.ChainIntact:
-		return "⚠", noteDefectLabel(c.NoteDefect)
+		// "verified (TAMPERED)" was doubly wrong: it called an unattested
+		// commit verified, and named the innocent cases tampering.
+		return commitNoteLabel{"⚠", noteDefectLabel(c.NoteDefect), "unverified (" + c.NoteDefect + ")"}
 	case c.SignerRefused != "":
 		// Row 3 (ADR 0014): intact, but not evidence under the anchor.
-		return "✗", "chain-intact, NOT ANCHORED: " + c.SignerRefused + " (not verified)"
+		return commitNoteLabel{"✗", "chain-intact, NOT ANCHORED: " + c.SignerRefused + " (not verified)",
+			"unverified (not anchored: " + c.SignerRefused + ")"}
 	case len(c.RecheckRefused) > 0:
-		return "✗", "chain-intact, " + string(domain.ReasonRecheckRefused) + ": " + strings.Join(c.RecheckRefused, "; ") + " (not verified)"
+		why := string(domain.ReasonRecheckRefused) + ": " + strings.Join(c.RecheckRefused, "; ") + " (not verified)"
+		return commitNoteLabel{"✗", "chain-intact, " + why, why}
 	case len(c.NotRechecked) > 0:
-		return "~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it"
+		return commitNoteLabel{"~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it",
+			"re-attested, not re-checked: " + stepList(c.NotRechecked) + " (not verified; run the gate)"}
 	case c.Affected:
-		return "~", "chain-intact, " + c.Scope + ": partial check, not verified"
+		return commitNoteLabel{"~", "chain-intact, " + c.Scope + ": partial check, not verified",
+			"gated, " + c.Scope + " (partial check, not verified)"}
 	default:
-		return "✓", "chain-intact"
+		return commitNoteLabel{"✓", "chain-intact", "verified (chain-intact)"}
 	}
 }
 
