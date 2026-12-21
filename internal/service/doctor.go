@@ -14,6 +14,23 @@ import (
 // classification and chain verification are domain logic (§9). Note-fetch
 // failures are non-fatal: doctor still reports on local state.
 func (s *Service) Doctor(branch string) (domain.AuditReport, error) {
+	return s.DoctorWith(branch, DoctorOptions{})
+}
+
+// DoctorOptions chooses doctor's trust anchor (ADR 0014 §1, §5).
+type DoctorOptions struct {
+	// Keys pin the signers that count (doctor --key). They replace the
+	// roster, as in verify.
+	Keys []string
+	// RequireAnchor refuses to run when there is neither a roster at the tip
+	// nor a pin, rather than report with signers unjudged.
+	RequireAnchor bool
+}
+
+// DoctorWith is Doctor under an explicit anchor choice. Without pins, the
+// anchor is the trusted_keys roster committed at the audited branch's tip; a
+// roster warden cannot read stops it (§5), never "signers not judged".
+func (s *Service) DoctorWith(branch string, opts DoctorOptions) (domain.AuditReport, error) {
 	adoption, err := s.repo.ReadAdoption()
 	if err != nil {
 		return domain.AuditReport{}, err
@@ -68,17 +85,68 @@ func (s *Service) Doctor(branch string) (domain.AuditReport, error) {
 		neverPushed = true
 	}
 
-	report := domain.AuditReport{Adoption: adoption, Branch: branch, NeverPushed: neverPushed}
+	tipRef := ref
+	if neverPushed {
+		tipRef = branch
+	}
+	anchor, err := s.resolveAnchor(tipRef, opts)
+	if err != nil {
+		return domain.AuditReport{}, err
+	}
+
+	report := domain.AuditReport{Adoption: adoption, Branch: branch, NeverPushed: neverPushed, Anchor: anchor}
 	for _, sha := range shas {
-		report.Commits = append(report.Commits, s.classify(sha))
+		st := s.classify(sha, anchor)
+		st.SignersJudged = anchor.Judges()
+		report.Commits = append(report.Commits, st)
 	}
 	// Span coverage BEFORE reattestation: a commit published by a gated push is
 	// not a gap at all, so it should never be offered as something to reattest.
 	s.markCovered(&report)
 	s.markUnpushed(&report)
 	s.markPreSpanProvenance(&report)
-	s.markReattestable(&report)
+	s.markReattestable(&report, anchor)
 	return report, nil
+}
+
+// resolveAnchor is pins when given, else the roster committed at tipRef.
+func (s *Service) resolveAnchor(tipRef string, opts DoctorOptions) (domain.TrustAnchor, error) {
+	if len(opts.Keys) > 0 {
+		return domain.TrustAnchor{Source: domain.AnchorPins, Keys: opts.Keys}, nil
+	}
+	tip, err := s.repo.ResolveSHA(tipRef)
+	if err != nil {
+		return domain.TrustAnchor{}, fmt.Errorf("resolve %s to read its trusted_keys roster: %w", tipRef, err)
+	}
+	keys, err := s.TrustedKeysAt(tip)
+	if err != nil {
+		// A configuration warden cannot read is not a configuration without
+		// a roster: falling back to "signers not judged" would let a broken
+		// .warden.yaml turn the check off (ADR 0014 §5).
+		return domain.TrustAnchor{}, fmt.Errorf("cannot read the trusted_keys roster at %s: %w", shortSHA(tip), err)
+	}
+	if len(keys) == 0 {
+		if opts.RequireAnchor {
+			return domain.TrustAnchor{}, fmt.Errorf(
+				"no trust anchor: no trusted_keys roster at %s and no --key, so doctor would not judge signers (--require-anchor)", shortSHA(tip))
+		}
+		return domain.TrustAnchor{Source: domain.AnchorNone, At: tip}, nil
+	}
+	return domain.TrustAnchor{Source: domain.AnchorRoster, Keys: keys, At: tip}, nil
+}
+
+// signerRefusal says why an intact note is not evidence under anchor (ADR
+// 0014 row 3), or "" when its signer is anchored. A re-attestation whose
+// carried original holds under the anchor is evidence however it was signed
+// (row 7). A rechecked note earns no carried trust (carriedOriginalHolds).
+func (s *Service) signerRefusal(sha string, note *domain.RunRecord, anchor domain.TrustAnchor) string {
+	if note.SignedValidlyByAny(anchor.Keys) || s.carriedOriginalHolds(sha, note, anchor.Keys) {
+		return ""
+	}
+	if !note.Signed() {
+		return "unsigned"
+	}
+	return fmt.Sprintf("signed by a key outside the %s (%s)", anchor.Noun(), note.SignerFingerprint())
 }
 
 // markUnpushed annotates every un-noted commit when the branch has no
@@ -141,6 +209,11 @@ func (s *Service) markCovered(report *domain.AuditReport) {
 			continue
 		}
 		defect := rec.NoteDefect(c.SHA)
+		if defect == "" {
+			// Row 9 through row 3: under an anchor, a tip whose signer is
+			// not anchored proves its span no better than itself.
+			defect = c.SignerRefused
+		}
 		for _, sha := range covered {
 			j, isGap := gaps[sha]
 			if !isGap {
@@ -204,20 +277,31 @@ func (s *Service) markPreSpanProvenance(report *domain.AuditReport) {
 
 // classify gathers a commit's metadata and note, delegating the verified/intact
 // decision to the domain constructor.
-func (s *Service) classify(sha string) domain.CommitStatus {
+func (s *Service) classify(sha string, anchor domain.TrustAnchor) domain.CommitStatus {
 	author, date, subject, _ := s.repo.CommitMeta(sha)
 	note, err := s.repo.ReadNote(sha)
 	if err != nil {
 		note = nil
 	}
 	st := domain.NewCommitStatus(sha, author, date, subject, note)
+	var pins []string
+	if st.ChainIntact && anchor.Judges() {
+		// Row 3 comes before every other note state: if the signer is not
+		// anchored, nothing else in the note is evidence.
+		if st.SignerRefused = s.signerRefusal(sha, note, anchor); st.SignerRefused != "" {
+			return st
+		}
+		pins = anchor.Keys
+	}
 	if st.ChainIntact {
 		// Same rule verify applies (ADR 0011), so doctor and verify cannot
 		// tell two stories about one note.
 		if note.IsPlainReattest() {
 			st.NotRechecked, st.NotRecheckedWhy = s.notRecheckedWhy(sha, note, nil)
 		} else {
-			st.RecheckRefused = s.recheckObstacles(sha, note, nil, nil)
+			// Row 4: a rechecked note's signers are judged against the
+			// anchor when there is one.
+			st.RecheckRefused = s.recheckObstacles(sha, note, pins, nil)
 		}
 	}
 	return st
@@ -235,7 +319,7 @@ func (s *Service) classify(sha string) domain.CommitStatus {
 // per-commit search is O(unverified × noted) git invocations, which on a long
 // branch is the difference between a snappy doctor and one nobody runs.
 // It stays silent (no index, no annotation) when nothing is unverified.
-func (s *Service) markReattestable(report *domain.AuditReport) {
+func (s *Service) markReattestable(report *domain.AuditReport, anchor domain.TrustAnchor) {
 	var gaps []int
 	for i := range report.Commits {
 		// A commit a gated push already covers is not a gap: it needs no repair,
@@ -248,7 +332,7 @@ func (s *Service) markReattestable(report *domain.AuditReport) {
 	if len(gaps) == 0 {
 		return
 	}
-	index, untrusted := s.validatedTrees()
+	index, untrusted := s.validatedTrees(anchor)
 	if len(index) == 0 && len(untrusted) == 0 {
 		return
 	}
@@ -283,12 +367,19 @@ type untrustedSource struct{ commit, signer string }
 // a repair that reattest would then refuse, and must never point at an
 // untrusted note as if it were provenance. Ties keep the first match; any
 // tree-identical validated commit is an equally good source.
-func (s *Service) validatedTrees() (index map[string]string, untrusted map[string]untrustedSource) {
+//
+// Under an anchor (ADR 0014 §6) the trusted set is the anchor alone: this
+// machine's key is not added, so doctor never offers a source whose
+// re-attestation it would then refuse.
+func (s *Service) validatedTrees(anchor domain.TrustAnchor) (index map[string]string, untrusted map[string]untrustedSource) {
 	noted, err := s.repo.NotedCommits()
 	if err != nil {
 		return nil, nil
 	}
 	trusted := s.reattestTrustSet()
+	if anchor.Judges() {
+		trusted = anchor.Keys
+	}
 	index = make(map[string]string, len(noted))
 	untrusted = map[string]untrustedSource{}
 	for _, c := range noted {

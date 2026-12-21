@@ -493,6 +493,11 @@ Four distinctions do the work here:
   through a gate; warden just cannot say whose. It is reported as
   **unattributable**, naming the commit and the key, and is never offered as a
   reattest source. Trust the key if it is yours, or run the gate on the commit.
+  Once the branch tip commits a `trusted_keys` roster, the roster decides
+  ([ADR 0014](docs/adr/0014-doctor-judges-signers-under-a-roster.md)): such a
+  commit, and any note signed by a key the roster does not name, is
+  **untrusted** (unverified, still not a bypass). `doctor --key` pins signers
+  instead, and `doctor --require-anchor` refuses to run without either.
 - **A push whose record fails is not covered by it, and not a bypass either
   (ADR 0014).** A note whose signature does not verify was changed after it was
   signed, or forged; it is **defective**, as `warden verify` has always read

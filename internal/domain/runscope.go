@@ -189,6 +189,15 @@ func (r RunRecord) SignedByAny(keys []string) bool {
 	return false
 }
 
+// SignedValidlyByAny is what ADR 0014 §1 means by "signed by an anchored
+// key": the signature verifies over the record AND its key is one of keys.
+// SignedByAny alone compares fingerprints, and a record can carry an anchored
+// public key beside a signature that does not verify; every trust decision
+// uses this pair so the two halves cannot come apart at a call site.
+func (r RunRecord) SignedValidlyByAny(keys []string) bool {
+	return r.VerifySignature() && r.SignedByAny(keys)
+}
+
 // AnchorRequirement is what a full-scope anchor must match for an affected
 // selection to be measured from it (design 0006 §4).
 type AnchorRequirement struct {

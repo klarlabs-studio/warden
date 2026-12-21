@@ -189,6 +189,9 @@ type AuditCommit struct {
 	// defect. Such a commit is unverified, and not a bypass.
 	CoverRefusedBy  string `json:"cover_refused_by,omitempty"`
 	CoverRefusedWhy string `json:"cover_refused_why,omitempty"`
+	// SignerRefused says why an intact note is not evidence under the trust
+	// anchor (ADR 0014 row 3).
+	SignerRefused string `json:"signer_refused,omitempty"`
 }
 
 // StatusOutput describes the gate's installed state — what an agent needs to
@@ -350,6 +353,7 @@ func newAuditOutput(rep domain.AuditReport) AuditOutput {
 			RecheckRefused:   c.RecheckRefused,
 			CoverRefusedBy:   c.CoverRefusedBy,
 			CoverRefusedWhy:  c.CoverRefusedWhy,
+			SignerRefused:    c.SignerRefused,
 		})
 	}
 	return out

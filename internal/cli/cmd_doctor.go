@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/service"
 )
 
 // cmdDoctor handles `warden doctor`, auditing which commits since adoption carry
@@ -16,6 +17,8 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	branchFlag := fs.String("branch", "", "branch to audit (default: current)")
 	ci := fs.Bool("ci", false, "exit "+fmt.Sprint(exitDoctorDrift)+" on drift, so CI can tell drift from a doctor that could not run")
+	keyFlag := fs.String("key", "", "comma-separated signer key(s) or fingerprint(s) to judge signers against; replaces the trusted_keys roster at the tip")
+	requireAnchor := fs.Bool("require-anchor", false, "refuse to run (exit 1) when there is no trusted_keys roster at the tip and no --key, instead of reporting with signers unjudged")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -27,7 +30,7 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	report, err := svc.Doctor(*branchFlag)
+	report, err := svc.DoctorWith(*branchFlag, service.DoctorOptions{Keys: splitList(*keyFlag), RequireAnchor: *requireAnchor})
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -101,6 +104,10 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 			// a gate that was never reachable.
 			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNPUSHED (never pushed; the pre-push gate has not run)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40))
+		case c.GatedUntrusted():
+			// Row 12 (ADR 0014): under an anchor, gated only outside it.
+			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (%s, outside the %s)\n",
+				short(c.SHA), c.Date, truncate(c.Subject, 40), untrustedSourceLabel(c), r.Anchor.Noun())
 		case c.Unattributable() && c.UntrustedSourceFrom != "":
 			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNATTRIBUTABLE (%s)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), untrustedSourceLabel(c))
@@ -120,6 +127,7 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 	}
 	t := r.Counts()
 	_, _ = fmt.Fprint(w, summaryLine("", t))
+	_, _ = fmt.Fprintln(w, anchorLine(r.Anchor))
 	if r.NeverPushed {
 		_, _ = fmt.Fprintf(w, "branch %s has no remote-tracking ref: nothing here has been pushed, so the\n"+
 			"pre-push gate that writes the note has never run. These are not bypasses.\n", r.Branch)
@@ -161,6 +169,19 @@ func summaryLine(prefix string, t domain.Tally) string {
 	return s + "\n"
 }
 
+// anchorLine names what signers were judged against (ADR 0014 §5), so a
+// green run cannot be read as a trust check it never made.
+func anchorLine(a domain.TrustAnchor) string {
+	switch {
+	case a.Source == domain.AnchorPins:
+		return fmt.Sprintf("signers judged against %d pinned key(s)", len(a.Keys))
+	case a.Judges():
+		return fmt.Sprintf("signers judged against the roster at %s (%d trusted)", short(a.At), len(a.Keys))
+	default:
+		return "signers not judged: no trusted_keys roster and no --key"
+	}
+}
+
 // noteState renders the glyph and state of a commit that carries a note. An
 // intact note of an affected-scope run gets its own glyph: "✓" would read as
 // verified, and `warden verify` refuses that note by default.
@@ -168,6 +189,9 @@ func noteState(c *domain.CommitStatus) (glyph, state string) {
 	switch {
 	case !c.ChainIntact:
 		return "⚠", noteDefectLabel(c.NoteDefect)
+	case c.SignerRefused != "":
+		// Row 3 (ADR 0014): intact, but not evidence under the anchor.
+		return "✗", "chain-intact, NOT ANCHORED: " + c.SignerRefused + " (not verified)"
 	case len(c.RecheckRefused) > 0:
 		return "✗", "chain-intact, " + string(domain.ReasonRecheckRefused) + ": " + strings.Join(c.RecheckRefused, "; ") + " (not verified)"
 	case len(c.NotRechecked) > 0:

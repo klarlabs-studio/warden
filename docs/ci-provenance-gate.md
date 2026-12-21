@@ -249,6 +249,16 @@ It runs `warden doctor --ci`, which exits 3 on drift — distinct from exit 1, s
 a doctor that could not run at all (unadopted repo, shallow clone) fails loudly
 instead of being reported as tidy, actionable drift.
 
+**Signers ([ADR 0014](adr/0014-doctor-judges-signers-under-a-roster.md)).** When
+the branch tip commits a `trusted_keys` roster, doctor judges every note's signer
+against it: a note that is intact but unsigned or signed by a key the roster does
+not name is unverified (`NOT ANCHORED`), and so is the push span it claims. The
+`keys` input pins signers instead, as `verify --key` does. The last summary line
+always says what signers were judged against. A repository with a roster should
+set `require-anchor: "true"`: then a change that deletes the roster, or a
+`.warden.yaml` warden cannot read, fails the job as "could not run" instead of
+quietly turning the signer check off.
+
 ### Keeping the base branch green after a squash (`warden reattest`)
 
 The gate assures every merge, but the *squash commit itself* on the base branch

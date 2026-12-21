@@ -51,6 +51,23 @@ inputs:
       permanently ignored.
     required: false
     default: "true"
+  require-anchor:
+    description: >-
+      Fail (as "could not run", not as drift) when there is no trusted_keys
+      roster at the branch tip and no `keys`, instead of auditing with signers
+      unjudged (ADR 0014 §5). A repository that has a roster should turn this
+      on: a reviewed change that deletes the roster would otherwise turn
+      judging off silently. Needs a warden release that has
+      `doctor --require-anchor`.
+    required: false
+    default: "false"
+  keys:
+    description: >-
+      Comma-separated signer keys or fingerprints to judge signers against.
+      They replace the roster at the tip, as `verify --key` does (ADR 0014
+      §1). Empty: use the roster.
+    required: false
+    default: ""
   warden-version:
     description: "warden version to install (e.g. v0.26.0, or 'latest')."
     required: false
@@ -91,6 +108,10 @@ runs:
       run: |
         BRANCH_ARG=()
         if [ -n "${{ inputs.branch }}" ]; then BRANCH_ARG=(--branch "${{ inputs.branch }}"); fi
+        # Passed only when set, so the default works with releases that
+        # predate these flags.
+        if [ "${{ inputs.require-anchor }}" = "true" ]; then BRANCH_ARG+=(--require-anchor); fi
+        if [ -n "${{ inputs.keys }}" ]; then BRANCH_ARG+=(--key "${{ inputs.keys }}"); fi
 
         # --ci makes drift exit 3, so it is distinguishable from warden failing to
         # run at all (an unadopted repo, a shallow clone with no history). Both

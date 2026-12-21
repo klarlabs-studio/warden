@@ -597,6 +597,9 @@ func printEvidenceJSON(stdout, stderr io.Writer, e domain.Evidence) int {
 
 func stateOf(c *domain.CommitStatus) string {
 	switch {
+	case c.SignerRefused != "":
+		// Row 3 (ADR 0014): intact, but not evidence under the anchor.
+		return "exception"
 	case len(c.NotRechecked) > 0 && (c.ChainIntact || c.CoveredBy != ""):
 		return "reattested_not_rechecked"
 	case c.Affected && (c.ChainIntact || c.CoveredBy != ""):
@@ -730,7 +733,7 @@ func printEvidenceOSCAL(stdout, stderr io.Writer, e domain.Evidence) int {
 
 	for i := range e.Population {
 		c := &e.Population[i]
-		if !c.ChainIntact && c.CoveredBy == "" {
+		if (!c.ChainIntact && c.CoveredBy == "") || c.SignerRefused != "" {
 			continue // an unvouched commit is a finding, below, not an observation
 		}
 		steps := make([]string, 0, len(c.Steps))

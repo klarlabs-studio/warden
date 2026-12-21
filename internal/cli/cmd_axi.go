@@ -242,6 +242,9 @@ func axiAuditReport(report func(string) (domain.AuditReport, error), args []stri
 		if c.NoteDefect != "" {
 			m["note_defect"] = c.NoteDefect
 		}
+		if c.SignerRefused != "" {
+			m["signer_refused"] = c.SignerRefused
+		}
 		if c.CoverRefusedBy != "" {
 			m["cover_refused_by"], m["cover_refused_why"] = c.CoverRefusedBy, c.CoverRefusedWhy
 		}

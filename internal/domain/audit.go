@@ -35,6 +35,16 @@ type CommitStatus struct {
 	// A span that holds (CoveredBy) wins over one that does not.
 	CoverRefusedBy  string `json:"cover_refused_by,omitempty"`
 	CoverRefusedWhy string `json:"cover_refused_why,omitempty"`
+	// SignerRefused says why the commit's intact note is not evidence under
+	// the trust anchor (ADR 0014 row 3): "unsigned", or "signed by a key
+	// outside the roster (FP)". Set only when signers are judged, and never
+	// for a re-attestation whose carried original holds under the anchor.
+	SignerRefused string `json:"signer_refused,omitempty"`
+	// SignersJudged records that the commit was classified under a trust
+	// anchor (ADR 0014 §1). It decides row 12: a gap whose tree was gated
+	// only under an unanchored key is unverified under an anchor, and
+	// unattributable without one (#488).
+	SignersJudged bool `json:"signers_judged,omitempty"`
 	// PreSpanProvenance marks a gap whose surrounding provenance was written by a
 	// warden too old to record a push span.
 	//
@@ -127,7 +137,8 @@ func (c CommitStatus) Reattestable() bool {
 // Commit states.
 //
 // The predicates below PARTITION every commit: exactly one of HasNote, Covered,
-// CoverRefused, Reattestable, Unpushed, Unattributable and Bypassed holds. That is not
+// CoverRefused, Reattestable, Unpushed, Unattributable, GatedUntrusted and
+// Bypassed holds. That is not
 // decoration — the fleet rollup sums the buckets, so an overlap double-counts
 // and a hole loses a commit entirely. TestCommitStates_Partition enforces it
 // across every combination of the underlying fields, which is what made it safe
@@ -161,14 +172,23 @@ func (c CommitStatus) Unpushed() bool {
 
 // Unattributable reports whether this commit's status cannot be determined from
 // what this machine can rely on: the provenance around it predates push spans
-// (PreSpanProvenance), or its tree was gated only under a key this machine
-// does not trust (UntrustedSourceFrom, #485).
+// (PreSpanProvenance), or, with no trust anchor, its tree was gated only under
+// a key this machine does not trust (UntrustedSourceFrom, #485).
 func (c CommitStatus) Unattributable() bool {
 	return !c.HasNote && !c.Covered() && !c.CoverRefused() && !c.Reattestable() && !c.Unpushed() && c.unattributableReason()
 }
 
 func (c CommitStatus) unattributableReason() bool {
-	return c.PreSpanProvenance || c.UntrustedSourceFrom != ""
+	return c.PreSpanProvenance || (c.UntrustedSourceFrom != "" && !c.SignersJudged)
+}
+
+// GatedUntrusted reports ADR 0014 row 12: under a trust anchor, a gap whose
+// exact tree was gated only under a key outside the anchor. The anchor says
+// which signers count, and none of them gated it, so it is unverified. It is
+// not a bypass: a gate did run on the content.
+func (c CommitStatus) GatedUntrusted() bool {
+	return !c.HasNote && !c.Covered() && !c.CoverRefused() && !c.Reattestable() && !c.Unpushed() &&
+		!c.PreSpanProvenance && c.UntrustedSourceFrom != "" && c.SignersJudged
 }
 
 // Bypassed reports whether this commit demonstrably went round the gate: no
@@ -183,7 +203,8 @@ func (c CommitStatus) unattributableReason() bool {
 // called a bypass if the absence of a span is EVIDENCE, and it is only evidence
 // once warden was capable of writing one — and had the chance.
 func (c CommitStatus) Bypassed() bool {
-	return !c.HasNote && !c.Covered() && !c.CoverRefused() && !c.Reattestable() && !c.Unpushed() && !c.unattributableReason()
+	return !c.HasNote && !c.Covered() && !c.CoverRefused() && !c.Reattestable() && !c.Unpushed() &&
+		!c.PreSpanProvenance && c.UntrustedSourceFrom == ""
 }
 
 // NewCommitStatus classifies a commit from its metadata and optional note.
@@ -228,8 +249,46 @@ func NewCommitStatus(sha, author, date, subject string, note *RunRecord) CommitS
 // would resolve.
 const AdoptionRoot = "root"
 
+// AnchorSource names where a report's trust anchor came from (ADR 0014 §1).
+type AnchorSource string
+
+const (
+	// AnchorNone: no roster at the tip and no pins. Signers are not judged.
+	AnchorNone AnchorSource = "none"
+	// AnchorRoster: trusted_keys as committed at the audited branch's tip.
+	AnchorRoster AnchorSource = "roster"
+	// AnchorPins: keys given out of band (doctor --key); they replace the
+	// roster, as in verify.
+	AnchorPins AnchorSource = "pins"
+)
+
+// TrustAnchor is the set of keys a report judged signers against (ADR 0014
+// §1). This machine's key is never part of it: in CI that key is the
+// runner's, and it would vouch for itself.
+type TrustAnchor struct {
+	Source AnchorSource
+	Keys   []string
+	// At is the commit the roster was read at; empty for pins.
+	At string
+}
+
+// Judges reports whether signers are judged at all.
+func (a TrustAnchor) Judges() bool {
+	return a.Source != AnchorNone && a.Source != "" && len(a.Keys) > 0
+}
+
+// Noun names the anchor in a refusal: "roster" or "pinned keys".
+func (a TrustAnchor) Noun() string {
+	if a.Source == AnchorPins {
+		return "pinned keys"
+	}
+	return "roster"
+}
+
 // AuditReport summarizes provenance for a branch since adoption (§9).
 type AuditReport struct {
+	// Anchor is what signers were judged against (ADR 0014 §1).
+	Anchor TrustAnchor
 	// Adoption is the commit the audit starts after, or AdoptionRoot.
 	Adoption string
 	Branch   string
@@ -304,6 +363,10 @@ func (r AuditReport) Counts() Tally {
 	for i := range r.Commits {
 		c := &r.Commits[i]
 		switch {
+		case c.HasNote && c.ChainIntact && c.SignerRefused != "":
+			// Row 3 precedes every other note state: under an anchor, a
+			// note from an unanchored signer is first of all untrusted.
+			t.Unverified++
 		case c.HasNote && c.ChainIntact && len(c.RecheckRefused) > 0:
 			t.Unverified++
 		case c.HasNote && c.ChainIntact && len(c.NotRechecked) > 0:
@@ -323,7 +386,7 @@ func (r AuditReport) Counts() Tally {
 			t.Covered++
 		case c.Unpushed(), c.Unattributable():
 			t.Unknown++
-		default: // CoverRefused, Reattestable or Bypassed: unverified either way
+		default: // CoverRefused, Reattestable, GatedUntrusted or Bypassed: unverified
 			t.Unverified++
 		}
 	}

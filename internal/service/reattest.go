@@ -96,7 +96,7 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 	if err != nil {
 		return ReattestResult{}, fmt.Errorf("tree of %s: %w", target, err)
 	}
-	trust := s.reattestTrustSet()
+	trust := s.reattestSourceSet()
 	if len(trust) == 0 {
 		// No local key AND no roster: there is nothing this run could recognize as
 		// a validated source, so it would search the whole history and report
@@ -296,7 +296,7 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 		if err != nil {
 			continue
 		}
-		source, srcRec, err := s.treeEqualSource(target, tree, s.reattestTrustSet())
+		source, srcRec, err := s.treeEqualSource(target, tree, s.reattestSourceSet())
 		if err != nil || source == "" {
 			continue // the sweep would write nothing here
 		}
@@ -363,6 +363,22 @@ func (s *Service) reattestTrustSet() []string {
 		set = append(set, s.signer.Fingerprint())
 	}
 	return set
+}
+
+// reattestSourceSet is whose notes a re-attestation may carry (ADR 0014 §6).
+// Under a roster it is the roster alone: doctor judges against the roster,
+// so a source signed only by this machine's key would yield a note doctor
+// refuses. Without a roster it is this machine's key, as before. The machine
+// key stays in exactly one place, reattestTrustSet, which decides whether a
+// re-attestation already written still holds, so a sweep terminates.
+func (s *Service) reattestSourceSet() []string {
+	if cfg, err := s.Config(); err == nil && len(cfg.TrustedKeys) > 0 {
+		return cfg.TrustedKeys
+	}
+	if s.signer != nil {
+		return []string{s.signer.Fingerprint()}
+	}
+	return nil
 }
 
 // treeEqualSource finds a commit (other than target) whose tree SHA equals

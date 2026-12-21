@@ -12,7 +12,7 @@ import (
 func doctorReport(s *Service, shas ...string) domain.AuditReport {
 	rep := domain.AuditReport{}
 	for _, sha := range shas {
-		rep.Commits = append(rep.Commits, s.classify(sha))
+		rep.Commits = append(rep.Commits, s.classify(sha, domain.TrustAnchor{}))
 	}
 	s.markCovered(&rep)
 	return rep

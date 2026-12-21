@@ -119,6 +119,9 @@ type auditCommit struct {
 	// whose note does not hold (ADR 0014 row 9); CoverRefusedWhy is its defect.
 	CoverRefusedBy  string `json:"cover_refused_by,omitempty"`
 	CoverRefusedWhy string `json:"cover_refused_why,omitempty"`
+	// SignerRefused says why an intact note is not evidence under the trust
+	// anchor (ADR 0014 row 3).
+	SignerRefused string `json:"signer_refused,omitempty"`
 }
 
 // printAuditJSON marshals the report into the export shape. generated_at is a
@@ -148,7 +151,7 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 			// exported validated=true — in the compliance artifact, of all places.
 			// An affected-scope note attests a partial check, which verify
 			// refuses by default: not validated.
-			Validated:           c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0 && len(c.RecheckRefused) == 0,
+			Validated:           c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0 && len(c.RecheckRefused) == 0 && c.SignerRefused == "",
 			ChainIntact:         c.ChainIntact,
 			RunID:               c.RunID,
 			Steps:               c.Steps,
@@ -160,6 +163,7 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 			NoteDefect:          c.NoteDefect,
 			CoverRefusedBy:      c.CoverRefusedBy,
 			CoverRefusedWhy:     c.CoverRefusedWhy,
+			SignerRefused:       c.SignerRefused,
 		})
 	}
 	enc := json.NewEncoder(stdout)
@@ -209,6 +213,7 @@ func printAuditText(w io.Writer, r domain.AuditReport) {
 		}
 	}
 	_, _ = fmt.Fprint(w, summaryLine("summary: ", r.Counts()))
+	_, _ = fmt.Fprintln(w, "  "+anchorLine(r.Anchor))
 }
 
 // printAuditMarkdown renders a table plus a summary line, suitable for pasting
@@ -246,6 +251,7 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 			short(c.SHA), c.Date, truncate(c.Subject, 40), status, run)
 	}
 	_, _ = fmt.Fprint(w, "\n**Summary:** "+summaryLine("", r.Counts()))
+	_, _ = fmt.Fprintln(w, "\n"+anchorLine(r.Anchor)+".")
 }
 
 // untrustedSourceLabel names where a gap's tree was gated and by which key

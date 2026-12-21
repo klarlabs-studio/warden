@@ -338,7 +338,7 @@ func TestRechecked_RangeAndDoctorReadTheSameVerdict(t *testing.T) {
 			if v.SHA != f.c {
 				t.Fatalf("range verdicts end at %s, want C", v.SHA)
 			}
-			st := f.svc.classify(f.c)
+			st := f.svc.classify(f.c, domain.TrustAnchor{})
 			tally := domain.AuditReport{Commits: []domain.CommitStatus{st}}.Counts()
 			if tc.valid {
 				if v.Reason != "" || len(st.RecheckRefused) > 0 || tally.Verified != 1 {

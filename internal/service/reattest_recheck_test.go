@@ -329,7 +329,7 @@ func TestVerifyRange_ReattestationWithCommitScopedSteps(t *testing.T) {
 func TestDoctor_ClassifiesPartialReattestation(t *testing.T) {
 	f := newSquashFixture(t, msgLintConfig, "test", "commit-msg")
 	f.writeLegacyPartial(t)
-	st := f.svc.classify(f.c)
+	st := f.svc.classify(f.c, domain.TrustAnchor{})
 	if !st.HasNote || !st.ChainIntact || !slices.Equal(st.NotRechecked, []domain.StepName{"commit-msg"}) {
 		t.Fatalf("classify(C) = %+v, want an intact note with NotRechecked [commit-msg]", st)
 	}

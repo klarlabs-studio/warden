@@ -163,7 +163,7 @@ func (e Evidence) Exceptions() []Exception {
 		c := &e.Population[i]
 		// A refused rechecked note is intact and still vouches for nothing:
 		// the tally counts it unverified, so it is an exception here too.
-		if (c.ChainIntact || c.CoveredBy != "") && len(c.RecheckRefused) == 0 {
+		if (c.ChainIntact || c.CoveredBy != "") && len(c.RecheckRefused) == 0 && c.SignerRefused == "" {
 			continue
 		}
 		out = append(out, Exception{
@@ -193,6 +193,9 @@ type Exception struct {
 
 func exceptionReason(c *CommitStatus) string {
 	switch {
+	case c.SignerRefused != "":
+		// Row 3 (ADR 0014): intact, but not by a signer the anchor names.
+		return "note present and intact, but " + c.SignerRefused + ", so it is not evidence under the trust anchor"
 	case len(c.RecheckRefused) > 0:
 		return string(ReasonRecheckRefused) + ": the note claims a re-run warden cannot stand behind: " + strings.Join(c.RecheckRefused, "; ")
 	case c.CoverRefused():
@@ -202,6 +205,9 @@ func exceptionReason(c *CommitStatus) string {
 			"), so nothing proves this commit was gated"
 	case c.NoRemoteRef:
 		return "never pushed — the pre-push gate was never reachable for this commit"
+	case c.GatedUntrusted():
+		// Row 12 (ADR 0014): under an anchor, gated only by a key outside it.
+		return fmt.Sprintf("its exact tree was gated at %s, but signed by key %s, which the trust anchor does not name", c.UntrustedSourceFrom, c.UntrustedSigner)
 	case c.UntrustedSourceFrom != "" && !c.Reattestable():
 		return fmt.Sprintf("unattributable — its exact tree was gated at %s, but signed by key %s, which this machine does not trust; "+
 			"pin the key (--key) or add it to the roster if it is yours, or run the gate on this commit", c.UntrustedSourceFrom, c.UntrustedSigner)
@@ -228,6 +234,9 @@ func exceptionReason(c *CommitStatus) string {
 
 func exceptionRemedy(c *CommitStatus) string {
 	switch {
+	case c.SignerRefused != "", c.GatedUntrusted():
+		// ADR 0014 §7: the fixes are a reviewed roster change, a re-gate, or a pin.
+		return "add the key to trusted_keys in a reviewed change if it is yours, run the gate on " + shortSHA(c.SHA) + ", or pass --key"
 	case len(c.RecheckRefused) > 0:
 		return "run the gate on " + shortSHA(c.SHA)
 	case c.HasNote && c.NoteDefect == DefectSignatureInvalid:
@@ -299,6 +308,12 @@ func (e Evidence) Digest() string {
 		}
 		if c.CoverRefusedBy != "" {
 			row += "|cover-refused:" + c.CoverRefusedBy + ":" + c.CoverRefusedWhy
+		}
+		if c.SignerRefused != "" {
+			row += "|signer-refused:" + c.SignerRefused
+		}
+		if c.GatedUntrusted() {
+			row += "|gated-untrusted:" + c.UntrustedSourceFrom
 		}
 		if len(c.RecheckRefused) > 0 {
 			row += "|recheck-refused:" + strings.Join(c.RecheckRefused, ";")
