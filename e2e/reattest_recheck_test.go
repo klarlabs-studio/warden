@@ -145,16 +145,17 @@ func TestGoldenFleet_SquashOfACommitScopedGateIsNotProven(t *testing.T) {
 		t.Fatalf("a refused re-attestation wrote a note:\n%s", out)
 	}
 
-	// With no note, the squash is the gap it was: unverified. (fleet runs
-	// with a config dir that does not hold the key that proved the head, so
-	// it cannot tell the content was gated; how it labels such a gap is not
-	// this test's concern, only that it is no proof and no partial one.)
+	// With no note, the squash is the gap it was: unverified. fleet runs with
+	// a config dir that does not trust the key that proved the head, so the
+	// gap is unattributable (#485): its tree was gated, under a key fleet
+	// cannot vouch for. Not a bypass, and not a repair fleet may advertise.
 	if out, code := s.run("verify", "--commit", squash, "--key", fp); code == 0 {
 		t.Fatalf("verify of the squash passed with no note\n%s", out)
 	}
 	got := s.classify()
-	if got.Commits != 2 || got.Verified != 1 || got.NotRechecked != 0 || got.Bypassed+got.Reattestable != 1 {
-		t.Errorf("fleet = %+v: want the squash an unverified gap, neither proven nor partially re-attested", got)
+	if got.Commits != 2 || got.Verified != 1 || got.NotRechecked != 0 ||
+		got.Unattributable != 1 || got.Bypassed != 0 || got.Reattestable != 0 {
+		t.Errorf("fleet = %+v: want the squash an unattributable gap, neither proven, partially re-attested nor bypassed", got)
 	}
 
 	// The fix the refusal names: run the gate on the squash commit. Its
