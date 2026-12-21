@@ -161,7 +161,9 @@ func (e Evidence) Exceptions() []Exception {
 	var out []Exception
 	for i := range e.Population {
 		c := &e.Population[i]
-		if c.ChainIntact || c.CoveredBy != "" {
+		// A refused rechecked note is intact and still vouches for nothing:
+		// the tally counts it unverified, so it is an exception here too.
+		if (c.ChainIntact || c.CoveredBy != "") && len(c.RecheckRefused) == 0 {
 			continue
 		}
 		out = append(out, Exception{
@@ -191,6 +193,8 @@ type Exception struct {
 
 func exceptionReason(c *CommitStatus) string {
 	switch {
+	case len(c.RecheckRefused) > 0:
+		return string(ReasonRecheckRefused) + ": the note claims a re-run warden cannot stand behind: " + strings.Join(c.RecheckRefused, "; ")
 	case c.NoRemoteRef:
 		return "never pushed — the pre-push gate was never reachable for this commit"
 	case c.UntrustedSourceFrom != "" && !c.Reattestable():
@@ -217,6 +221,8 @@ func exceptionReason(c *CommitStatus) string {
 
 func exceptionRemedy(c *CommitStatus) string {
 	switch {
+	case len(c.RecheckRefused) > 0:
+		return "run the gate on " + shortSHA(c.SHA)
 	case c.ReattestableFrom != "":
 		return "warden reattest --commit " + shortSHA(c.SHA) + " --push"
 	case c.NoRemoteRef:
@@ -279,6 +285,9 @@ func (e Evidence) Digest() string {
 				names[i] = string(st)
 			}
 			row += "|not-rechecked:" + strings.Join(names, ",")
+		}
+		if len(c.RecheckRefused) > 0 {
+			row += "|recheck-refused:" + strings.Join(c.RecheckRefused, ";")
 		}
 		rows = append(rows, row)
 	}

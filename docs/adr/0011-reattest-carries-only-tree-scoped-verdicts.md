@@ -1,6 +1,6 @@
 # ADR 0011 — A re-attestation carries only tree-scoped verdicts
 
-- Status: **Accepted**
+- Status: **Accepted**; amended by ADR 0013: reattest no longer writes the partial (`not_rechecked`) note, and a rechecked note re-matches the rules against the commit's own diff (§3)
 - Date: 2026-12-15
 - Issue: #436 (folds in #435), #439. Throughput milestone.
 

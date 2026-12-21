@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"sort"
+	"strings"
 
 	"go.klarlabs.de/axi/toon"
 
@@ -98,6 +99,9 @@ func axiVerify(f facade, args []string, stdout, stderr io.Writer) int {
 		}
 		if len(rec.NotRechecked) > 0 {
 			out["not_rechecked"] = stepList(rec.NotRechecked)
+		}
+		if len(rec.RecheckRefused) > 0 {
+			out["recheck_refused"] = strings.Join(rec.RecheckRefused, "; ")
 		}
 	}
 	if code := emitTOON(stdout, stderr, out); code != 0 {

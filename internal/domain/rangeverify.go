@@ -61,6 +61,10 @@ const (
 	// reached for this commit, so the note proves nothing about it. The fix is
 	// to run the gate on this commit.
 	ReasonNotRechecked VerifyReason = "not-rechecked"
+	// ReasonRecheckRefused: the note is a rechecked re-attestation (ADR
+	// 0013) that does not hold: NotRecheckedWhy names every condition it
+	// failed, recomputed by the verifier. It proves nothing about the commit.
+	ReasonRecheckRefused VerifyReason = "recheck-refused"
 )
 
 // CommitVerdict is one commit's provenance outcome in a range gate. Reason is

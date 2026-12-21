@@ -365,6 +365,12 @@ func printVerify(w io.Writer, res service.VerifyResult, pinned bool) {
 			"attestation, not a record of a CI run\n", short(res.SHA))
 		return
 	}
+	// A rechecked note (ADR 0013) that does not hold: name every reason
+	// verify recomputed. Its steps did run; something else failed.
+	if res.Record != nil && !res.Record.IsPlainReattest() && len(res.RecheckWhy) > 0 {
+		_, _ = fmt.Fprintf(w, "unverified %s — %s: %s\n", short(res.SHA), domain.ReasonRecheckRefused, strings.Join(res.RecheckWhy, "; "))
+		return
+	}
 	// Refused only because it re-attests commit-scoped verdicts that never
 	// ran on this commit (ADR 0011). The reason names the steps and the fix.
 	if res.RecheckRefused {
@@ -453,6 +459,8 @@ func reasonHint(r domain.VerifyReason) string {
 		return "provenance is sound, but the note does not conform to a required compliance profile"
 	case domain.ReasonAffectedScope:
 		return "provenance is sound, but the note attests an affected-scope run (per-workspace checks for the affected workspaces only), which is not accepted as a full validation; a push span it covers is refused with it"
+	case domain.ReasonRecheckRefused:
+		return "recheck-refused: the note is a rechecked re-attestation (ADR 0013) that does not hold; each reason follows"
 	case domain.ReasonNotRechecked:
 		return "provenance is sound, but the note re-attests a tree-identical commit's run whose commit-scoped steps never ran on this commit (ADR 0011); run the gate on this commit"
 	case domain.ReasonForgeAuthored:
@@ -507,6 +515,11 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 		_, _ = fmt.Fprintf(w, "  ✗ %s — %s\n", short(v.SHA), reasonHint(v.Reason))
 		for _, f := range v.ProfileFailures {
 			_, _ = fmt.Fprintf(w, "      %s\n", f)
+		}
+		if v.Reason == domain.ReasonRecheckRefused {
+			for _, why := range v.NotRecheckedWhy {
+				_, _ = fmt.Fprintf(w, "      %s\n", why)
+			}
 		}
 		if len(v.NotRechecked) > 0 {
 			_, _ = fmt.Fprintf(w, "      %s\n", service.NotRecheckedReason(v.SHA, v.NotRechecked, v.NotRecheckedWhy...))
@@ -844,6 +857,9 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 		out.Failures = nil
 	case res.ScopeRefused:
 		out.Failures = append(out.Failures, string(domain.ReasonAffectedScope))
+	}
+	if !res.Validated && res.Record != nil && !res.Record.IsPlainReattest() && len(res.RecheckWhy) > 0 {
+		out.Failures = append(out.Failures, string(domain.ReasonRecheckRefused)+": "+strings.Join(res.RecheckWhy, "; "))
 	}
 	if !res.Validated && len(res.NotRechecked) > 0 {
 		out.NotRechecked = res.NotRechecked

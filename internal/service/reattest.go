@@ -20,15 +20,33 @@ type ReattestResult struct {
 	// RecheckWhy says why a step declared tree_safe is in NotRechecked (see
 	// VerifyResult.RecheckWhy).
 	RecheckWhy []string
-	// Refused reports that a note was due but none was written, because the
-	// note would have carried commit-scoped verdicts and this machine has no
-	// key to sign the record of that (see Reattest).
+	// Refused reports that a note was due but none was written: the source
+	// run had commit-scoped steps and they could not be re-run on Target
+	// (ADR 0013), or this machine has no key to sign the record of a re-run.
+	// RecheckWhy says why.
 	Refused bool
+	// Rechecked names the commit-scoped steps re-run on Target, when the
+	// note written is a rechecked one (ADR 0013).
+	Rechecked []domain.StepName
+	// RecheckRefused names why Target's existing rechecked note is not a
+	// proof of it (AlreadyHad), as verify recomputes it.
+	RecheckRefused []string
 }
 
 // Proven reports whether Target now carries a note that proves it.
 func (r ReattestResult) Proven() bool {
-	return (r.Wrote || r.AlreadyHad) && len(r.NotRechecked) == 0
+	return (r.Wrote || r.AlreadyHad) && !r.Refused && len(r.NotRechecked) == 0 && len(r.RecheckRefused) == 0
+}
+
+// ReattestOptions are the caller's choices for a re-attestation.
+type ReattestOptions struct {
+	// Push publishes the note.
+	Push bool
+	// Runner is the runner identity the caller declares (ADR 0010 §4). A
+	// source run with commit-scoped steps is re-attested only by re-running
+	// them, which needs its tree scope to match this machine's fingerprint,
+	// runner included (ADR 0013 §2); without one, it is refused.
+	Runner string
 }
 
 // Reattest gives an un-noted commit a provenance note by carrying over the note
@@ -42,6 +60,12 @@ func (r ReattestResult) Proven() bool {
 // machine's key and marked ReattestedFrom, so it is trusted-signed under the
 // roster and transparently a re-attestation.
 func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) {
+	return s.ReattestWith(commitish, ReattestOptions{Push: push})
+}
+
+// ReattestWith is Reattest with the caller's options (see ReattestOptions).
+func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (ReattestResult, error) {
+	push := opts.Push
 	_ = s.repo.FetchNotes(s.remote) // best-effort; the source note may live on the remote
 
 	target, err := s.repo.ResolveSHA(commitish)
@@ -55,7 +79,12 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		// needs publishing. Returning here without pushing would report success
 		// while the note stays local forever.
 		had := ReattestResult{Target: target, AlreadyHad: true}
-		had.NotRechecked, had.RecheckWhy = s.notRecheckedWhy(target, rec, nil)
+		if rec.IsPlainReattest() {
+			had.NotRechecked, had.RecheckWhy = s.notRecheckedWhy(target, rec, nil)
+		} else {
+			had.Rechecked = rec.Rechecked
+			had.RecheckRefused = s.recheckObstacles(target, rec, s.reattestTrustSet(), nil)
+		}
 		if push {
 			if err := s.repo.PushNotes(s.remote); err != nil {
 				return had, fmt.Errorf("note not published: %w", err)
@@ -95,7 +124,13 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 		// Unsigned, the note would pass an older warden's unpinned verify on
 		// Attests alone. Write nothing rather than something an older
 		// verifier would accept.
+		why = append(why, "this machine has no signing key, and the record of a re-run must be signed")
 		return ReattestResult{Target: target, Source: source, NotRechecked: uncarried, RecheckWhy: why, Refused: true}, nil
+	}
+	if len(uncarried) > 0 {
+		// The commit-scoped verdicts are re-reached for target, or nothing is
+		// written (ADR 0013): the partial note of ADR 0011 is gone.
+		return s.reattestByRerun(target, source, srcRec, uncarried, why, opts)
 	}
 
 	rec := *srcRec
@@ -190,6 +225,13 @@ func (s *Service) Reattest(commitish string, push bool) (ReattestResult, error) 
 // commits produce no output for over ten minutes, which is indistinguishable
 // from a hang and is the point most people reach for Ctrl-C.
 func (s *Service) ReattestAll(branch string, push bool, onProgress func(sha string, n, total int)) ([]ReattestResult, error) {
+	return s.ReattestAllWith(branch, ReattestOptions{Push: push}, onProgress)
+}
+
+// ReattestAllWith is ReattestAll with the caller's options: Runner lets the
+// sweep re-run commit-scoped steps (ADR 0013); Push publishes once, after.
+func (s *Service) ReattestAllWith(branch string, opts ReattestOptions, onProgress func(sha string, n, total int)) ([]ReattestResult, error) {
+	push := opts.Push
 	report, err := s.Doctor(branch)
 	if err != nil {
 		return nil, err
@@ -209,7 +251,7 @@ func (s *Service) ReattestAll(branch string, push bool, onProgress func(sha stri
 			onProgress(sha, i+1, len(gaps))
 		}
 		// Push per-commit is suppressed: one push after the batch beats N.
-		res, err := s.Reattest(sha, false)
+		res, err := s.ReattestWith(sha, ReattestOptions{Runner: opts.Runner})
 		if err != nil {
 			return out, fmt.Errorf("re-attest %s: %w", sha[:min(12, len(sha))], err)
 		}

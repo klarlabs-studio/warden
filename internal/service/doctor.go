@@ -200,7 +200,11 @@ func (s *Service) classify(sha string) domain.CommitStatus {
 	if st.ChainIntact {
 		// Same rule verify applies (ADR 0011), so doctor and verify cannot
 		// tell two stories about one note.
-		st.NotRechecked, st.NotRecheckedWhy = s.notRecheckedWhy(sha, note, nil)
+		if note.IsPlainReattest() {
+			st.NotRechecked, st.NotRecheckedWhy = s.notRecheckedWhy(sha, note, nil)
+		} else {
+			st.RecheckRefused = s.recheckObstacles(sha, note, nil, nil)
+		}
 	}
 	return st
 }

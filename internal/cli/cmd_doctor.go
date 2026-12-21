@@ -163,6 +163,8 @@ func noteState(c *domain.CommitStatus) (glyph, state string) {
 	switch {
 	case !c.ChainIntact:
 		return "⚠", noteDefectLabel(c.NoteDefect)
+	case len(c.RecheckRefused) > 0:
+		return "✗", "chain-intact, " + string(domain.ReasonRecheckRefused) + ": " + strings.Join(c.RecheckRefused, "; ") + " (not verified)"
 	case len(c.NotRechecked) > 0:
 		return "~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it"
 	case c.Affected:
