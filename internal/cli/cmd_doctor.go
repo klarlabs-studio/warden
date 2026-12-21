@@ -91,8 +91,8 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 			_, _ = fmt.Fprintf(w, "  ✓ %s  %s  %s  (covered by the gated push %s)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy))
 		case c.CoverRefused():
-			// Pushed through the gate, but the only record of that is a span
-			// tip whose note fails (ADR 0014 row 9). Not covered, not a bypass.
+			// A push record claims it was gated, but the record's proof fails
+			// (ADR 0014 row 9). Not covered, and not called a bypass.
 			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (%s)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), coverRefusedLabel(c))
 		case c.Unpushed():

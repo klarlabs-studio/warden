@@ -153,6 +153,9 @@ func (s *Service) markCovered(report *domain.AuditReport) {
 				continue
 			}
 			report.Commits[j].CoveredBy = c.SHA
+			// A span that holds wins over one that does not, in whichever
+			// order the tips are reached: a covered commit carries no refusal.
+			report.Commits[j].CoverRefusedBy, report.Commits[j].CoverRefusedWhy = "", ""
 			// A span inherits its tip's scope: the commits an affected
 			// run published were checked no more fully than its tip.
 			report.Commits[j].MarkAffected(rec)

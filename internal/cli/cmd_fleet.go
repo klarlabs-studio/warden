@@ -108,9 +108,11 @@ type fleetReport struct {
 	// Defective counts commits whose note does not attest them — verify refuses
 	// these, so counting them as verified had the rollup contradicting the gate.
 	Defective int `json:"defective"`
-	// Untrusted counts commits that went through the gate but whose only proof
-	// does not hold (ADR 0014 §7): today, a commit in the push span of a note
-	// whose signature does not verify (row 9). Unverified, and not a bypass.
+	// Untrusted counts commits a push record claims were gated, where that
+	// record's proof fails (ADR 0014 §7): today, a commit in the push span of
+	// a note whose signature does not verify (row 9). Nothing proves they were
+	// gated, so they are unverified; the record claims they were, so they are
+	// not counted as bypassed either.
 	Untrusted int `json:"untrusted"`
 	// BypassRate is Bypassed/Commits as a percentage, rounded to one decimal.
 	BypassRate float64 `json:"bypass_rate"`

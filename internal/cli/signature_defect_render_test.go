@@ -13,7 +13,7 @@ import (
 // sigDefectReport is a push whose tip note was edited after it was signed
 // (ADR 0014 row 2), so the commit its span claims is cover-refused (row 9),
 // above a verified anchor. The branch was never pushed by name, which must
-// not turn the cover-refused commit into "unpushed": it went through the gate.
+// not turn the cover-refused commit into "unpushed": a push record claims it.
 func sigDefectReport() domain.AuditReport {
 	day := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC).Format(time.RFC3339)
 	return domain.AuditReport{Branch: "main", Adoption: "adopt000000000", Commits: []domain.CommitStatus{

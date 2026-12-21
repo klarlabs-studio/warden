@@ -29,8 +29,9 @@ type CommitStatus struct {
 	CoveredBy string `json:"covered_by,omitempty"`
 	// CoverRefusedBy names a push tip whose note claims this commit's span
 	// but does not hold (ADR 0014 row 9): its signature does not verify. The
-	// commit went out through the gate, so it is no bypass; its only witness
-	// fails, so it is not covered either. CoverRefusedWhy is the tip's defect.
+	// push record claims the commit was gated, so it is not called a bypass;
+	// that record's proof fails, so it is not covered either: nothing proves
+	// it was gated. CoverRefusedWhy is the tip's defect.
 	// A span that holds (CoveredBy) wins over one that does not.
 	CoverRefusedBy  string `json:"cover_refused_by,omitempty"`
 	CoverRefusedWhy string `json:"cover_refused_why,omitempty"`
@@ -144,9 +145,9 @@ func (c CommitStatus) Covered() bool { return !c.HasNote && c.CoveredBy != "" }
 
 // CoverRefused reports whether this commit's only push span is claimed by a
 // note that does not hold (ADR 0014 row 9; see CoverRefusedBy). It outranks
-// every gap state: the commit was pushed through the gate, and calling it
-// reattestable, unpushed, unattributable or bypassed would hide that the
-// gate's own record of it fails.
+// every gap state: a push record claims the commit was gated, and calling it
+// reattestable, unpushed, unattributable or bypassed would hide that this
+// claim exists and that its proof fails.
 func (c CommitStatus) CoverRefused() bool {
 	return !c.HasNote && !c.Covered() && c.CoverRefusedBy != ""
 }

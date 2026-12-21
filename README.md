@@ -496,8 +496,9 @@ Four distinctions do the work here:
 - **A push whose record fails is not covered by it, and not a bypass either
   (ADR 0014).** A note whose signature does not verify was changed after it was
   signed, or forged; it is **defective**, as `warden verify` has always read
-  it. The commits in its push span are counted as **untrusted**: they went
-  through the gate, but their only proof fails.
+  it. The commits in its push span are counted as **untrusted**: the push
+  record claims they were gated, but its proof fails, so nothing shows they
+  were.
 - **A branch that was never pushed cannot have bypassed a *push* gate.** With no
   remote-tracking ref, nothing ever reached pre-push, which is what writes the
   note. Those commits are reported as **unpushed**, not as bypasses. On the same

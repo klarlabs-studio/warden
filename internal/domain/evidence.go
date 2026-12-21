@@ -196,9 +196,9 @@ func exceptionReason(c *CommitStatus) string {
 	case len(c.RecheckRefused) > 0:
 		return string(ReasonRecheckRefused) + ": the note claims a re-run warden cannot stand behind: " + strings.Join(c.RecheckRefused, "; ")
 	case c.CoverRefused():
-		// Before NoRemoteRef: the commit WAS pushed through the gate; the only
-		// record of that fails, which is the finding (ADR 0014 row 9).
-		return "pushed inside the span of " + shortSHA(c.CoverRefusedBy) + ", whose note does not hold (" + c.CoverRefusedWhy +
+		// Before NoRemoteRef: a push record claims the commit was gated, and
+		// its proof fails, which is the finding (ADR 0014 row 9).
+		return "claimed by the push span of " + shortSHA(c.CoverRefusedBy) + ", whose note does not hold (" + c.CoverRefusedWhy +
 			"), so nothing proves this commit was gated"
 	case c.NoRemoteRef:
 		return "never pushed — the pre-push gate was never reachable for this commit"
