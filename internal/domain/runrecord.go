@@ -320,6 +320,12 @@ const (
 	// moved the content to a new SHA and the note stayed with the old one. It is
 	// not evidence that anyone altered anything.
 	DefectUnbound = "note is bound to a different commit"
+	// DefectSignatureInvalid: the record carries a signature that does not
+	// verify over its payload (ADR 0014 §2). It was changed after it was
+	// signed, or forged; no trust anchor is needed to see that. `warden verify`
+	// has always refused such a note. Checked after the attestation defects,
+	// so a note a rebase left behind is still named for that.
+	DefectSignatureInvalid = "signature does not verify"
 	// DefectUnbindable: the record names NO commit at all — CommitSHA is empty.
 	//
 	// Written by a warden from before records were commit-bound (the invariant
@@ -361,6 +367,27 @@ func (r RunRecord) AttestDefect(sha string) string {
 	default:
 		return ""
 	}
+}
+
+// Holds reports whether the record is a proof of sha that doctor can count:
+// it attests sha, and a signature it carries verifies. An unsigned record
+// holds as far as it goes: it makes no claim about a signer. Who signed is a
+// separate question, asked only under a trust anchor (ADR 0014 §1).
+func (r RunRecord) Holds(sha string) bool {
+	return r.NoteDefect(sha) == ""
+}
+
+// NoteDefect names why the record does not hold for sha, or "" when it does:
+// an attestation defect first (AttestDefect), then a signature that is
+// present and does not verify.
+func (r RunRecord) NoteDefect(sha string) string {
+	if d := r.AttestDefect(sha); d != "" {
+		return d
+	}
+	if r.Signed() && !r.VerifySignature() {
+		return DefectSignatureInvalid
+	}
+	return ""
 }
 
 // VerifySignature reports whether the record's signature is a valid ed25519

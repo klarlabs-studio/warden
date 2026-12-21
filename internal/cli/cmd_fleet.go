@@ -108,6 +108,10 @@ type fleetReport struct {
 	// Defective counts commits whose note does not attest them — verify refuses
 	// these, so counting them as verified had the rollup contradicting the gate.
 	Defective int `json:"defective"`
+	// Untrusted counts commits that went through the gate but whose only proof
+	// does not hold (ADR 0014 §7): today, a commit in the push span of a note
+	// whose signature does not verify (row 9). Unverified, and not a bypass.
+	Untrusted int `json:"untrusted"`
 	// BypassRate is Bypassed/Commits as a percentage, rounded to one decimal.
 	BypassRate float64 `json:"bypass_rate"`
 }
@@ -154,6 +158,8 @@ type fleetRepo struct {
 	// `warden verify` about the same commit. Its own bucket, so the buckets keep
 	// summing to the commit count now that Verified excludes them.
 	Defective int `json:"defective"`
+	// Untrusted: see fleetReport.Untrusted.
+	Untrusted int `json:"untrusted"`
 	// NeverPushed reports that the repo itself has no remote-tracking ref, which
 	// is why Unpushed is non-zero.
 	NeverPushed bool `json:"never_pushed,omitempty"`
@@ -235,6 +241,7 @@ func surveyFleet(paths []string, branch string) fleetReport {
 		rep.Unattributable += r.Unattributable
 		rep.Unpushed += r.Unpushed
 		rep.Defective += r.Defective
+		rep.Untrusted += r.Untrusted
 	}
 	if rep.Commits > 0 {
 		rep.BypassRate = round1(float64(rep.Bypassed) / float64(rep.Commits) * 100)
@@ -285,6 +292,8 @@ func surveyRepo(path, branch string) fleetRepo {
 			r.Unpushed++
 		case report.Commits[i].Unattributable():
 			r.Unattributable++
+		case report.Commits[i].CoverRefused():
+			r.Untrusted++
 		}
 	}
 	return r
@@ -333,6 +342,9 @@ func printFleet(w io.Writer, rep fleetReport) {
 		}
 		if rep.Defective > 0 {
 			_, _ = fmt.Fprintf(w, ", %d with a defective note", rep.Defective)
+		}
+		if rep.Untrusted > 0 {
+			_, _ = fmt.Fprintf(w, ", %d untrusted (pushed under a note that fails)", rep.Untrusted)
 		}
 		_, _ = fmt.Fprint(w, "\n\n")
 	} else {

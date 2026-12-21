@@ -191,6 +191,7 @@ type fleetCounts struct {
 	Unattributable int  `json:"unattributable"`
 	Unpushed       int  `json:"unpushed"`
 	Defective      int  `json:"defective"`
+	Untrusted      int  `json:"untrusted"`
 }
 
 // A multi-commit push: warden validates ONE tree — the tip's — and vouches for
@@ -301,7 +302,7 @@ func TestGoldenFleet_BucketsAccountForEveryCommit(t *testing.T) {
 	g.git("push", "--no-verify", "origin", "main")
 
 	got := g.classify()
-	sum := got.Verified + got.Covered + got.Bypassed + got.Reattestable + got.Unattributable + got.Unpushed + got.Defective
+	sum := got.Verified + got.Covered + got.Bypassed + got.Reattestable + got.Unattributable + got.Unpushed + got.Defective + got.Untrusted
 	if sum != got.Commits {
 		t.Errorf("buckets sum to %d but there are %d commits since adoption (%+v)", sum, got.Commits, got)
 	}
@@ -333,7 +334,7 @@ func TestGoldenFleet_ARepoThatNeverPushedIsNotBypassed(t *testing.T) {
 	if got.Unpushed != 3 {
 		t.Errorf("unpushed = %d, want 3: the commits must be positively accounted for, not merely uncounted", got.Unpushed)
 	}
-	sum := got.Verified + got.Covered + got.Bypassed + got.Reattestable + got.Unattributable + got.Unpushed + got.Defective
+	sum := got.Verified + got.Covered + got.Bypassed + got.Reattestable + got.Unattributable + got.Unpushed + got.Defective + got.Untrusted
 	if sum != got.Commits {
 		t.Errorf("buckets sum to %d but there are %d commits (%+v)", sum, got.Commits, got)
 	}
@@ -549,7 +550,7 @@ func TestGoldenFleet_RenderedSummaryAccountsForEveryCommit(t *testing.T) {
 	// Sum every "<n> <bucket>" pair in the line, so a bucket added to the report
 	// and forgotten in the renderer reads as a shortfall rather than as nothing.
 	sum := 0
-	pairs := regexp.MustCompile(`(\d+) (verified|covered by a gated push|bypassed|reattestable|unattributable|unpushed|with a defective note)`)
+	pairs := regexp.MustCompile(`(\d+) (verified|covered by a gated push|bypassed|reattestable|unattributable|unpushed|with a defective note|untrusted)`)
 	for _, m := range pairs.FindAllStringSubmatch(line, -1) {
 		n, err := strconv.Atoi(m[1])
 		if err != nil {

@@ -111,8 +111,12 @@ func (s *Service) markUnpushed(r *domain.AuditReport) {
 // forever, and anything counting from doctor (notably `fleet status`) reported
 // them as BYPASSED — inflating the one number meant to trigger an intervention.
 //
-// The covering note must itself attest its own commit, exactly as in the range
-// gate: a span must not be a cheaper path to "verified" than a note is.
+// The covering note must itself hold for its own commit, exactly as in the range
+// gate: a span must not be a cheaper path to "verified" than a note is. A note
+// that attests its commit but whose signature does not verify (ADR 0014 row 9)
+// covers nothing; its span commits are marked CoverRefusedBy instead, so they
+// read as what they are rather than falling through to "bypassed". They stay
+// gaps, so a span that does hold can still cover them.
 func (s *Service) markCovered(report *domain.AuditReport) {
 	gaps := map[string]int{}
 	for i := range report.Commits {
@@ -136,9 +140,16 @@ func (s *Service) markCovered(report *domain.AuditReport) {
 		if err != nil {
 			continue
 		}
+		defect := rec.NoteDefect(c.SHA)
 		for _, sha := range covered {
 			j, isGap := gaps[sha]
 			if !isGap {
+				continue
+			}
+			if defect != "" {
+				if report.Commits[j].CoverRefusedBy == "" {
+					report.Commits[j].CoverRefusedBy, report.Commits[j].CoverRefusedWhy = c.SHA, defect
+				}
 				continue
 			}
 			report.Commits[j].CoveredBy = c.SHA
@@ -182,7 +193,7 @@ func (s *Service) markPreSpanProvenance(report *domain.AuditReport) {
 			seenNote = true
 			continue
 		}
-		if seenNote && preSpan && !c.Covered() {
+		if seenNote && preSpan && !c.Covered() && !c.CoverRefused() {
 			c.PreSpanProvenance = true
 		}
 	}
@@ -227,7 +238,7 @@ func (s *Service) markReattestable(report *domain.AuditReport) {
 		// A commit a gated push already covers is not a gap: it needs no repair,
 		// and marking it reattestable would put it in two states at once, which
 		// double-counts it in any tally that sums the buckets.
-		if !report.Commits[i].HasNote && !report.Commits[i].Covered() {
+		if !report.Commits[i].HasNote && !report.Commits[i].Covered() && !report.Commits[i].CoverRefused() {
 			gaps = append(gaps, i)
 		}
 	}

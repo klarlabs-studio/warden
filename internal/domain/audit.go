@@ -27,6 +27,13 @@ type CommitStatus struct {
 	// commit inside a trusted span was published by a gated push and is NOT a
 	// bypass, even though it carries no note of its own.
 	CoveredBy string `json:"covered_by,omitempty"`
+	// CoverRefusedBy names a push tip whose note claims this commit's span
+	// but does not hold (ADR 0014 row 9): its signature does not verify. The
+	// commit went out through the gate, so it is no bypass; its only witness
+	// fails, so it is not covered either. CoverRefusedWhy is the tip's defect.
+	// A span that holds (CoveredBy) wins over one that does not.
+	CoverRefusedBy  string `json:"cover_refused_by,omitempty"`
+	CoverRefusedWhy string `json:"cover_refused_why,omitempty"`
 	// PreSpanProvenance marks a gap whose surrounding provenance was written by a
 	// warden too old to record a push span.
 	//
@@ -113,13 +120,13 @@ func (c *CommitStatus) MarkAffected(rec *RunRecord) {
 // a validated commit already covers — i.e. the gap is recoverable rather than a
 // real hole in the history.
 func (c CommitStatus) Reattestable() bool {
-	return !c.HasNote && !c.Covered() && c.ReattestableFrom != ""
+	return !c.HasNote && !c.Covered() && !c.CoverRefused() && c.ReattestableFrom != ""
 }
 
 // Commit states.
 //
 // The predicates below PARTITION every commit: exactly one of HasNote, Covered,
-// Reattestable, Unpushed, Unattributable and Bypassed holds. That is not
+// CoverRefused, Reattestable, Unpushed, Unattributable and Bypassed holds. That is not
 // decoration — the fleet rollup sums the buckets, so an overlap double-counts
 // and a hole loses a commit entirely. TestCommitStates_Partition enforces it
 // across every combination of the underlying fields, which is what made it safe
@@ -135,11 +142,20 @@ func (c CommitStatus) Reattestable() bool {
 // makes about a multi-commit push.
 func (c CommitStatus) Covered() bool { return !c.HasNote && c.CoveredBy != "" }
 
+// CoverRefused reports whether this commit's only push span is claimed by a
+// note that does not hold (ADR 0014 row 9; see CoverRefusedBy). It outranks
+// every gap state: the commit was pushed through the gate, and calling it
+// reattestable, unpushed, unattributable or bypassed would hide that the
+// gate's own record of it fails.
+func (c CommitStatus) CoverRefused() bool {
+	return !c.HasNote && !c.Covered() && c.CoverRefusedBy != ""
+}
+
 // Unpushed reports whether this commit sits on a branch that was never pushed,
 // so the pre-push gate that writes the note never had an opportunity to run.
 // See NoRemoteRef.
 func (c CommitStatus) Unpushed() bool {
-	return !c.HasNote && !c.Covered() && !c.Reattestable() && c.NoRemoteRef
+	return !c.HasNote && !c.Covered() && !c.CoverRefused() && !c.Reattestable() && c.NoRemoteRef
 }
 
 // Unattributable reports whether this commit's status cannot be determined from
@@ -147,7 +163,7 @@ func (c CommitStatus) Unpushed() bool {
 // (PreSpanProvenance), or its tree was gated only under a key this machine
 // does not trust (UntrustedSourceFrom, #485).
 func (c CommitStatus) Unattributable() bool {
-	return !c.HasNote && !c.Covered() && !c.Reattestable() && !c.Unpushed() && c.unattributableReason()
+	return !c.HasNote && !c.Covered() && !c.CoverRefused() && !c.Reattestable() && !c.Unpushed() && c.unattributableReason()
 }
 
 func (c CommitStatus) unattributableReason() bool {
@@ -166,7 +182,7 @@ func (c CommitStatus) unattributableReason() bool {
 // called a bypass if the absence of a span is EVIDENCE, and it is only evidence
 // once warden was capable of writing one — and had the chance.
 func (c CommitStatus) Bypassed() bool {
-	return !c.HasNote && !c.Covered() && !c.Reattestable() && !c.Unpushed() && !c.unattributableReason()
+	return !c.HasNote && !c.Covered() && !c.CoverRefused() && !c.Reattestable() && !c.Unpushed() && !c.unattributableReason()
 }
 
 // NewCommitStatus classifies a commit from its metadata and optional note.
@@ -182,9 +198,12 @@ func NewCommitStatus(sha, author, date, subject string, note *RunRecord) CommitS
 	cs.Steps = note.StepsRun
 	// "Intact" now requires the note to actually attest THIS commit — an intact
 	// but unbound or transplanted note (or a hand-forged `{}`) no longer counts.
-	cs.ChainIntact = note.Attests(sha)
+	//
+	// A signature that is present must also verify (ADR 0014 §2): a note
+	// edited after it was signed is a defect, as `warden verify` reads it.
+	cs.NoteDefect = note.NoteDefect(sha)
+	cs.ChainIntact = cs.NoteDefect == ""
 	if !cs.ChainIntact {
-		cs.NoteDefect = note.AttestDefect(sha)
 		return cs
 	}
 	cs.MarkAffected(note)
@@ -303,7 +322,7 @@ func (r AuditReport) Counts() Tally {
 			t.Covered++
 		case c.Unpushed(), c.Unattributable():
 			t.Unknown++
-		default: // Reattestable or Bypassed: a real gap either way
+		default: // CoverRefused, Reattestable or Bypassed: unverified either way
 			t.Unverified++
 		}
 	}
