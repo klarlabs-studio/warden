@@ -19,6 +19,16 @@ All notable changes to warden are documented here. The format follows
   `cover_refused_why` per commit. An unsigned note is unchanged. Measured
   before release on every adopted repository: 0 of 8,866 notes have an
   invalid signature, so this changes no existing verdict there.
+- **Evidence and audit agree with doctor on every commit (#493).** `evidence
+  --format json` exported a commit whose rechecked note is refused (ADR 0013)
+  as `"state": "verified"` while listing it under `exceptions`, and `--format
+  oscal` recorded it as an observation that it "passed the configured gate".
+  Both now treat it as the exception it is. `audit --format markdown` called a
+  span-covered commit `unverified`, and audit text and markdown called unpushed
+  and pre-span commits "no warden note" and an untrusted-source squash
+  `UNVERIFIED`, where doctor says covered, `UNPUSHED` and `UNATTRIBUTABLE`.
+  doctor and audit now render these from one label, and a new
+  `CommitStatus.Verified` predicate is the one "verified" every surface reads.
 - **`warden reattest --runner ID` re-runs the commit-scoped steps (#435,
   ADR 0013).** When a squash reproduces a gated PR head whose gate had
   commit-scoped steps (a message lint, `credentials`, a delta scan, an agent
