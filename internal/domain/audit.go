@@ -277,13 +277,15 @@ const (
 type TrustAnchor struct {
 	Source AnchorSource
 	Keys   []string
+	// Retired are roster keys that may vouch only up to a commit (§3).
+	Retired []RetiredKey
 	// At is the commit the roster was read at; empty for pins.
 	At string
 }
 
 // Judges reports whether signers are judged at all.
 func (a TrustAnchor) Judges() bool {
-	return a.Source != AnchorNone && a.Source != "" && len(a.Keys) > 0
+	return a.Source != AnchorNone && a.Source != "" && (len(a.Keys) > 0 || len(a.Retired) > 0)
 }
 
 // Noun names the anchor in a refusal: "roster" or "pinned keys".

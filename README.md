@@ -247,6 +247,21 @@ trusted_keys:
   - 3a76a2b850d0e957   # add yours with `warden key show`; inspect with `warden key list`
 ```
 
+To rotate a key without re-gating everything it signed, move it to
+`retired_keys` with the last commit it may vouch for. Its notes stay verified
+on that commit and its ancestors and are refused on any later one. Deleting a
+key outright refuses everything it signed: use that for a key that may be
+compromised. See [key rotation](docs/key-rotation.md); commit the field only
+once every warden that reads the repository knows it.
+
+```yaml
+trusted_keys:
+  - 9f04c1d2e3b4a5f6   # the new key
+retired_keys:
+  - key: 3a76a2b850d0e957
+    last_signed: 2c9e1f0a7b3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f   # full commit id
+```
+
 ### When a note can't be signed
 
 Signing is best-effort: an unwritable config dir, a malformed key file or a
@@ -497,7 +512,9 @@ Four distinctions do the work here:
   ([ADR 0014](docs/adr/0014-doctor-judges-signers-under-a-roster.md)): such a
   commit, and any note signed by a key the roster does not name, is
   **untrusted** (unverified, still not a bypass). `doctor --key` pins signers
-  instead, and `doctor --require-anchor` refuses to run without either.
+  instead, and `doctor --require-anchor` refuses to run without either. To
+  rotate a key without re-gating its history, retire it with `last_signed`
+  ([key rotation](docs/key-rotation.md)).
 - **A push whose record fails is not covered by it, and not a bypass either
   (ADR 0014).** A note whose signature does not verify was changed after it was
   signed, or forged; it is **defective**, as `warden verify` has always read

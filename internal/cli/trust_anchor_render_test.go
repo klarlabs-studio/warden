@@ -60,6 +60,8 @@ func TestTrustAnchor_LineNamesEveryAnchor(t *testing.T) {
 		{domain.TrustAnchor{Source: domain.AnchorPins, Keys: []string{"a", "b"}}, "signers judged against 2 pinned key(s)"},
 		{domain.TrustAnchor{Source: domain.AnchorRoster, Keys: []string{"a"}, At: "abcdef1234567"}, "against the roster at abcdef123456 (1 trusted)"},
 		{domain.TrustAnchor{Source: domain.AnchorNone}, "signers not judged: no trusted_keys roster and no --key"},
+		{domain.TrustAnchor{Source: domain.AnchorRoster, Keys: []string{"a"}, At: "abcdef1234567",
+			Retired: []domain.RetiredKey{{Key: "b", LastSigned: "c"}}}, "(1 trusted, 1 retired)"},
 		{domain.TrustAnchor{}, "signers not judged"},
 	} {
 		if got := anchorLine(tc.a); !strings.Contains(got, tc.want) {

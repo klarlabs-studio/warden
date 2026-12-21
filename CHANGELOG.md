@@ -6,6 +6,16 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`retired_keys`: rotate a signing key without re-gating history (#489,
+  ADR 0014 §3).** A roster entry `retired_keys: [{key, last_signed}]` keeps a
+  retired key's notes verified on `last_signed` and its ancestors and refuses
+  them on any later commit; deleting a key outright still refuses everything
+  it signed (revocation). The bound is commit ancestry, never a timestamp.
+  doctor, audit, evidence, fleet and reattest all apply it, and doctor's
+  anchor line counts retired keys. Through `extends:`, retired keys union and
+  the base's bound wins. See `docs/key-rotation.md`, including the residual
+  risk of retiring rather than revoking. **Upgrade note:** release first,
+  config second: an older warden refuses the new field.
 - **Behaviour change: doctor judges signers against the roster at the tip
   (#489, ADR 0014 §1, §4–§6).** When the audited branch's tip commits a
   `trusted_keys` roster, `doctor`, `audit`, `evidence`, `fleet`, `axi` and MCP
