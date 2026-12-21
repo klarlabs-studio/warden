@@ -236,6 +236,9 @@ func axiAuditReport(report func(string) (domain.AuditReport, error), args []stri
 		if c.ReattestableFrom != "" {
 			m["reattestable_from"] = c.ReattestableFrom
 		}
+		if c.UntrustedSourceFrom != "" {
+			m["untrusted_source_from"], m["untrusted_signer"] = c.UntrustedSourceFrom, c.UntrustedSigner
+		}
 		if c.Affected {
 			m["scope"] = c.Scope
 		}

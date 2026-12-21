@@ -197,6 +197,9 @@ func exceptionReason(c *CommitStatus) string {
 		return string(ReasonRecheckRefused) + ": the note claims a re-run warden cannot stand behind: " + strings.Join(c.RecheckRefused, "; ")
 	case c.NoRemoteRef:
 		return "never pushed — the pre-push gate was never reachable for this commit"
+	case c.UntrustedSourceFrom != "" && !c.Reattestable():
+		return fmt.Sprintf("unattributable — its exact tree was gated at %s, but signed by key %s, which this machine does not trust; "+
+			"pin the key (--key) or add it to the roster if it is yours, or run the gate on this commit", c.UntrustedSourceFrom, c.UntrustedSigner)
 	case c.PreSpanProvenance:
 		return "unattributable — gated by a warden too old to record a push span, so a gated intermediate commit and a bypass are indistinguishable"
 	case c.HasNote && c.NoteDefect == DefectUnbindable:

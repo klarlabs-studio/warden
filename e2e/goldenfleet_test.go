@@ -251,8 +251,15 @@ func TestGoldenFleet_ANoVerifyPushIsStillABypass(t *testing.T) {
 	g.commit("gated")
 	g.gate()
 
-	// Now sneak one past the gate entirely.
-	g.commit("snuck past")
+	// Now sneak one past the gate entirely, with content the gate never saw.
+	// (An empty commit would reproduce the gated tree: its content WAS
+	// gated, so it is not this case. It read as a bypass only because this
+	// harness signs each run with a key the observer does not trust; #485.)
+	if err := os.WriteFile(filepath.Join(g.dir, "snuck.txt"), []byte("never gated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.git("add", "snuck.txt")
+	g.git("commit", "--no-verify", "-m", "snuck past")
 	g.git("push", "--no-verify", "origin", "main")
 
 	got := g.classify()

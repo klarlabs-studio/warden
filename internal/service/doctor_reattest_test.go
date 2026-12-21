@@ -85,6 +85,13 @@ func TestService_DoctorIgnoresUntrustedSource(t *testing.T) {
 		if c.SHA == b && c.Reattestable() {
 			t.Fatalf("untrusted note must not be advertised as a source: %+v", c)
 		}
+		// #485: but the content was gated, so b names the source and the key
+		// and is not a bypass. (This fixture has no remote, so b is unpushed;
+		// TestUntrustedSource_IsUnattributableNotBypassed covers the state.)
+		if c.SHA == b && (c.Bypassed() || c.UntrustedSourceFrom != a || c.UntrustedSigner == "") {
+			t.Fatalf("b: bypassed %v, source %q, signer %q; want the source %s and its signer, no bypass",
+				c.Bypassed(), c.UntrustedSourceFrom, c.UntrustedSigner, a)
+		}
 	}
 	// And reattest agrees — doctor's silence is not a false negative.
 	res, err := svc.Reattest(b, false)
@@ -622,5 +629,41 @@ func TestService_KeylessReattestIsStableAcrossSweeps(t *testing.T) {
 		if p.Target == target {
 			t.Fatalf("plan should not keep proposing an already-good commit: %+v", plan)
 		}
+	}
+}
+
+// #485's evidence is a validly signed gate run. An unsigned note, or the
+// record of an external run (ADR 0003, a weaker claim), is not: no source is
+// named, and the gap keeps the classification it had.
+func TestService_DoctorUntrustedSourceNeedsASignedGateRun(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, note := range map[string]func(sha string) domain.RunRecord{
+		"unsigned": func(sha string) domain.RunRecord { return attestRecord(sha, "rA") },
+		"external run": func(sha string) domain.RunRecord {
+			rec := attestRecord(sha, "rA")
+			rec.ExternalRun = &domain.ExternalRunRef{Provider: "github-actions", RunID: "1"}
+			return sign(t, rec, pub, priv)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, svc := initAdopted(t)
+			a := commit(t, dir, svc, "A")
+			b := commit(t, dir, svc, "B") // tree-identical to a
+			if err := svc.Repo().WriteNote(a, note(a)); err != nil {
+				t.Fatal(err)
+			}
+			report, err := svc.Doctor("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range report.Commits {
+				if c.SHA == b && c.UntrustedSourceFrom != "" {
+					t.Errorf("b: untrusted source %q; want none", c.UntrustedSourceFrom)
+				}
+			}
+		})
 	}
 }
