@@ -26,6 +26,14 @@ All notable changes to warden are documented here. The format follows
   reads only version 1, so it reuses nothing from a version 2 scope (it reads
   the note as an ordinary proof of its own commit), and it refuses a rechecked
   note; upgrade verifiers before relying on either.
+- **Gate steps no longer inherit the descriptors warden was started with
+  (#486).** Go opens warden's own files close-on-exec, but a descriptor the
+  parent process left open (a shell, git, a CI runner, an agent harness)
+  reached every step, and a step runs repository code. On Unix, warden now
+  marks every inherited descriptor above stderr close-on-exec at start, so
+  steps and every other child get only stdin, stdout and stderr. One
+  consequence: a GNU make jobserver passed through warden no longer reaches a
+  step that runs make, which then warns and runs serially.
 - **A squash gated under a key you do not trust no longer reads as a bypass
   (#485).** `doctor`, `fleet`, `audit`, `evidence` and `axi` called a commit
   "bypassed" when its exact tree had been gated and signed, but by a key the
