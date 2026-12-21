@@ -18,3 +18,21 @@ func TestRecheckRefusedReachesMCPOutputs(t *testing.T) {
 		t.Errorf("audit output = %+v", a.Commits)
 	}
 }
+
+// ADR 0014 rows 2 and 9 reach the MCP audit output: the tip's defect and the
+// refused cover are named, not left for an agent to infer from chain_intact.
+func TestSignatureDefectReachesMCPOutputs(t *testing.T) {
+	a := newAuditOutput(domain.AuditReport{Commits: []domain.CommitStatus{
+		{SHA: "tip", HasNote: true, NoteDefect: domain.DefectSignatureInvalid},
+		{SHA: "mid", CoverRefusedBy: "tip", CoverRefusedWhy: domain.DefectSignatureInvalid},
+	}})
+	if a.Commits[0].NoteDefect != domain.DefectSignatureInvalid {
+		t.Errorf("tip = %+v", a.Commits[0])
+	}
+	if a.Commits[1].CoverRefusedBy != "tip" || a.Commits[1].CoverRefusedWhy != domain.DefectSignatureInvalid {
+		t.Errorf("mid = %+v", a.Commits[1])
+	}
+	if a.Unverified != 2 || a.Defective != 1 || a.Covered != 0 {
+		t.Errorf("counts = %+v", a)
+	}
+}

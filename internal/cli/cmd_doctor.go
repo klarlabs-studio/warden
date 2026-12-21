@@ -90,6 +90,11 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 			// as UNVERIFIED read as "never checked" and was simply wrong.
 			_, _ = fmt.Fprintf(w, "  ✓ %s  %s  %s  (covered by the gated push %s)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.CoveredBy))
+		case c.CoverRefused():
+			// Pushed through the gate, but the only record of that is a span
+			// tip whose note fails (ADR 0014 row 9). Not covered, not a bypass.
+			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (%s)\n",
+				short(c.SHA), c.Date, truncate(c.Subject, 40), coverRefusedLabel(c))
 		case c.Unpushed():
 			// The pre-push gate is what writes the note, and this branch never
 			// reached it. Reporting these as bypasses accused someone of evading
@@ -139,7 +144,7 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 func summaryLine(prefix string, t domain.Tally) string {
 	s := fmt.Sprintf("%s%d verified, %d unverified since adoption", prefix, t.Verified, t.Unverified)
 	if t.Defective > 0 {
-		s += fmt.Sprintf(" (%d of them carry a note that does not attest the commit)", t.Defective)
+		s += fmt.Sprintf(" (%d of them carry a note that does not hold: unbound, broken, empty or with a signature that does not verify)", t.Defective)
 	}
 	if t.Covered > 0 {
 		s += fmt.Sprintf("; %d covered by a gated push span", t.Covered)
@@ -191,11 +196,19 @@ func noteDefectLabel(defect string) string {
 		return "PRE-BINDING (note names no commit; written before warden 0.10 bound records to commits — not recoverable)"
 	case domain.DefectNoEvidence:
 		return "NO EVIDENCE (note records no steps)"
+	case domain.DefectSignatureInvalid:
+		return "SIGNATURE INVALID (note changed after it was signed, or forged)"
 	default:
 		// An unrecognized defect must still read as "do not trust this", never as
 		// a blank that looks like a pass.
 		return "UNVERIFIED"
 	}
+}
+
+// coverRefusedLabel says why a commit in a push span is not covered by it: the
+// span's tip note does not hold (ADR 0014 row 9).
+func coverRefusedLabel(c *domain.CommitStatus) string {
+	return "in the push span of " + short(c.CoverRefusedBy) + ", whose note fails: " + c.CoverRefusedWhy
 }
 
 // adoptionLabel renders an adoption point for people. An audit that starts at

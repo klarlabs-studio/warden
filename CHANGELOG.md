@@ -6,6 +6,19 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **Behaviour change: doctor refuses a note whose signature does not verify
+  (#489, ADR 0014 §2).** A note that carries a signature which does not
+  verify over its payload was changed after it was signed, or forged.
+  `warden verify` has always refused it; `doctor`, `audit`, `evidence`,
+  `fleet`, `axi` and MCP counted it verified. It is now defective, with the
+  reason `signature does not verify`, and `doctor --ci` exits 3 on it. The
+  commits in such a note's push span are no longer covered by it (ADR 0014
+  row 9): they read as unverified, naming the tip whose note fails, never as
+  bypassed. `fleet` counts them in a new `untrusted` column; `audit --format
+  json`, `axi` and MCP gain `note_defect`, `cover_refused_by` and
+  `cover_refused_why` per commit. An unsigned note is unchanged. Measured
+  before release on every adopted repository: 0 of 8,866 notes have an
+  invalid signature, so this changes no existing verdict there.
 - **`warden reattest --runner ID` re-runs the commit-scoped steps (#435,
   ADR 0013).** When a squash reproduces a gated PR head whose gate had
   commit-scoped steps (a message lint, `credentials`, a delta scan, an agent

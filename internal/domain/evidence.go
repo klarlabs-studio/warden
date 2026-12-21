@@ -195,6 +195,11 @@ func exceptionReason(c *CommitStatus) string {
 	switch {
 	case len(c.RecheckRefused) > 0:
 		return string(ReasonRecheckRefused) + ": the note claims a re-run warden cannot stand behind: " + strings.Join(c.RecheckRefused, "; ")
+	case c.CoverRefused():
+		// Before NoRemoteRef: the commit WAS pushed through the gate; the only
+		// record of that fails, which is the finding (ADR 0014 row 9).
+		return "pushed inside the span of " + shortSHA(c.CoverRefusedBy) + ", whose note does not hold (" + c.CoverRefusedWhy +
+			"), so nothing proves this commit was gated"
 	case c.NoRemoteRef:
 		return "never pushed — the pre-push gate was never reachable for this commit"
 	case c.UntrustedSourceFrom != "" && !c.Reattestable():
@@ -208,6 +213,8 @@ func exceptionReason(c *CommitStatus) string {
 		// find these among them and wonder why nobody has acted.
 		return "a run was recorded, but by a warden that predates commit binding (0.10, 2026-07-05), " +
 			"so nothing ties it to this commit; not recoverable"
+	case c.HasNote && c.NoteDefect == DefectSignatureInvalid:
+		return "note present, but its signature does not verify: it was changed after it was signed, or forged"
 	case c.HasNote && c.NoteDefect != "":
 		return "note present but does not attest the commit: " + c.NoteDefect
 	case c.ReattestableFrom != "":
@@ -223,6 +230,10 @@ func exceptionRemedy(c *CommitStatus) string {
 	switch {
 	case len(c.RecheckRefused) > 0:
 		return "run the gate on " + shortSHA(c.SHA)
+	case c.HasNote && c.NoteDefect == DefectSignatureInvalid:
+		return "find out how the note changed after signing, then run the gate on " + shortSHA(c.SHA)
+	case c.CoverRefused():
+		return "find out how the note on " + shortSHA(c.CoverRefusedBy) + " changed after signing, then run the gate on " + shortSHA(c.SHA)
 	case c.ReattestableFrom != "":
 		return "warden reattest --commit " + shortSHA(c.SHA) + " --push"
 	case c.NoRemoteRef:
@@ -285,6 +296,9 @@ func (e Evidence) Digest() string {
 				names[i] = string(st)
 			}
 			row += "|not-rechecked:" + strings.Join(names, ",")
+		}
+		if c.CoverRefusedBy != "" {
+			row += "|cover-refused:" + c.CoverRefusedBy + ":" + c.CoverRefusedWhy
 		}
 		if len(c.RecheckRefused) > 0 {
 			row += "|recheck-refused:" + strings.Join(c.RecheckRefused, ";")

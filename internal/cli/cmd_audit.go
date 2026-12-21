@@ -112,6 +112,13 @@ type auditCommit struct {
 	// without their having run on this commit (ADR 0011). Such a commit
 	// exports validated=false: verify refuses its note.
 	NotRechecked []domain.StepName `json:"not_rechecked,omitempty"`
+	// NoteDefect names why the commit's note does not hold, e.g. "signature
+	// does not verify" (ADR 0014 §2). Omitted when the note holds or is absent.
+	NoteDefect string `json:"note_defect,omitempty"`
+	// CoverRefusedBy names the push tip whose span claims this commit but
+	// whose note does not hold (ADR 0014 row 9); CoverRefusedWhy is its defect.
+	CoverRefusedBy  string `json:"cover_refused_by,omitempty"`
+	CoverRefusedWhy string `json:"cover_refused_why,omitempty"`
 }
 
 // printAuditJSON marshals the report into the export shape. generated_at is a
@@ -150,6 +157,9 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 			UntrustedSigner:     c.UntrustedSigner,
 			Scope:               c.Scope,
 			NotRechecked:        c.NotRechecked,
+			NoteDefect:          c.NoteDefect,
+			CoverRefusedBy:      c.CoverRefusedBy,
+			CoverRefusedWhy:     c.CoverRefusedWhy,
 		})
 	}
 	enc := json.NewEncoder(stdout)
@@ -184,6 +194,9 @@ func printAuditText(w io.Writer, r domain.AuditReport) {
 				glyph, label = "~", label+", "+c.Scope+": partial check"
 			}
 			_, _ = fmt.Fprintf(w, "  %s %s  %s  %s  (%s)\n", glyph, short(c.SHA), c.Date, truncate(c.Subject, 40), label)
+		case c.CoverRefused():
+			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (%s)\n",
+				short(c.SHA), c.Date, truncate(c.Subject, 40), coverRefusedLabel(c))
 		case c.Reattestable():
 			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (reattestable from %s)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.ReattestableFrom))
@@ -222,6 +235,8 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 			status, run = "unverified ("+c.NoteDefect+")", c.RunID
 		case c.Covered() && len(c.NotRechecked) > 0:
 			status, run = "covered by `"+short(c.CoveredBy)+"`, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate on it)", "—"
+		case c.CoverRefused():
+			status, run = "unverified ("+coverRefusedLabel(c)+")", "—"
 		case c.Reattestable():
 			status, run = "unverified (reattestable)", "`"+short(c.ReattestableFrom)+"`"
 		case c.UntrustedSourceFrom != "":

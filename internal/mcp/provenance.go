@@ -165,9 +165,12 @@ type AuditCommit struct {
 	HasNote bool   `json:"has_note"`
 	// ChainIntact requires the note to attest THIS commit, so an unbound or
 	// transplanted note reads as false rather than as verified.
-	ChainIntact bool              `json:"chain_intact"`
-	RunID       string            `json:"run_id,omitempty"`
-	Steps       []domain.StepName `json:"steps,omitempty"`
+	ChainIntact bool `json:"chain_intact"`
+	// NoteDefect names why a note does not hold for the commit, e.g.
+	// "signature does not verify" (ADR 0014 §2).
+	NoteDefect string            `json:"note_defect,omitempty"`
+	RunID      string            `json:"run_id,omitempty"`
+	Steps      []domain.StepName `json:"steps,omitempty"`
 	// ReattestableFrom names a validated commit reproducing this commit's tree
 	// exactly. It turns a bare "unverified" into an actionable one: the content
 	// WAS gated under a different commit id.
@@ -181,6 +184,11 @@ type AuditCommit struct {
 	// RecheckRefused names why the commit's rechecked note (ADR 0013) is
 	// not a proof of it.
 	RecheckRefused []string `json:"recheck_refused,omitempty"`
+	// CoverRefusedBy names the push tip whose span claims this commit but
+	// whose note does not hold (ADR 0014 row 9); CoverRefusedWhy is its
+	// defect. Such a commit is unverified, and not a bypass.
+	CoverRefusedBy  string `json:"cover_refused_by,omitempty"`
+	CoverRefusedWhy string `json:"cover_refused_why,omitempty"`
 }
 
 // StatusOutput describes the gate's installed state — what an agent needs to
@@ -333,12 +341,15 @@ func newAuditOutput(rep domain.AuditReport) AuditOutput {
 			Subject:          c.Subject,
 			HasNote:          c.HasNote,
 			ChainIntact:      c.ChainIntact,
+			NoteDefect:       c.NoteDefect,
 			RunID:            c.RunID,
 			Steps:            c.Steps,
 			ReattestableFrom: c.ReattestableFrom,
 			Scope:            c.Scope,
 			NotRechecked:     c.NotRechecked,
 			RecheckRefused:   c.RecheckRefused,
+			CoverRefusedBy:   c.CoverRefusedBy,
+			CoverRefusedWhy:  c.CoverRefusedWhy,
 		})
 	}
 	return out

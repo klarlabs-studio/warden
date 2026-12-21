@@ -605,6 +605,8 @@ func stateOf(c *domain.CommitStatus) string {
 		return "verified"
 	case c.CoveredBy != "":
 		return "covered"
+	case c.CoverRefused():
+		return "exception"
 	case c.NoRemoteRef, c.PreSpanProvenance:
 		return "outside_control"
 	default:
