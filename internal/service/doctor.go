@@ -151,9 +151,20 @@ func (s *Service) signerRefusal(sha string, note *domain.RunRecord, anchor domai
 		return "unsigned"
 	}
 	if r, ok := retiredSigner(note, anchor); ok {
-		return fmt.Sprintf("signed by retired key %s after its last_signed %s", note.SignerFingerprint(), shortSHA(r.LastSigned))
+		return s.retiredRefusal(sha, note.SignerFingerprint(), r)
 	}
 	return fmt.Sprintf("signed by a key outside the %s (%s)", anchor.Noun(), note.SignerFingerprint())
+}
+
+// recheckObstaclesFor judges a rechecked note under anchor, or as verify
+// does (the roster at the remote's default branch) when there is none.
+func (s *Service) recheckObstaclesFor(sha string, note *domain.RunRecord, anchor domain.TrustAnchor) []string {
+	if !anchor.Judges() {
+		return s.recheckObstacles(sha, note, nil, nil)
+	}
+	return s.recheckObstaclesBy(sha, note, nil, func(declAnchor) (signerJudge, error) {
+		return func(r *domain.RunRecord, at string) bool { return keyTrusted(r, s.keysFor(at, r, anchor)) }, nil
+	})
 }
 
 // keysFor is the anchor's keys that may vouch for commit sha (ADR 0014 §3):
@@ -175,6 +186,18 @@ func (s *Service) keysFor(sha string, rec *domain.RunRecord, anchor domain.Trust
 		}
 	}
 	return append(slices.Clone(anchor.Keys), r.Key)
+}
+
+// retiredRefusal says why a retired key does not vouch for sha. Either its
+// bound cannot be checked here (last_signed is not in this clone), or sha is
+// not last_signed or one of its ancestors: a later commit, but equally a pull
+// request head or a side branch, so "after" would be wrong.
+func (s *Service) retiredRefusal(sha, fp string, r domain.RetiredKey) string {
+	if _, err := s.repo.IsAncestor(sha, r.LastSigned); err != nil {
+		return fmt.Sprintf("signed by retired key %s, whose last_signed %s is not in this clone, so its bound cannot be checked (fetch the full history)",
+			fp, shortSHA(r.LastSigned))
+	}
+	return fmt.Sprintf("signed by retired key %s on a commit that is not its last_signed %s or one of its ancestors", fp, shortSHA(r.LastSigned))
 }
 
 // retiredSigner returns the retired entry whose key validly signed rec, when
@@ -326,14 +349,12 @@ func (s *Service) classify(sha string, anchor domain.TrustAnchor) domain.CommitS
 		note = nil
 	}
 	st := domain.NewCommitStatus(sha, author, date, subject, note)
-	var pins []string
 	if st.ChainIntact && anchor.Judges() {
 		// Row 3 comes before every other note state: if the signer is not
 		// anchored, nothing else in the note is evidence.
 		if st.SignerRefused = s.signerRefusal(sha, note, anchor); st.SignerRefused != "" {
 			return st
 		}
-		pins = s.keysFor(sha, note, anchor)
 	}
 	if st.ChainIntact {
 		// Same rule verify applies (ADR 0011), so doctor and verify cannot
@@ -342,8 +363,11 @@ func (s *Service) classify(sha string, anchor domain.TrustAnchor) domain.CommitS
 			st.NotRechecked, st.NotRecheckedWhy = s.notRecheckedWhy(sha, note, nil)
 		} else {
 			// Row 4: a rechecked note's signers are judged against the
-			// anchor when there is one.
-			st.RecheckRefused = s.recheckObstacles(sha, note, pins, nil)
+			// anchor when there is one, each at its own commit: the note at
+			// sha, its carried original at the commit that original
+			// attests. One key set for both would let a retired key past its
+			// bound vouch for an original because the note was within it.
+			st.RecheckRefused = s.recheckObstaclesFor(sha, note, anchor)
 		}
 	}
 	return st

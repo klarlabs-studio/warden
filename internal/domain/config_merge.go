@@ -176,8 +176,8 @@ func unionSteps(base, child []StepName) []StepName {
 	return out
 }
 
-// unionStrings returns base followed by every child entry not already present,
-// preserving order and dropping duplicates.
+// unionRetired returns base's retired keys followed by every child entry for
+// a key base does not name: for a key both name, the base's bound wins.
 func unionRetired(base, child []RetiredKey) []RetiredKey {
 	out := append([]RetiredKey(nil), base...)
 	for _, r := range child {
@@ -188,6 +188,8 @@ func unionRetired(base, child []RetiredKey) []RetiredKey {
 	return out
 }
 
+// unionStrings returns base followed by every child entry not already present,
+// preserving order and dropping duplicates.
 func unionStrings(base, child []string) []string {
 	if len(base) == 0 && len(child) == 0 {
 		return nil

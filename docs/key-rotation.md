@@ -18,8 +18,11 @@ the key.
 
 1. Make the new key a signer: add its fingerprint (`warden key show` on the
    new machine or runner) to `trusted_keys` in a reviewed change.
-2. Stop signing with the old key.
-3. Find the last commit the old key gated on the branch, and move the key:
+2. **Re-attest the open gaps before you retire the old key** (see below):
+   on the branch, run `warden reattest --all --push` from a machine whose key
+   stays trusted.
+3. Stop signing with the old key.
+4. Find the last commit the old key gated on the branch, and move the key:
 
 ```yaml
 trusted_keys:
@@ -37,6 +40,26 @@ because the key being judged wrote it.
 
 A retired key also stays a valid source for `warden reattest` and for doctor's
 "reattestable" hint, within the same bound.
+
+### Why squash merges need step 2
+
+A squash merge carries no note of its own. Its proof is the note on the pull
+request's head, P, which `reattest` carries over. P lives on the PR branch, so
+it is **never** `last_signed` or one of its ancestors on the trunk.
+
+After the rotation, a note the old key wrote on P therefore vouches for
+nothing. Every squash whose only proof is such a note stops being
+reattestable, and doctor reports it as unverified ("tree gated at P by
+untrusted key …").
+
+A squash that already carries a re-attestation is not affected, provided the
+re-attestation is signed by:
+
+- a key that stays trusted; or
+- the old key, with `last_signed` set at or after that squash.
+
+So run `warden reattest --all --push` before step 4. Then commit the
+rotation.
 
 Through `extends:`, `retired_keys` union like `trusted_keys`. If a base and a
 child both retire the same key, the base's bound wins, so a child cannot

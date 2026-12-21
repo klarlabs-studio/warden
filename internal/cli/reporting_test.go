@@ -325,6 +325,14 @@ func TestProvenanceMode(t *testing.T) {
 		}
 	})
 
+	t.Run("retired keys are counted, and a retired machine key is named", func(t *testing.T) {
+		got := provenanceMode(provenanceStub{cfg: domain.Config{TrustedKeys: []string{"deadbeef"},
+			RetiredKeys: []domain.RetiredKey{{Key: "abc", LastSigned: "c0ffee"}}}, pub: "AAAA", fp: "abc"})
+		if !strings.Contains(got, "plus 1 retired key(s)") || !strings.Contains(got, "this machine's key is retired") {
+			t.Errorf("got %q", got)
+		}
+	})
+
 	t.Run("a roster excluding us says so", func(t *testing.T) {
 		// The case that bit the field report: the gate runs, the notes are
 		// written, and verify rejects them. Worth knowing before a push.

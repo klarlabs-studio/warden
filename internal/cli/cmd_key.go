@@ -54,19 +54,29 @@ func keyList(svc *service.Service, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if len(cfg.TrustedKeys) == 0 {
+	if len(cfg.TrustedKeys) == 0 && len(cfg.RetiredKeys) == 0 {
 		_, _ = fmt.Fprintln(stdout, "no trusted_keys in .warden.yaml — provenance is verified but not trust-pinned.")
 		_, _ = fmt.Fprintln(stdout, "add `trusted_keys: [<fingerprint>]` to require a trusted signer (see `warden key show`).")
 		return 0
 	}
 	_, myFP := svc.SigningKey()
+	mark := func(k string) string {
+		if k == myFP || domain.KeyFingerprint(k) == myFP {
+			return "  <- this machine"
+		}
+		return ""
+	}
 	_, _ = fmt.Fprintf(stdout, "trusted signers (%d) from .warden.yaml:\n", len(cfg.TrustedKeys))
 	for _, k := range cfg.TrustedKeys {
-		mark := ""
-		if k == myFP || domain.KeyFingerprint(k) == myFP {
-			mark = "  <- this machine"
+		_, _ = fmt.Fprintf(stdout, "  %s%s\n", k, mark(k))
+	}
+	// Retired keys (ADR 0014 §3) still vouch, but only up to their bound;
+	// a roster listing that hid them would hide who doctor accepts.
+	if len(cfg.RetiredKeys) > 0 {
+		_, _ = fmt.Fprintf(stdout, "retired signers (%d), each vouching only for its last_signed and that commit's ancestors:\n", len(cfg.RetiredKeys))
+		for _, r := range cfg.RetiredKeys {
+			_, _ = fmt.Fprintf(stdout, "  %s  last_signed %s%s\n", r.Key, shortSHA(r.LastSigned), mark(r.Key))
 		}
-		_, _ = fmt.Fprintf(stdout, "  %s%s\n", k, mark)
 	}
 	return 0
 }

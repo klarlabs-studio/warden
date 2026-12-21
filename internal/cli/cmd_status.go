@@ -246,7 +246,11 @@ func provenanceMode(svc interface {
 		return "unknown (config unreadable)"
 	}
 	n := len(cfg.TrustedKeys)
-	if n == 0 {
+	retired := ""
+	if len(cfg.RetiredKeys) > 0 {
+		retired = fmt.Sprintf(", plus %d retired key(s) vouching only up to their last_signed", len(cfg.RetiredKeys))
+	}
+	if n == 0 && len(cfg.RetiredKeys) == 0 {
 		signed := ""
 		if pub, _ := svc.SigningKey(); pub == "" {
 			signed = "; no signing key either, so notes will be unsigned"
@@ -269,6 +273,12 @@ func provenanceMode(svc interface {
 				break
 			}
 		}
+		for _, r := range cfg.RetiredKeys {
+			if strings.EqualFold(strings.TrimSpace(r.Key), fp) {
+				mine = "; this machine's key is retired, so what it signs from now on is refused"
+				break
+			}
+		}
 	}
-	return fmt.Sprintf("signed — enforcing a roster of %d key(s)%s", n, mine)
+	return fmt.Sprintf("signed — enforcing a roster of %d key(s)%s%s", n, retired, mine)
 }

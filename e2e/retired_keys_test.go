@@ -71,7 +71,7 @@ func TestGoldenFleet_ARetiredKeyVouchesUpToLastSigned(t *testing.T) {
 	if l := lines[firstTip]; !strings.Contains(l, "✓") || strings.Contains(l, "NOT ANCHORED") {
 		t.Errorf("the first push is within the bound and must stay verified: %q", l)
 	}
-	if l := lines[secondTip]; !strings.Contains(l, "signed by retired key "+oldFP+" after its last_signed "+firstTip[:12]) {
+	if l := lines[secondTip]; !strings.Contains(l, "signed by retired key "+oldFP+" on a commit that is not its last_signed "+firstTip[:12]+" or one of its ancestors") {
 		t.Errorf("the second push is past the bound and must be refused, naming it: %q", l)
 	}
 	if !strings.Contains(out, "(1 trusted, 1 retired)") {
