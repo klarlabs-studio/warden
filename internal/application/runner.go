@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -247,7 +248,34 @@ type Settings struct {
 	// its diff is measured from Commit, its worktree is seeded at Commit, and
 	// the note is bound to Commit. A run that ends anywhere else is refused.
 	Commit string
+	// OnlySteps, DiffBase and PolicyBranch shape a re-attestation's re-run
+	// of the commit-scoped steps (ADR 0013 §3). Each is honored only on an
+	// AttestOnly run of Settings.Commit; set on any other run, they refuse
+	// it. OnlySteps is the only steps the run executes and records, each of
+	// which the policy must plan for the commit. DiffBase is the commit the
+	// change is measured from, in place of the merge base with the remote
+	// branch: C's trusted base, since for a commit already on the branch
+	// that merge base is the commit itself and the diff would be empty.
+	// PolicyBranch is the branch the rules are matched against, in place of
+	// the checkout's: the reviewed branch the commit landed on.
+	OnlySteps    []domain.StepName
+	DiffBase     string
+	PolicyBranch string
+	// ComposeRecord, when set, completes a passing run's record before it is
+	// signed (ADR 0013 §4): a re-attestation adds the original it carries
+	// and the recheck fields, so one signature covers the re-run and what it
+	// is composed with. An error refuses the run and writes nothing, and so
+	// does a record that cannot be signed: an unsigned composed note would
+	// pass an older verifier on Attests alone.
+	ComposeRecord func(*domain.RunRecord) error
+	// KeepNoteLocal writes the note without publishing it, for a caller
+	// that publishes on its own terms (`warden reattest` without --push).
+	KeepNoteLocal bool
 }
+
+// ErrRecheckNeedsNamedCommit refuses a recheck setting on a run that is not
+// an AttestOnly run of Settings.Commit.
+var ErrRecheckNeedsNamedCommit = errors.New("a re-run of selected steps needs an attest-only run of a named commit")
 
 // Run executes the pipeline for hook against the repository.
 func (r *Runner) Run(ctx context.Context, hook domain.Hook) (RunResult, error) {
@@ -355,6 +383,10 @@ func (r *Runner) run(ctx context.Context, hook domain.Hook, predictOnly bool) (R
 	if r.Settings.Commit != "" && (hook != domain.PrePush || predictOnly) {
 		return RunResult{}, errors.New("only a pre-push run gates a named commit")
 	}
+	recheck := len(r.Settings.OnlySteps) > 0 || r.Settings.DiffBase != "" || r.Settings.PolicyBranch != ""
+	if recheck && (r.Settings.Commit == "" || !r.Settings.AttestOnly) {
+		return RunResult{}, ErrRecheckNeedsNamedCommit
+	}
 	cfg, err := r.loadConfig()
 	if err != nil {
 		return RunResult{}, err
@@ -362,6 +394,9 @@ func (r *Runner) run(ctx context.Context, hook domain.Hook, predictOnly bool) (R
 	branch, err := r.Git.CurrentBranch()
 	if err != nil {
 		return RunResult{}, fmt.Errorf("current branch: %w", err)
+	}
+	if r.Settings.PolicyBranch != "" {
+		branch = r.Settings.PolicyBranch
 	}
 
 	if hook == domain.PrePush && r.Settings.ExpectedPushBranch != "" && branch != r.Settings.ExpectedPushBranch {
@@ -372,6 +407,11 @@ func (r *Runner) run(ctx context.Context, hook domain.Hook, predictOnly bool) (R
 		return RunResult{}, err
 	}
 	resolved := EffectivePolicy(cfg, hook, branch, diff)
+	if len(r.Settings.OnlySteps) > 0 {
+		if resolved.Steps, err = onlySteps(resolved.Steps, r.Settings.OnlySteps); err != nil {
+			return RunResult{}, err
+		}
+	}
 
 	if predictOnly {
 		var selected []domain.StepName
@@ -421,6 +461,9 @@ func (r *Runner) run(ctx context.Context, hook domain.Hook, predictOnly bool) (R
 func (r *Runner) diffForRisk(hook domain.Hook, branch, prBase string) (domain.DiffStats, error) {
 	if hook == domain.PreCommit {
 		return r.Git.StagedDiffStats()
+	}
+	if r.Settings.DiffBase != "" {
+		return r.diffStats(r.Settings.DiffBase)
 	}
 	base, err := r.mergeBase(r.Settings.Remote + "/" + branch)
 	if err != nil {
@@ -694,11 +737,19 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	if err := r.bindAuthorship(record, resolved, cfg); err != nil {
 		return r.result(run, ""), err
 	}
+	if r.Settings.ComposeRecord != nil {
+		if err := r.Settings.ComposeRecord(record); err != nil {
+			return r.result(run, ""), fmt.Errorf("compose the record: %w", err)
+		}
+	}
 	// Signing degrades silently by design (see sign), which is why the reason is
 	// captured and surfaced rather than discarded. A repo that never learns its
 	// notes stopped being signed discovers it only when a CI --require-signed
 	// starts failing, by which point the commits are already in history.
 	reason := r.sign(record)
+	if reason != "" && r.Settings.ComposeRecord != nil {
+		return r.result(run, ""), fmt.Errorf("refusing to write an unsigned composed note: %s", reason)
+	}
 	// Timings are signed after, and apart from, the record: they sit outside
 	// its payload so older verifiers keep verifying it (see RunTimings).
 	timingsUnsigned = r.signTimings(record)
@@ -770,11 +821,15 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			// Staying quiet about that was survivable while a developer's machine
 			// was the only writer of refs/notes/warden; CI is a second one now
 			// (#186).
-			if err := r.Git.PushNotes(r.Settings.Remote); err != nil {
-				notePushWarning = "provenance note written locally but NOT published: " + err.Error() +
-					". This commit will read as ungated to everyone else until the note reaches the remote."
-			} else {
-				provenance = "published"
+			// KeepNoteLocal: the caller publishes, or chose not to, so
+			// provenance stays local.
+			if !r.Settings.KeepNoteLocal {
+				if err := r.Git.PushNotes(r.Settings.Remote); err != nil {
+					notePushWarning = "provenance note written locally but NOT published: " + err.Error() +
+						". This commit will read as ungated to everyone else until the note reaches the remote."
+				} else {
+					provenance = "published"
+				}
 			}
 		}
 	}
@@ -1013,4 +1068,22 @@ func (r *Runner) seedRef(branch string) string {
 		return r.Settings.Commit
 	}
 	return branch
+}
+
+// onlySteps is planned narrowed to only, in planned order. Every step in only
+// must be planned: a re-run of a step the policy does not require for this
+// commit would record a verdict nobody asked for.
+func onlySteps(planned, only []domain.StepName) ([]domain.StepName, error) {
+	for _, st := range only {
+		if !slices.Contains(planned, st) {
+			return nil, fmt.Errorf("step %s is not in the policy for this commit", st)
+		}
+	}
+	var out []domain.StepName
+	for _, st := range planned {
+		if slices.Contains(only, st) {
+			out = append(out, st)
+		}
+	}
+	return out, nil
 }

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -134,7 +135,7 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 			// exported validated=true — in the compliance artifact, of all places.
 			// An affected-scope note attests a partial check, which verify
 			// refuses by default: not validated.
-			Validated:        c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0,
+			Validated:        c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0 && len(c.RecheckRefused) == 0,
 			ChainIntact:      c.ChainIntact,
 			RunID:            c.RunID,
 			Steps:            c.Steps,
@@ -196,6 +197,8 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 		c := &r.Commits[i]
 		status, run := "unverified", "—"
 		switch {
+		case c.HasNote && c.ChainIntact && len(c.RecheckRefused) > 0:
+			status, run = string(domain.ReasonRecheckRefused)+": "+strings.Join(c.RecheckRefused, "; ")+" (not verified)", c.RunID
 		case c.HasNote && c.ChainIntact && len(c.NotRechecked) > 0:
 			status, run = "re-attested, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate)", c.RunID
 		case c.HasNote && c.ChainIntact && c.Affected:

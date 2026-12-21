@@ -71,7 +71,10 @@ type ProvenanceRecord struct {
 	// without their having run on this commit (ADR 0011); non-empty means
 	// not validated, and the fix is to run the gate on the commit.
 	NotRechecked []domain.StepName
-	Record       *domain.RunRecord
+	// RecheckRefused names why a rechecked note (ADR 0013) is not a proof
+	// of the commit, as verify recomputed it; non-empty means not validated.
+	RecheckRefused []string
+	Record         *domain.RunRecord
 }
 
 // RangeVerifyRequest is the delivery-neutral option set for a range gate,

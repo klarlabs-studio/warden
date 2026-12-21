@@ -17,6 +17,10 @@ type Toolchain interface {
 	Probe(names []string) []domain.ToolProbe
 	// Platform is GOOS/GOARCH of this warden.
 	Platform() string
+	// OperatorConfig is the digest of the operator's configuration outside
+	// the tree that can change what a step checks (ADR 0013 §2). An error
+	// leaves no fingerprint: one is never computed from a guess.
+	OperatorConfig() (string, error)
 }
 
 // ReuseJudge decides what keeps a proof from being reused, with the commit's
@@ -63,6 +67,10 @@ func ComputeFingerprint(resolved domain.ResolvedPolicy, version, runner string, 
 	}
 	slices.Sort(names)
 	names = slices.Compact(names)
+	operator, err := tc.OperatorConfig()
+	if err != nil {
+		return domain.Fingerprint{}, err
+	}
 	tools := tc.Probe(names)
 	slices.SortFunc(tools, func(a, b domain.ToolProbe) int { return strings.Compare(a.Name, b.Name) })
 	return domain.Fingerprint{
@@ -71,6 +79,8 @@ func ComputeFingerprint(resolved domain.ResolvedPolicy, version, runner string, 
 		Tools:         tools,
 		Platform:      tc.Platform(),
 		Runner:        runner,
+		// OperatorConfig is what tree scope version 2 adds (ADR 0013 §2).
+		OperatorConfig: operator,
 	}, nil
 }
 

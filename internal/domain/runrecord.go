@@ -79,6 +79,24 @@ type RunRecord struct {
 	// complete either: it recomputes the commit-scoped steps of the carried run
 	// (Service.notRechecked), because a re-attester needs no trust.
 	NotRechecked []StepName `json:"not_rechecked,omitempty"`
+	// Rechecked, RecheckBase, SourceNote and RecheckScope mark a rechecked
+	// note (ADR 0013): a re-attestation that re-ran the commit-scoped steps
+	// against CommitSHA, so its StepsRun and Evidence are that re-run's own,
+	// bound to CommitSHA, while CarriedOriginal supplies the tree-scoped
+	// verdicts. Rechecked lists the steps re-run; RecheckBase is the trusted
+	// base their diff was measured from; SourceNote is the object id of the
+	// note of ReattestedFrom that was judged; RecheckScope is the fingerprint
+	// the carried original's tree scope matched on the rechecking machine.
+	//
+	// All inside the signed payload and omitempty, as NotRechecked: an older
+	// warden drops them, recomputes a different payload and fails the
+	// signature, and a note without them is byte-identical to one written
+	// before they existed. verify recomputes the sets they name rather than
+	// trusting them (Service.verifyRechecked).
+	Rechecked    []StepName   `json:"rechecked,omitempty"`
+	RecheckBase  string       `json:"recheck_base,omitempty"`
+	SourceNote   string       `json:"source_note,omitempty"`
+	RecheckScope *Fingerprint `json:"recheck_scope,omitempty"`
 	// CoversFrom is the commit this push started from: everything in
 	// (CoversFrom, CommitSHA] was published by the same gated push. It is part of
 	// the signed payload, so the span cannot be widened after the fact.
@@ -262,6 +280,11 @@ func (r RunRecord) SigningPayload() ([]byte, error) {
 	r.TreeScope = nil
 	return json.Marshal(r)
 }
+
+// IsPlainReattest reports whether the record is not a rechecked note: an
+// ordinary run, or a re-attestation that only relocated its run (ADR 0011).
+// A rechecked note (ADR 0013) names the steps it re-ran.
+func (r RunRecord) IsPlainReattest() bool { return len(r.Rechecked) == 0 }
 
 // Signed reports whether the record carries a signature.
 func (r RunRecord) Signed() bool { return r.Signature != "" }

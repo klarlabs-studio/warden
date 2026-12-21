@@ -231,6 +231,16 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 		res.Validated = false
 	}
 
+	// A rechecked note (ADR 0013) is judged on its own terms: everything
+	// it carries and re-ran is recomputed, and it must hold all of it.
+	if !rec.IsPlainReattest() {
+		if why := s.recheckObstacles(sha, rec, trustedKeys, nil); len(why) > 0 {
+			res.RecheckWhy = why
+			res.RecheckRefused = res.Validated
+			res.Validated = false
+		}
+		return res, nil
+	}
 	// Last: a re-attestation carries only the verdicts that depend on the
 	// tree alone (ADR 0011). Applied to every re-attestation, written by any
 	// warden, because the re-attester needs no trust and so its shape proves
@@ -274,7 +284,9 @@ func keyTrusted(rec *domain.RunRecord, trustedKeys []string) bool {
 // anchored (#212 §3). A pruned source is not a verification failure to paper
 // over: without the tree comparison there is nothing here but a claim.
 func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, trustedKeys []string) bool {
-	if rec == nil || rec.ReattestedFrom == "" || rec.CarriedOriginal == nil {
+	// A rechecked note (ADR 0013) vouches for its own run of repository
+	// code: who signed it matters, so it earns no trust from its original.
+	if rec == nil || rec.ReattestedFrom == "" || rec.CarriedOriginal == nil || !rec.IsPlainReattest() {
 		return false
 	}
 	orig := rec.CarriedOriginal

@@ -77,6 +77,11 @@ type CommitStatus struct {
 	// NotRecheckedWhy says why a step declared tree_safe is in NotRechecked:
 	// the trusted base that did not vouch for it, or why there was none.
 	NotRecheckedWhy []string `json:"not_rechecked_why,omitempty"`
+	// RecheckRefused names why the commit's rechecked note (ADR 0013) is
+	// not a proof of it, recomputed as verify does. Empty for every other
+	// note, and for a rechecked note that holds. A commit with any entry is
+	// unverified: the note claims a re-run warden cannot stand behind.
+	RecheckRefused []string `json:"recheck_refused,omitempty"`
 }
 
 // MarkAffected records that rec, the commit's own note or the one whose span
@@ -267,6 +272,8 @@ func (r AuditReport) Counts() Tally {
 	for i := range r.Commits {
 		c := &r.Commits[i]
 		switch {
+		case c.HasNote && c.ChainIntact && len(c.RecheckRefused) > 0:
+			t.Unverified++
 		case c.HasNote && c.ChainIntact && len(c.NotRechecked) > 0:
 			t.NotRechecked++
 		case c.HasNote && c.ChainIntact && c.Affected:

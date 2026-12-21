@@ -12,8 +12,20 @@ import (
 // fakeToolchain answers probes from a fixed table and records what it was
 // asked, so a test can tell a default run never probed anything.
 type fakeToolchain struct {
-	asked    []string
-	platform string
+	asked       []string
+	platform    string
+	operator    string
+	operatorErr error
+}
+
+func (f *fakeToolchain) OperatorConfig() (string, error) {
+	if f.operatorErr != nil {
+		return "", f.operatorErr
+	}
+	if f.operator == "" {
+		return "sha256:operator", nil
+	}
+	return f.operator, nil
 }
 
 func (f *fakeToolchain) Probe(names []string) []domain.ToolProbe {
