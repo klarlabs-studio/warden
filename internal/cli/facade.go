@@ -103,6 +103,7 @@ func (f facade) Verify(commitish string, trustedKeys []string) (mcpserver.Proven
 		Trusted:        res.Trusted,
 		ScopeRefused:   res.ScopeRefused,
 		NotRechecked:   res.NotRechecked,
+		RecheckRefused: recheckRefused(res),
 		Record:         res.Record,
 	}, nil
 }
@@ -184,4 +185,13 @@ func newFacade() (facade, error) {
 		return facade{}, err
 	}
 	return facade{svc: svc}, nil
+}
+
+// recheckRefused is why res's rechecked note (ADR 0013) is no proof, or nil
+// when the note is not a rechecked one or holds.
+func recheckRefused(res service.VerifyResult) []string {
+	if res.Validated || res.Record == nil || res.Record.IsPlainReattest() {
+		return nil
+	}
+	return res.RecheckWhy
 }

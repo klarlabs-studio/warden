@@ -4,7 +4,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
+	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/service"
 )
 
@@ -23,6 +25,7 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 	branch := fs.String("branch", "", "branch to sweep with --all (default: current)")
 	push := fs.Bool("push", false, "push the re-attestation note to the remote")
 	dryRun := fs.Bool("dry-run", false, "report what --all would do and write nothing")
+	runner := fs.String("runner", "", "this runner's identity (as for `run --proof-key tree`): a source run with commit-scoped steps is re-attested only by re-running them on the commit, under a matching fingerprint (ADR 0013)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -37,7 +40,7 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 		if *dryRun {
 			return reattestPlan(svc, *branch, stdout, stderr)
 		}
-		return reattestAll(svc, *branch, *push, stdout, stderr)
+		return reattestAll(svc, *branch, *push, *runner, stdout, stderr)
 	}
 	if *dryRun {
 		// Only the sweep has a plan worth previewing; for one commit the answer
@@ -45,22 +48,40 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "warden: --dry-run applies to --all")
 		return 2
 	}
-	res, err := svc.Reattest(*commit, *push)
+	res, err := svc.ReattestWith(*commit, service.ReattestOptions{Push: *push, Runner: *runner})
 	if err != nil {
 		return fail(stderr, err)
 	}
+	return reportReattest(stdout, res, *push)
+}
+
+// reportReattest renders one commit's re-attestation and returns the exit
+// code: 0 when the commit now carries a proof, 1 otherwise.
+func reportReattest(stdout io.Writer, res service.ReattestResult, push bool) int {
+	pushed := ""
+	if push {
+		pushed = " and pushed"
+	}
 	switch {
+	case res.Refused:
+		_, _ = fmt.Fprintf(stdout, "warden: not re-attesting %s from %s: its run's commit-scoped steps (%s) must be re-run on %s, and were not: %s. Nothing was written; run the gate on %s.\n",
+			short(res.Target), short(res.Source), stepList(res.NotRechecked), short(res.Target), strings.Join(res.RecheckWhy, "; "), short(res.Target))
+		return 1
+	case res.AlreadyHad && len(res.RecheckRefused) > 0:
+		_, _ = fmt.Fprintf(stdout, "warden: %s already carries a rechecked note that is NOT a proof: %s: %s.\n",
+			short(res.Target), domain.ReasonRecheckRefused, strings.Join(res.RecheckRefused, "; "))
+		return 1
 	case len(res.NotRechecked) > 0:
-		return reportNotRechecked(stdout, res, *push)
+		return reportNotRechecked(stdout, res, push)
 	case res.AlreadyHad:
 		_, _ = fmt.Fprintf(stdout, "warden: %s already carries a valid note; nothing to re-attest.\n", short(res.Target))
 		return 0
+	case res.Wrote && len(res.Rechecked) > 0:
+		_, _ = fmt.Fprintf(stdout, "warden: re-attested %s from tree-identical validated %s: carried its tree-scoped verdicts and re-ran %s on %s%s.\n",
+			short(res.Target), short(res.Source), stepList(res.Rechecked), short(res.Target), pushed)
+		return 0
 	case res.Wrote:
-		suffix := ""
-		if *push {
-			suffix = " and pushed"
-		}
-		_, _ = fmt.Fprintf(stdout, "warden: re-attested %s from tree-identical validated %s%s.\n", short(res.Target), short(res.Source), suffix)
+		_, _ = fmt.Fprintf(stdout, "warden: re-attested %s from tree-identical validated %s%s.\n", short(res.Target), short(res.Source), pushed)
 		return 0
 	default:
 		_, _ = fmt.Fprintf(stdout, "warden: no validated commit reproduces %s's tree; not re-attesting.\n", short(res.Target))
@@ -72,8 +93,8 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 // pass — the form that actually gets run after a squash-merge, as opposed to
 // remembering a SHA per merge. An empty sweep is success, not failure: it means
 // the branch has no recoverable gap, which is the state we want.
-func reattestAll(svc *service.Service, branch string, push bool, stdout, stderr io.Writer) int {
-	results, err := svc.ReattestAll(branch, push, func(sha string, n, total int) {
+func reattestAll(svc *service.Service, branch string, push bool, runner string, stdout, stderr io.Writer) int {
+	results, err := svc.ReattestAllWith(branch, service.ReattestOptions{Push: push, Runner: runner}, func(sha string, n, total int) {
 		// Per-commit, before the work: a sweep over a trunk is minutes long and
 		// silence is indistinguishable from a hang.
 		_, _ = fmt.Fprintf(stdout, "warden: [%d/%d] %s\n", n, total, short(sha))
@@ -93,23 +114,22 @@ func reattestAll(svc *service.Service, branch string, push bool, stdout, stderr 
 		_, _ = fmt.Fprintln(stdout, msg)
 		return 0
 	}
-	partial := 0
-	for _, r := range results {
-		if len(r.NotRechecked) > 0 {
-			partial++
-			_ = reportNotRechecked(stdout, r, false)
-			continue
+	proven, unproven := 0, 0
+	for i := range results {
+		if reportReattest(stdout, results[i], false) == 0 {
+			proven++
+		} else {
+			unproven++
 		}
-		_, _ = fmt.Fprintf(stdout, "warden: re-attested %s from tree-identical validated %s.\n", short(r.Target), short(r.Source))
 	}
-	if partial > 0 {
-		_, _ = fmt.Fprintf(stdout, "warden: %d of these are NOT proven: run the gate on each.\n", partial)
+	if unproven > 0 {
+		_, _ = fmt.Fprintf(stdout, "warden: %d of these are NOT proven: run the gate on each.\n", unproven)
 	}
 	suffix := "run `warden reattest --all --push` to publish them"
 	if push {
 		suffix = "pushed to the remote"
 	}
-	_, _ = fmt.Fprintf(stdout, "warden: %d commit(s) re-attested; %s.\n", len(results), suffix)
+	_, _ = fmt.Fprintf(stdout, "warden: %d commit(s) re-attested; %s.\n", proven, suffix)
 	return 0
 }
 
@@ -124,7 +144,8 @@ func reattestPlan(svc *service.Service, branch string, stdout, stderr io.Writer)
 		_, _ = fmt.Fprintln(stdout, "warden: nothing to re-attest; no unverified commit has a validated tree-identical source.")
 		return 0
 	}
-	for _, r := range plan {
+	for i := range plan {
+		r := &plan[i]
 		_, _ = fmt.Fprintf(stdout, "warden: would re-attest %s from tree-identical validated %s", short(r.Target), short(r.Source))
 		switch {
 		case r.Refused:

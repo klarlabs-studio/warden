@@ -6,6 +6,26 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`warden reattest --runner ID` re-runs the commit-scoped steps (#435,
+  ADR 0013).** When a squash reproduces a gated PR head whose gate had
+  commit-scoped steps (a message lint, `credentials`, a delta scan, an agent
+  review), reattest re-runs exactly those steps on the squash, measured from
+  its trusted base, and writes a note only if they pass. It refuses, writes
+  nothing and names every reason when the head's run has no matching tree
+  scope, the squash's own change requires a step the head never checked, a
+  re-run fails, or no key can sign. Verify, `verify --range`, doctor, audit,
+  evidence, MCP and axi recompute and judge such a note, reporting a refusal
+  as `recheck-refused`.
+- **Behaviour change: `reattest` no longer writes a partial re-attestation
+  (ADR 0011's `not_rechecked` note).** Without a successful re-run it writes
+  nothing. Partial notes written by earlier releases are still refused.
+- **Tree scopes are version 2 (ADR 0013 §2).** The fingerprint also binds the
+  operator's configuration outside the tree: git config at the system,
+  global and command scopes and the `WARDEN_*` overrides, as a digest. Version
+  1 scopes still lend plain tree proofs. **Upgrade note:** an older warden
+  reads only version 1, so it reuses nothing from a version 2 scope (it reads
+  the note as an ordinary proof of its own commit), and it refuses a rechecked
+  note; upgrade verifiers before relying on either.
 - **Gate steps no longer inherit the descriptors warden was started with
   (#486).** Go opens warden's own files close-on-exec, but a descriptor the
   parent process left open (a shell, git, a CI runner, an agent harness)

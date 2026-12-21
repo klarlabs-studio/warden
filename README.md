@@ -903,7 +903,11 @@ The scope binds:
 - the warden version;
 - the path and SHA-256 of every executable the step commands start;
 - the platform;
-- the caller's runner identity.
+- the caller's runner identity;
+- the operator's configuration outside the tree (scope version 2): git config
+  at the system, global and command scopes, which changes the bytes a step's
+  worktree is checked out with, and the `WARDEN_*` overrides in the
+  environment. Only a digest is kept.
 
 It carries its own signature, made by the record's key over a digest of the
 record. The scope sits outside the record's signed payload, so an older warden
@@ -933,6 +937,37 @@ flag serves `--proof-key equivalent`. Each excluded commit is read
 hash-verified and must name a commit, or the verify fails. With
 `--note-object` the only candidate is the commit the pinned note attests:
 excluding it lends nothing, and never falls through to another note.
+
+#### Re-attesting a squash by re-running its commit-scoped steps
+
+A squash merge reproduces the PR head's tree under a new commit, so its
+tree-scoped verdicts carry over, but a commit-scoped step (a commit-message
+lint, `credentials`, a delta scan, an agent review) judged the head, not the
+squash. `warden reattest --runner ID` re-runs exactly those steps against the
+squash commit, measured from the squash's trusted base, and writes a note only
+if they all pass (ADR 0013):
+
+```sh
+# the PR head was gated with --proof-key tree --runner "$RUNNER_ID"
+warden reattest --commit "$C" --runner "$RUNNER_ID" --push
+```
+
+It writes nothing, and names every reason, when:
+
+- the head's run has no tree scope, or one whose fingerprint differs from this
+  machine's (the scanner version, the operator configuration, the runner);
+- the squash's own change requires a step the head's run never checked (a rule
+  matched by files from an earlier push, say);
+- a re-run step fails, or this machine has no signing key.
+
+Verify accepts such a note only if its own signer is trusted (pinned with
+`--key`, or on the roster committed at the default branch; carried trust does
+not apply), and only after recomputing what the commit requires, its trusted
+base and the source note. Under `--proof-key tree`, the fingerprint verify
+computes for the commit on the caller's machine, with its `--runner`, must
+also equal the note's recheck scope. An older warden refuses it. Without `--runner`,
+`reattest` no longer writes the partial re-attestation of earlier releases; it
+refuses, and the gate on the commit is the fix.
 
 A step is commit-scoped when its verdict reads the commit and not only its
 tree. Detection **fails closed**: every shell step is handed `WARDEN_BRANCH`
@@ -1112,7 +1147,7 @@ The exit status stays the only verdict.
 | `warden verify [--commit c] [--key fp] [--quiet\|--json]` | exit 0 if a commit is warden-validated — the CI provenance-skip primitive; `--json` adds the monorepo scope and the workspaces checked on that tree |
 | `warden verify --range base..head [--require-signed] [--key fp] [--json]` | gate a whole range — exit non-zero if any commit lacks trusted provenance |
 | `warden attest [--commit c] [--predicate warden\|vsa] [--sign]` | export a commit's provenance as an in-toto statement (sigstore/GUAC interop); `vsa` emits a SLSA Verification Summary Attestation, `--sign` a signed DSSE envelope |
-| `warden reattest [--commit c] [--push]` | re-attest a squash-merge commit from the tree-identical validated commit |
+| `warden reattest [--commit c] [--push] [--runner ID]` | re-attest a squash-merge commit from the tree-identical validated commit; with `--runner`, re-run the source run's commit-scoped steps on it (ADR 0013) |
 | `warden reattest --all [--branch b] [--push] [--dry-run]` | sweep a branch: re-attest every recoverable squash-merge gap since adoption (`--dry-run` writes nothing) |
 | `warden key show\|list` | print this machine's provenance signing key + fingerprint, or the repo's trusted-signer roster |
 | `warden trust add\|list\|remove [path]` | allow the agent surfaces to run **this** repo's commands (per-repo `run_trigger` opt-in) |

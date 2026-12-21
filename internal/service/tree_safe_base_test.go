@@ -189,11 +189,17 @@ func TestTreeSafeFromBase_Reattest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !res.Wrote || res.Source != f.p {
-				t.Fatalf("want C relocated from P, got %+v", res)
+			// ADR 0013: with commit-scoped steps and no re-run, nothing is
+			// written; the verify assertions below read the partial note an
+			// older warden wrote.
+			if wrote := len(tc.want) == 0; res.Wrote != wrote || res.Source != f.p {
+				t.Fatalf("want C relocated from P (written: %v), got %+v", wrote, res)
 			}
 			if !slices.Equal(res.NotRechecked, tc.want) {
 				t.Fatalf("NotRechecked = %v, want %v", res.NotRechecked, tc.want)
+			}
+			if !res.Wrote {
+				writeLegacyPartialFor(t, f.svc, f.p, f.c)
 			}
 			v, err := f.svc.Verify(f.c, f.keys...)
 			if err != nil {
@@ -286,9 +292,7 @@ func TestTreeSafeFromBase_RefusalNamesWhy(t *testing.T) {
 
 func TestTreeSafeFromBase_RangeVerifyAndDoctor(t *testing.T) {
 	f, base, c1 := newRebaseFixture(t, true)
-	if _, err := f.svc.Reattest(f.c, false); err != nil {
-		t.Fatal(err)
-	}
+	writeLegacyPartialFor(t, f.svc, f.p, f.c)
 	res, err := f.svc.VerifyRange(base, f.c, RangeVerifyOptions{TrustedKeys: f.keys})
 	if err != nil {
 		t.Fatal(err)
@@ -471,6 +475,7 @@ func TestTreeSafeFromBase_MergeCommitSecondParent(t *testing.T) {
 			t.Fatalf("want X relocated from Y with check not re-checked, got %+v", res)
 		}
 		wantWhy(t, "reattest", res.RecheckWhy, "the trusted base "+shortSHA(base))
+		writeLegacyPartialFor(t, f.svc, f.p, f.c)
 		v, _ := f.svc.Verify(f.c, f.keys...)
 		if v.Validated {
 			t.Fatal("verify accepted X on the strength of its own PR's declaration")
