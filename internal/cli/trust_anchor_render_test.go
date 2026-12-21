@@ -79,7 +79,7 @@ func TestTrustAnchor_Evidence(t *testing.T) {
 	if x := xs["signed outside"]; !strings.Contains(x.Reason, "outside the roster") || !strings.Contains(x.Remediation, "trusted_keys") {
 		t.Errorf("row 3 exception = %+v", x)
 	}
-	if x := xs["gated outside"]; !strings.Contains(x.Reason, "the trust anchor does not name") || !strings.Contains(x.Remediation, "--key") {
+	if x := xs["gated outside"]; !strings.Contains(x.Reason, "the trust anchor does not name") || !strings.Contains(x.Remediation, "run the gate on row12000000") {
 		t.Errorf("row 12 exception = %+v", x)
 	}
 	if _, ok := xs["anchored"]; ok || len(xs) != 2 {
@@ -120,5 +120,27 @@ func TestTrustAnchor_Row12AndEvidenceStates(t *testing.T) {
 	}
 	if strings.Contains(oscal.String(), "(signed outside) passed the configured gate") {
 		t.Error("OSCAL records a commit signed outside the anchor as having passed the gate")
+	}
+}
+
+// An explicit --key that names no key must not fall back to the roster, or
+// to judging nobody: "$UNSET" is a mistake, not a choice (review of #495).
+// Repeated --key flags accumulate, as the ADR says, instead of keeping the
+// last one.
+func TestDoctor_KeyFlag(t *testing.T) {
+	for _, arg := range []string{"", ",", " , "} {
+		var out, errb bytes.Buffer
+		if code := cmdDoctor([]string{"--key", arg}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "names no key") {
+			t.Errorf("doctor --key %q: exit %d, want 2 (usage) naming the empty key\n%s", arg, code, errb.String())
+		}
+	}
+	var keys doctorKeys
+	for _, v := range []string{"a,b", "c"} {
+		if err := keys.Set(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(keys, " ") != "a b c" {
+		t.Errorf("repeated --key = %v, want a b c", keys)
 	}
 }

@@ -220,3 +220,25 @@ func TestReattest_UnderARosterTakesSourcesOnlyFromIt(t *testing.T) {
 		t.Errorf("reattest carried a source signed outside the roster: %+v", res)
 	}
 }
+
+// §5 applies to reattest too: a .warden.yaml warden cannot read is not one
+// without a roster. Falling back to this machine's key would carry a source
+// the roster may not name, so reattest refuses and writes nothing.
+func TestReattest_AnUnreadableConfigFailsClosed(t *testing.T) {
+	dir, svc := initAdopted(t)
+	a := fileCommit(t, dir, "a.txt")
+	b := commit(t, dir, svc, "b (same tree as a)")
+	if err := svc.Repo().WriteNote(a, signAs(t, svc, attestRecord(a, "rA"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".warden.yaml"), []byte("trusted_keys: [unterminated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.Reattest(b, false)
+	if err == nil || res.Wrote {
+		t.Errorf("reattest with an unreadable config: res %+v, err %v; want an error and nothing written", res, err)
+	}
+	if rec, _ := svc.Repo().ReadNote(b); rec != nil {
+		t.Errorf("a note was written on %s: %+v", b, rec)
+	}
+}

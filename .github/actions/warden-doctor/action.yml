@@ -99,19 +99,28 @@ runs:
     # exists (#212 §3).
     - name: Fetch warden provenance
       shell: bash
+      env:
+        INPUT_REMOTE: ${{ inputs.remote }}
       run: |
-        git fetch "${{ inputs.remote }}" 'refs/notes/warden:refs/notes/warden' || true
-        git fetch "${{ inputs.remote }}" 'refs/warden/attested/*:refs/warden/attested/*' || true
+        git fetch "$INPUT_REMOTE" 'refs/notes/warden:refs/notes/warden' || true
+        git fetch "$INPUT_REMOTE" 'refs/warden/attested/*:refs/warden/attested/*' || true
 
     - id: audit
       shell: bash
+      # Inputs reach the script through the environment, never interpolated
+      # into it: a value is data to the shell, not code.
+      env:
+        INPUT_BRANCH: ${{ inputs.branch }}
+        INPUT_REQUIRE_ANCHOR: ${{ inputs.require-anchor }}
+        INPUT_KEYS: ${{ inputs.keys }}
+        INPUT_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
       run: |
         BRANCH_ARG=()
-        if [ -n "${{ inputs.branch }}" ]; then BRANCH_ARG=(--branch "${{ inputs.branch }}"); fi
+        if [ -n "$INPUT_BRANCH" ]; then BRANCH_ARG=(--branch "$INPUT_BRANCH"); fi
         # Passed only when set, so the default works with releases that
         # predate these flags.
-        if [ "${{ inputs.require-anchor }}" = "true" ]; then BRANCH_ARG+=(--require-anchor); fi
-        if [ -n "${{ inputs.keys }}" ]; then BRANCH_ARG+=(--key "${{ inputs.keys }}"); fi
+        if [ "$INPUT_REQUIRE_ANCHOR" = "true" ]; then BRANCH_ARG+=(--require-anchor); fi
+        if [ -n "$INPUT_KEYS" ]; then BRANCH_ARG+=(--key "$INPUT_KEYS"); fi
 
         # --ci makes drift exit 3, so it is distinguishable from warden failing to
         # run at all (an unadopted repo, a shallow clone with no history). Both
@@ -137,6 +146,6 @@ runs:
         fi
 
         echo "::warning::Unverified commits on this branch. If they are squash merges, \`warden reattest --all --push\` recovers them; run it at merge time to stop the gap reopening."
-        if [ "${{ inputs.fail-on-drift }}" = "true" ]; then
+        if [ "$INPUT_FAIL_ON_DRIFT" = "true" ]; then
           exit 1
         fi

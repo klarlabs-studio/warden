@@ -16,10 +16,12 @@ All notable changes to warden are documented here. The format follows
   rather than unattributable. `fleet` counts all of these in `untrusted`, not
   `bypassed`, so its exit code is unchanged; `doctor --ci` exits 3 on them.
   This machine's key is not part of the anchor. **New:** `doctor --key`
+  (repeatable, or comma-separated; one that names no key is a usage error)
   pins the signers instead of the roster, and `doctor --require-anchor` (the
-  `warden-doctor` action's `require-anchor` input) refuses to run when there is
-  neither. A roster warden cannot read stops doctor (exit 1) instead of
-  turning the check off. The summary names the anchor. `reattest` under a
+  `warden-doctor` action's `require-anchor` and `keys` inputs) refuses to run
+  when there is neither. A roster warden cannot read stops doctor (exit 1),
+  and stops `reattest`, instead of turning the check off. The summary names
+  the anchor. `reattest` under a
   roster takes sources only from the roster, no longer from this machine's
   key, so it never writes a note doctor refuses. Without a roster nothing
   changes.

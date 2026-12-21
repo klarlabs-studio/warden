@@ -17,7 +17,8 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	branchFlag := fs.String("branch", "", "branch to audit (default: current)")
 	ci := fs.Bool("ci", false, "exit "+fmt.Sprint(exitDoctorDrift)+" on drift, so CI can tell drift from a doctor that could not run")
-	keyFlag := fs.String("key", "", "comma-separated signer key(s) or fingerprint(s) to judge signers against; replaces the trusted_keys roster at the tip")
+	var keys doctorKeys
+	fs.Var(&keys, "key", "signer key or fingerprint to judge signers against, replacing the trusted_keys roster at the tip; repeat it or give a comma-separated list")
 	requireAnchor := fs.Bool("require-anchor", false, "refuse to run (exit 1) when there is no trusted_keys roster at the tip and no --key, instead of reporting with signers unjudged")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -30,7 +31,7 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	report, err := svc.DoctorWith(*branchFlag, service.DoctorOptions{Keys: splitList(*keyFlag), RequireAnchor: *requireAnchor})
+	report, err := svc.DoctorWith(*branchFlag, service.DoctorOptions{Keys: keys, RequireAnchor: *requireAnchor})
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -127,6 +128,23 @@ func summaryLine(prefix string, t domain.Tally) string {
 		s += fmt.Sprintf("; %d unattributable (never pushed, provenance predating push spans, or gated only under a key this machine does not trust)", t.Unknown)
 	}
 	return s + "\n"
+}
+
+// doctorKeys is doctor's --key: repeatable, each value a key or a comma-separated
+// list. A value that names no key is a usage error rather than nothing: an
+// unset variable in `--key "$KEYS"` would otherwise quietly fall back to the
+// roster, or to judging nobody.
+type doctorKeys []string
+
+func (k *doctorKeys) String() string { return strings.Join(*k, ",") }
+
+func (k *doctorKeys) Set(v string) error {
+	parts := splitList(v)
+	if len(parts) == 0 {
+		return fmt.Errorf("--key %q names no key", v)
+	}
+	*k = append(*k, parts...)
+	return nil
 }
 
 // anchorLine names what signers were judged against (ADR 0014 §5), so a

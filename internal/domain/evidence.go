@@ -236,7 +236,7 @@ func exceptionRemedy(c *CommitStatus) string {
 	switch {
 	case c.SignerRefused != "", c.GatedUntrusted():
 		// ADR 0014 §7: the fixes are a reviewed roster change, a re-gate, or a pin.
-		return "add the key to trusted_keys in a reviewed change if it is yours, run the gate on " + shortSHA(c.SHA) + ", or pass --key"
+		return "add the key to trusted_keys in a reviewed change if it is yours, or run the gate on " + shortSHA(c.SHA)
 	case len(c.RecheckRefused) > 0:
 		return "run the gate on " + shortSHA(c.SHA)
 	case c.HasNote && c.NoteDefect == DefectSignatureInvalid:
