@@ -30,34 +30,38 @@ func TestCommitStates_Partition(t *testing.T) {
 					for _, noRemote := range []bool{true, false} {
 						for _, untrusted := range []string{"", "head99"} {
 							for _, refused := range []string{"", "bad99"} {
-								c := CommitStatus{
-									SHA:                 "abc",
-									HasNote:             hasNote,
-									CoveredBy:           coveredBy,
-									ReattestableFrom:    reattestable,
-									PreSpanProvenance:   preSpan,
-									NoRemoteRef:         noRemote,
-									UntrustedSourceFrom: untrusted,
-									CoverRefusedBy:      refused,
-								}
-								states := map[string]bool{
-									"noted":          c.HasNote,
-									"covered":        c.Covered(),
-									"cover-refused":  c.CoverRefused(),
-									"reattestable":   c.Reattestable(),
-									"unpushed":       c.Unpushed(),
-									"unattributable": c.Unattributable(),
-									"bypassed":       c.Bypassed(),
-								}
-								var held []string
-								for name, on := range states {
-									if on {
-										held = append(held, name)
+								for _, judged := range []bool{true, false} {
+									c := CommitStatus{
+										SHA:                 "abc",
+										HasNote:             hasNote,
+										CoveredBy:           coveredBy,
+										ReattestableFrom:    reattestable,
+										PreSpanProvenance:   preSpan,
+										NoRemoteRef:         noRemote,
+										UntrustedSourceFrom: untrusted,
+										CoverRefusedBy:      refused,
+										SignersJudged:       judged,
 									}
-								}
-								if len(held) != 1 {
-									t.Errorf("HasNote=%v CoveredBy=%q ReattestableFrom=%q PreSpan=%v NoRemoteRef=%v Untrusted=%q CoverRefused=%q → states %v (want exactly one)",
-										hasNote, coveredBy, reattestable, preSpan, noRemote, untrusted, refused, held)
+									states := map[string]bool{
+										"noted":           c.HasNote,
+										"covered":         c.Covered(),
+										"cover-refused":   c.CoverRefused(),
+										"reattestable":    c.Reattestable(),
+										"unpushed":        c.Unpushed(),
+										"unattributable":  c.Unattributable(),
+										"bypassed":        c.Bypassed(),
+										"gated-untrusted": c.GatedUntrusted(),
+									}
+									var held []string
+									for name, on := range states {
+										if on {
+											held = append(held, name)
+										}
+									}
+									if len(held) != 1 {
+										t.Errorf("HasNote=%v CoveredBy=%q ReattestableFrom=%q PreSpan=%v NoRemoteRef=%v Untrusted=%q CoverRefused=%q Judged=%v → states %v (want exactly one)",
+											hasNote, coveredBy, reattestable, preSpan, noRemote, untrusted, refused, judged, held)
+									}
 								}
 							}
 						}

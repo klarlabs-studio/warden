@@ -306,7 +306,7 @@ func TestTreeSafeFromBase_RangeVerifyAndDoctor(t *testing.T) {
 	if got == nil || got.Reason != domain.ReasonNotRechecked || !slices.Equal(got.NotRechecked, []domain.StepName{"check"}) {
 		t.Fatalf("C2 verdict = %+v, want %s naming check (C1 %s is inside the range, the untrusted side)", got, domain.ReasonNotRechecked, shortSHA(c1))
 	}
-	st := f.svc.classify(f.c)
+	st := f.svc.classify(f.c, domain.TrustAnchor{})
 	if !slices.Equal(st.NotRechecked, []domain.StepName{"check"}) {
 		t.Fatalf("doctor classify(C2).NotRechecked = %v, want [check]", st.NotRechecked)
 	}

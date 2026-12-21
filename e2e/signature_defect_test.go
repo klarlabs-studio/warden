@@ -57,7 +57,7 @@ func TestGoldenFleet_AnEditedSignedNoteIsDefectiveAndCoversNothing(t *testing.T)
 		t.Errorf("untrusted = %d, covered = %d; want 2 and 0: a span whose note fails covers nothing (%+v)", got.Untrusted, got.Covered, got)
 	}
 	if got.Bypassed != 0 {
-		t.Errorf("bypassed = %d, want 0: everything went through the gate (%+v)", got.Bypassed, got)
+		t.Errorf("bypassed = %d, want 0: a push record claims every commit, even if its proof fails (%+v)", got.Bypassed, got)
 	}
 	sum := got.Verified + got.Covered + got.Affected + got.NotRechecked + got.Bypassed + got.Reattestable +
 		got.Unattributable + got.Unpushed + got.Defective + got.Untrusted

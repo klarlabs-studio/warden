@@ -41,7 +41,7 @@ is listed with *why*, distinguishing cases that look identical from the outside:
 | unattributable | Gated by a warden too old to record a push span; a gated intermediate commit and a bypass are indistinguishable, and the information was never written down. |
 | note does not attest | A record exists but is unbound, chain-broken, or empty. |
 | signature does not verify | A record exists, but its signature does not verify over it: it was changed after it was signed, or forged. `warden verify` refuses it. |
-| pushed under a note that fails | Published by a push whose tip note does not hold (its signature does not verify), so nothing proves the commit was gated. Not a bypass: it went through the gate. |
+| claimed by a span whose note fails | A push record's span claims the commit, but the record does not hold (its signature does not verify), so nothing proves the commit was gated. Listed apart from bypasses because the record claims a gate ran; it cannot prove it. |
 | squash-merge binding gap | The content demonstrably was gated under a different commit id. Remediable with `warden reattest`. |
 
 Rows that offer a remediation are to-dos. Rows that do not are findings.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/service"
 )
 
 // cmdDoctor handles `warden doctor`, auditing which commits since adoption carry
@@ -16,6 +17,9 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	branchFlag := fs.String("branch", "", "branch to audit (default: current)")
 	ci := fs.Bool("ci", false, "exit "+fmt.Sprint(exitDoctorDrift)+" on drift, so CI can tell drift from a doctor that could not run")
+	var keys doctorKeys
+	fs.Var(&keys, "key", "signer key or fingerprint to judge signers against, replacing the trusted_keys roster at the tip; repeat it or give a comma-separated list")
+	requireAnchor := fs.Bool("require-anchor", false, "refuse to run (exit 1) when there is no trusted_keys roster at the tip and no --key, instead of reporting with signers unjudged")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -27,7 +31,7 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	report, err := svc.Doctor(*branchFlag)
+	report, err := svc.DoctorWith(*branchFlag, service.DoctorOptions{Keys: keys, RequireAnchor: *requireAnchor})
 	if err != nil {
 		return fail(stderr, err)
 	}
@@ -84,6 +88,7 @@ func printDoctor(w io.Writer, r domain.AuditReport) {
 	}
 	t := r.Counts()
 	_, _ = fmt.Fprint(w, summaryLine("", t))
+	_, _ = fmt.Fprintln(w, anchorLine(r.Anchor))
 	if r.NeverPushed {
 		_, _ = fmt.Fprintf(w, "branch %s has no remote-tracking ref: nothing here has been pushed, so the\n"+
 			"pre-push gate that writes the note has never run. These are not bypasses.\n", r.Branch)
@@ -123,6 +128,36 @@ func summaryLine(prefix string, t domain.Tally) string {
 		s += fmt.Sprintf("; %d unattributable (never pushed, provenance predating push spans, or gated only under a key this machine does not trust)", t.Unknown)
 	}
 	return s + "\n"
+}
+
+// doctorKeys is doctor's --key: repeatable, each value a key or a comma-separated
+// list. A value that names no key is a usage error rather than nothing: an
+// unset variable in `--key "$KEYS"` would otherwise quietly fall back to the
+// roster, or to judging nobody.
+type doctorKeys []string
+
+func (k *doctorKeys) String() string { return strings.Join(*k, ",") }
+
+func (k *doctorKeys) Set(v string) error {
+	parts := splitList(v)
+	if len(parts) == 0 {
+		return fmt.Errorf("--key %q names no key", v)
+	}
+	*k = append(*k, parts...)
+	return nil
+}
+
+// anchorLine names what signers were judged against (ADR 0014 §5), so a
+// green run cannot be read as a trust check it never made.
+func anchorLine(a domain.TrustAnchor) string {
+	switch {
+	case a.Source == domain.AnchorPins:
+		return fmt.Sprintf("signers judged against %d pinned key(s)", len(a.Keys))
+	case a.Judges():
+		return fmt.Sprintf("signers judged against the roster at %s (%d trusted)", short(a.At), len(a.Keys))
+	default:
+		return "signers not judged: no trusted_keys roster and no --key"
+	}
 }
 
 // stateLabel is how a commit without a note of its own is named. doctor,
@@ -172,6 +207,9 @@ func gapLabel(c *domain.CommitStatus) stateLabel {
 		// reached it. Reporting these as bypasses accused someone of evading
 		// a gate that was never reachable.
 		return stateLabel{"?", "UNPUSHED", "never pushed; the pre-push gate has not run"}
+	case c.GatedUntrusted():
+		// Row 12 (ADR 0014): under an anchor, gated only outside it.
+		return stateLabel{"✗", "UNVERIFIED", untrustedSourceLabel(c) + ", outside the trust anchor"}
 	case c.Unattributable() && c.UntrustedSourceFrom != "":
 		return stateLabel{"?", "UNATTRIBUTABLE", untrustedSourceLabel(c)}
 	case c.Unattributable():
@@ -190,17 +228,41 @@ func gapLabel(c *domain.CommitStatus) stateLabel {
 // intact note of an affected-scope run gets its own glyph: "✓" would read as
 // verified, and `warden verify` refuses that note by default.
 func noteState(c *domain.CommitStatus) (glyph, state string) {
+	l := noteLabel(c)
+	return l.glyph, l.text
+}
+
+// commitNoteLabel is how a commit that carries a note is named: its glyph,
+// its state as doctor and audit text print it, and its audit markdown
+// status. All three come from noteLabel, as gapLabel does for gaps, so a
+// note state cannot be named in one output and missed in another: audit
+// markdown once had its own switch, and called a row-3 note "verified".
+type commitNoteLabel struct{ glyph, text, markdown string }
+
+// noteLabel names a commit that carries a note, in the order of the
+// partition (ADR 0014 §4): a defect, then the signer, then the note's own
+// states. Only a Verified() commit reaches the last case.
+func noteLabel(c *domain.CommitStatus) commitNoteLabel {
 	switch {
 	case !c.ChainIntact:
-		return "⚠", noteDefectLabel(c.NoteDefect)
+		// "verified (TAMPERED)" was doubly wrong: it called an unattested
+		// commit verified, and named the innocent cases tampering.
+		return commitNoteLabel{"⚠", noteDefectLabel(c.NoteDefect), "unverified (" + c.NoteDefect + ")"}
+	case c.SignerRefused != "":
+		// Row 3 (ADR 0014): intact, but not evidence under the anchor.
+		return commitNoteLabel{"✗", "chain-intact, NOT ANCHORED: " + c.SignerRefused + " (not verified)",
+			"unverified (not anchored: " + c.SignerRefused + ")"}
 	case len(c.RecheckRefused) > 0:
-		return "✗", "chain-intact, " + string(domain.ReasonRecheckRefused) + ": " + strings.Join(c.RecheckRefused, "; ") + " (not verified)"
+		why := string(domain.ReasonRecheckRefused) + ": " + strings.Join(c.RecheckRefused, "; ") + " (not verified)"
+		return commitNoteLabel{"✗", "chain-intact, " + why, why}
 	case len(c.NotRechecked) > 0:
-		return "~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it"
+		return commitNoteLabel{"~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it",
+			"re-attested, not re-checked: " + stepList(c.NotRechecked) + " (not verified; run the gate)"}
 	case c.Affected:
-		return "~", "chain-intact, " + c.Scope + ": partial check, not verified"
+		return commitNoteLabel{"~", "chain-intact, " + c.Scope + ": partial check, not verified",
+			"gated, " + c.Scope + " (partial check, not verified)"}
 	default:
-		return "✓", "chain-intact"
+		return commitNoteLabel{"✓", "chain-intact", "verified (chain-intact)"}
 	}
 }
 

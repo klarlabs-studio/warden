@@ -109,9 +109,9 @@ func TestRunRecord_NoteDefect_OrdersSignatureAfterAttestation(t *testing.T) {
 }
 
 // ADR 0014 row 9: a commit inside the span of a tip whose note does not hold
-// (its signature does not verify) is neither covered nor a gap. It was pushed
-// through the gate, so it is not a bypass; the span's only witness is a note
-// that fails, so it is not covered either. It is Unverified, under its own
+// (its signature does not verify) is neither covered nor a gap. A push record
+// claims it was gated, so it is not called a bypass; that record's proof
+// fails, so it is not covered either. It is Unverified, under its own
 // reason, and outranks every gap state below it.
 func TestCommitStatus_CoverRefusedIsUnverifiedNotBypassed(t *testing.T) {
 	c := CommitStatus{SHA: "a", CoverRefusedBy: "tip", CoverRefusedWhy: DefectSignatureInvalid,

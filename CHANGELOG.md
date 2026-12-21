@@ -6,6 +6,25 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **Behaviour change: doctor judges signers against the roster at the tip
+  (#489, ADR 0014 §1, §4–§6).** When the audited branch's tip commits a
+  `trusted_keys` roster, `doctor`, `audit`, `evidence`, `fleet`, `axi` and MCP
+  judge every note's signer against it: an intact note that is unsigned, or
+  validly signed by a key the roster does not name, is unverified (`NOT
+  ANCHORED`, `signer_refused`), and so is every commit in the push span it
+  claims. A squash whose tree was gated only under such a key is unverified
+  rather than unattributable. `fleet` counts all of these in `untrusted`, not
+  `bypassed`, so its exit code is unchanged; `doctor --ci` exits 3 on them.
+  This machine's key is not part of the anchor. **New:** `doctor --key`
+  (repeatable, or comma-separated; one that names no key is a usage error)
+  pins the signers instead of the roster, and `doctor --require-anchor` (the
+  `warden-doctor` action's `require-anchor` and `keys` inputs) refuses to run
+  when there is neither. A roster warden cannot read stops doctor (exit 1),
+  and stops `reattest`, instead of turning the check off. The summary names
+  the anchor. `reattest` under a
+  roster takes sources only from the roster, no longer from this machine's
+  key, so it never writes a note doctor refuses. Without a roster nothing
+  changes.
 - **Behaviour change: doctor refuses a note whose signature does not verify
   (#489, ADR 0014 §2).** A note that carries a signature which does not
   verify over its payload was changed after it was signed, or forged.

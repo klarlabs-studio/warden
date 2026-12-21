@@ -21,6 +21,8 @@ func everyStateReport() domain.AuditReport {
 		{SHA: "unt000000000006", Subject: "untrusted source", UntrustedSourceFrom: "src000000000000", UntrustedSigner: "FP"},
 		{SHA: "rea000000000007", Subject: "reattestable", ReattestableFrom: "src000000000000"},
 		{SHA: "byp000000000008", Subject: "bypassed"},
+		{SHA: "gun000000000010", Subject: "gated untrusted", UntrustedSourceFrom: "src000000000000", UntrustedSigner: "FP", SignersJudged: true},
+		{SHA: "sgr000000000011", Subject: "signer refused", HasNote: true, ChainIntact: true, RunID: "r3", SignerRefused: "unsigned", SignersJudged: true},
 		{SHA: "crf000000000009", Subject: "cover refused", NoRemoteRef: true,
 			CoverRefusedBy: "tip000000000000", CoverRefusedWhy: domain.DefectSignatureInvalid},
 	}}
@@ -45,6 +47,7 @@ func TestEvidence_RecheckRefusedIsAnExceptionEverywhere(t *testing.T) {
 	for subject, want := range map[string]string{
 		"verified": "verified", "recheck refused": "exception", "covered": "covered",
 		"unpushed": "outside_control", "pre-span": "outside_control", "reattestable": "exception", "bypassed": "exception", "cover refused": "exception",
+		"gated untrusted": "exception", "signer refused": "exception",
 	} {
 		if state[subject] != want {
 			t.Errorf("%s: state %q, want %q", subject, state[subject], want)
@@ -91,6 +94,7 @@ func TestAudit_NamesEveryStateAsDoctorDoes(t *testing.T) {
 		"reattestable":     "UNVERIFIED (reattestable from src000000000)",
 		"bypassed":         "UNVERIFIED (no warden note)",
 		"cover refused":    "UNVERIFIED (in the push span of tip000000000, whose note fails: signature does not verify)",
+		"gated untrusted":  "UNVERIFIED (tree gated at src000000000 by untrusted key FP, outside the trust anchor)",
 	} {
 		if !strings.Contains(d[subject], want) {
 			t.Fatalf("fixture: doctor's %s line %q lacks %q", subject, d[subject], want)

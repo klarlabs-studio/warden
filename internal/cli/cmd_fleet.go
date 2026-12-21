@@ -108,9 +108,12 @@ type fleetReport struct {
 	// Defective counts commits whose note does not attest them — verify refuses
 	// these, so counting them as verified had the rollup contradicting the gate.
 	Defective int `json:"defective"`
-	// Untrusted counts commits that went through the gate but whose only proof
-	// does not hold (ADR 0014 §7): today, a commit in the push span of a note
-	// whose signature does not verify (row 9). Unverified, and not a bypass.
+	// Untrusted counts the unverified commits that are not bypasses (ADR 0014
+	// §7): a note intact but signed outside the trust anchor (row 3); a commit
+	// a push record claims, whose proof fails (row 9); a tree gated only under
+	// a key outside the anchor (row 12). Nothing proves they were gated by a
+	// signer that counts, so they are unverified; something claims a gate
+	// ran, so they are not counted as bypassed either.
 	Untrusted int `json:"untrusted"`
 	// BypassRate is Bypassed/Commits as a percentage, rounded to one decimal.
 	BypassRate float64 `json:"bypass_rate"`
@@ -292,7 +295,8 @@ func surveyRepo(path, branch string) fleetRepo {
 			r.Unpushed++
 		case report.Commits[i].Unattributable():
 			r.Unattributable++
-		case report.Commits[i].CoverRefused():
+		case report.Commits[i].CoverRefused(), report.Commits[i].GatedUntrusted(),
+			report.Commits[i].HasNote && report.Commits[i].ChainIntact && report.Commits[i].SignerRefused != "":
 			r.Untrusted++
 		}
 	}

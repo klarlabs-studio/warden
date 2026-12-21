@@ -96,7 +96,10 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 	if err != nil {
 		return ReattestResult{}, fmt.Errorf("tree of %s: %w", target, err)
 	}
-	trust := s.reattestTrustSet()
+	trust, err := s.reattestSourceSet()
+	if err != nil {
+		return ReattestResult{Target: target}, err
+	}
 	if len(trust) == 0 {
 		// No local key AND no roster: there is nothing this run could recognize as
 		// a validated source, so it would search the whole history and report
@@ -283,6 +286,10 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 		return nil, err
 	}
 	_ = s.repo.FetchNotes(s.remote) // same best-effort fetch Reattest performs
+	sources, err := s.reattestSourceSet()
+	if err != nil {
+		return nil, err
+	}
 
 	var out []ReattestResult
 	gaps := report.Reattestable()
@@ -296,7 +303,7 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 		if err != nil {
 			continue
 		}
-		source, srcRec, err := s.treeEqualSource(target, tree, s.reattestTrustSet())
+		source, srcRec, err := s.treeEqualSource(target, tree, sources)
 		if err != nil || source == "" {
 			continue // the sweep would write nothing here
 		}
@@ -363,6 +370,30 @@ func (s *Service) reattestTrustSet() []string {
 		set = append(set, s.signer.Fingerprint())
 	}
 	return set
+}
+
+// reattestSourceSet is whose notes a re-attestation may carry (ADR 0014 §6).
+// Under a roster it is the roster alone: doctor judges against the roster,
+// so a source signed only by this machine's key would yield a note doctor
+// refuses. Without a roster it is this machine's key, as before. The machine
+// key stays in exactly one place, reattestTrustSet, which decides whether a
+// re-attestation already written still holds, so a sweep terminates.
+//
+// A configuration warden cannot read is not one without a roster (ADR 0014
+// §5): falling back to the machine key there would carry a source the
+// roster may not name. It is an error, and nothing is written.
+func (s *Service) reattestSourceSet() ([]string, error) {
+	cfg, err := s.Config()
+	if err != nil {
+		return nil, fmt.Errorf("cannot read .warden.yaml to find whose notes a re-attestation may carry: %w", err)
+	}
+	if len(cfg.TrustedKeys) > 0 {
+		return cfg.TrustedKeys, nil
+	}
+	if s.signer != nil {
+		return []string{s.signer.Fingerprint()}, nil
+	}
+	return nil, nil
 }
 
 // treeEqualSource finds a commit (other than target) whose tree SHA equals
