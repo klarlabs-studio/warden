@@ -1,6 +1,6 @@
 # ADR 0014 — doctor judges signers once a roster or pins exist
 
-- Status: **Proposed**
+- Status: **Accepted** (2026-12-21, by the owner on #490, as amended in baec704)
 - Date: 2026-12-21 (amended the same day for the #490 review)
 - Issue: #489 (a follow-up from the #488 review of #485). Depends on #488.
 
@@ -279,21 +279,15 @@ Without an anchor, reattest is unchanged.
   a roster would have none forever. Pins already cover the case where an
   immutable anchor is needed.
 
-## Decisions for the owner
+## Decision record
 
-1. **Default-on under a roster (proposed), or opt-in `doctor --trusted`?**
-   Default-on matches `verify` and closes the `--ci` gap #488 opens. It also
-   turns `--ci` red in roster repositories on old commits signed outside the
-   roster, until they are retired (§3) or re-gated. Opt-in breaks nothing,
-   but leaves that gap open until each repository asks for it.
-2. **Is reading the roster at the branch tip acceptable (§5, and the
-   paragraph below)?** It is weaker than `verify --range`, which reads the
-   base. A reviewed commit can add a key that then vouches for the whole
-   history. A reviewed commit that deletes the roster turns judging off;
-   `--require-anchor` catches that only where it is turned on. The
-   alternative for anyone who needs a fixed anchor is `--key` pins.
+The owner decided both open questions on 2026-12-21, on #490:
 
-The roster at the tip is the reviewed configuration of the audited branch.
-Doctor audits a branch after the fact, usually `main`, and has no base to
-read from as the range gate does. The gate (`verify --range`) still reads
-the roster from the base, so a pull request cannot certify itself at merge.
+1. **Default-on under a roster.** When `trusted_keys` is committed, doctor
+   judges signers without a flag, as `verify` does. There is no opt-in
+   `--trusted`.
+2. **Reading the roster at the branch tip is accepted.** Doctor audits a
+   branch after the fact and has no base to read from; the gate
+   (`verify --range`) still reads the roster from the base. `--key` pins and
+   `--require-anchor` (§5) are the stronger options for anyone who needs an
+   anchor the branch cannot change.
