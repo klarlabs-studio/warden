@@ -234,49 +234,70 @@ func (s *Service) markReattestable(report *domain.AuditReport) {
 	if len(gaps) == 0 {
 		return
 	}
-	index := s.validatedTrees()
-	if len(index) == 0 {
+	index, untrusted := s.validatedTrees()
+	if len(index) == 0 && len(untrusted) == 0 {
 		return
 	}
 	for _, i := range gaps {
-		tree, err := s.repo.TreeSHA(report.Commits[i].SHA)
+		c := &report.Commits[i]
+		tree, err := s.repo.TreeSHA(c.SHA)
 		if err != nil {
 			continue
 		}
-		if src, ok := index[tree]; ok && src != report.Commits[i].SHA {
-			report.Commits[i].ReattestableFrom = src
+		if src, ok := index[tree]; ok && src != c.SHA {
+			c.ReattestableFrom = src
+			continue
+		}
+		// No source this machine trusts. A validly signed run of the same tree
+		// under a key it does not trust still shows the content was gated: not
+		// a bypass, but not a repair to advertise either (#485).
+		if src, ok := untrusted[tree]; ok && src.commit != c.SHA {
+			c.UntrustedSourceFrom, c.UntrustedSigner = src.commit, src.signer
 		}
 	}
 }
 
+// untrustedSource is a tree-identical commit whose note attests it with a
+// valid signature by a key this machine does not trust.
+type untrustedSource struct{ commit, signer string }
+
 // validatedTrees maps tree SHA → a commit whose note genuinely attests it, is
-// validly signed, and is signed by a TRUSTED key. It applies exactly the trust
+// validly signed, and is signed by a TRUSTED key. The second map holds the
+// same for signed notes whose key is NOT trusted (#485), excluding external
+// runs (ADR 0003), which are a weaker claim than a gate run. It applies exactly the trust
 // rule Reattest itself enforces (see treeEqualSource): doctor must not advertise
 // a repair that reattest would then refuse, and must never point at an
 // untrusted note as if it were provenance. Ties keep the first match; any
 // tree-identical validated commit is an equally good source.
-func (s *Service) validatedTrees() map[string]string {
+func (s *Service) validatedTrees() (index map[string]string, untrusted map[string]untrustedSource) {
 	noted, err := s.repo.NotedCommits()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	trusted := s.reattestTrustSet()
-	index := make(map[string]string, len(noted))
+	index = make(map[string]string, len(noted))
+	untrusted = map[string]untrustedSource{}
 	for _, c := range noted {
 		rec, err := s.repo.ReadNote(c)
 		if err != nil || rec == nil {
 			continue
 		}
-		if !rec.Attests(c) || !rec.VerifySignature() || !keyTrusted(rec, trusted) {
+		if !rec.Attests(c) || !rec.VerifySignature() {
 			continue
 		}
 		tree, err := s.repo.TreeSHA(c)
 		if err != nil {
 			continue
 		}
+		if !keyTrusted(rec, trusted) {
+			if _, dup := untrusted[tree]; !dup && rec.ExternalRun == nil {
+				untrusted[tree] = untrustedSource{commit: c, signer: rec.SignerFingerprint()}
+			}
+			continue
+		}
 		if _, dup := index[tree]; !dup {
 			index[tree] = c
 		}
 	}
-	return index
+	return index, untrusted
 }

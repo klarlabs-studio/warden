@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Every commit must land in EXACTLY ONE state.
 //
@@ -25,31 +28,34 @@ func TestCommitStates_Partition(t *testing.T) {
 			for _, reattestable := range []string{"", "pre99"} {
 				for _, preSpan := range []bool{true, false} {
 					for _, noRemote := range []bool{true, false} {
-						c := CommitStatus{
-							SHA:               "abc",
-							HasNote:           hasNote,
-							CoveredBy:         coveredBy,
-							ReattestableFrom:  reattestable,
-							PreSpanProvenance: preSpan,
-							NoRemoteRef:       noRemote,
-						}
-						states := map[string]bool{
-							"noted":          c.HasNote,
-							"covered":        c.Covered(),
-							"reattestable":   c.Reattestable(),
-							"unpushed":       c.Unpushed(),
-							"unattributable": c.Unattributable(),
-							"bypassed":       c.Bypassed(),
-						}
-						var held []string
-						for name, on := range states {
-							if on {
-								held = append(held, name)
+						for _, untrusted := range []string{"", "head99"} {
+							c := CommitStatus{
+								SHA:                 "abc",
+								HasNote:             hasNote,
+								CoveredBy:           coveredBy,
+								ReattestableFrom:    reattestable,
+								PreSpanProvenance:   preSpan,
+								NoRemoteRef:         noRemote,
+								UntrustedSourceFrom: untrusted,
 							}
-						}
-						if len(held) != 1 {
-							t.Errorf("HasNote=%v CoveredBy=%q ReattestableFrom=%q PreSpan=%v NoRemoteRef=%v → states %v (want exactly one)",
-								hasNote, coveredBy, reattestable, preSpan, noRemote, held)
+							states := map[string]bool{
+								"noted":          c.HasNote,
+								"covered":        c.Covered(),
+								"reattestable":   c.Reattestable(),
+								"unpushed":       c.Unpushed(),
+								"unattributable": c.Unattributable(),
+								"bypassed":       c.Bypassed(),
+							}
+							var held []string
+							for name, on := range states {
+								if on {
+									held = append(held, name)
+								}
+							}
+							if len(held) != 1 {
+								t.Errorf("HasNote=%v CoveredBy=%q ReattestableFrom=%q PreSpan=%v NoRemoteRef=%v Untrusted=%q → states %v (want exactly one)",
+									hasNote, coveredBy, reattestable, preSpan, noRemote, untrusted, held)
+							}
 						}
 					}
 				}
@@ -124,5 +130,28 @@ func TestCommitStates_PrecedenceIsStrongestClaimFirst(t *testing.T) {
 	noSource.ReattestableFrom = ""
 	if !noSource.Unattributable() {
 		t.Error("with nothing else, pre-span provenance means unattributable")
+	}
+}
+
+// #485: a gap whose exact tree was gated, by a validly signed run of a key
+// this machine does not trust, did not demonstrably go round the gate. It is
+// unattributable, never bypassed, and never verified or reattestable either:
+// the source is not offered as a repair reattest would refuse.
+func TestUntrustedSource_IsUnattributableNotBypassed(t *testing.T) {
+	c := CommitStatus{SHA: "squash", UntrustedSourceFrom: "head99", UntrustedSigner: "963112c5e43cabe2"}
+	if c.Bypassed() || !c.Unattributable() || c.Reattestable() {
+		t.Fatalf("bypassed %v, unattributable %v, reattestable %v; want unattributable only",
+			c.Bypassed(), c.Unattributable(), c.Reattestable())
+	}
+	why := exceptionReason(&c)
+	for _, want := range []string{"head99", "963112c5e43cabe2", "not trust"} {
+		if !strings.Contains(why, want) {
+			t.Errorf("reason %q does not name %q", why, want)
+		}
+	}
+	// A trusted source wins: the commit is reattestable, whatever else exists.
+	c.ReattestableFrom = "head98"
+	if !c.Reattestable() || c.Unattributable() {
+		t.Errorf("with a trusted source too: reattestable %v, unattributable %v", c.Reattestable(), c.Unattributable())
 	}
 }

@@ -487,6 +487,12 @@ Four distinctions do the work here:
   On the fleet this README was written against, that was the difference between
   52.6% and 27.0%, and between one repo looking like a systemic failure and it
   being the single repo that actually was.
+- **Gated by a key you do not trust is not a bypass either (#485).** When a
+  gap's exact tree was gated and the run's note is validly signed, but by a key
+  this machine does not trust (not pinned, not on the roster), the content went
+  through a gate; warden just cannot say whose. It is reported as
+  **unattributable**, naming the commit and the key, and is never offered as a
+  reattest source. Trust the key if it is yours, or run the gate on the commit.
 - **A branch that was never pushed cannot have bypassed a *push* gate.** With no
   remote-tracking ref, nothing ever reached pre-push, which is what writes the
   note. Those commits are reported as **unpushed**, not as bypasses. On the same
@@ -528,7 +534,7 @@ format. Four things make it evidence rather than a report:
 - **Exceptions carrying the *specific* reason** warden could not vouch for that
   commit: `no warden note` (a genuine bypass), `never pushed` (the pre-push gate
   was never reachable), `unattributable` (gated by a warden too old to record a
-  push span), a note that does not attest the commit, and the
+  push span, or gated only under a key this machine does not trust), a note that does not attest the commit, and the
   `squash-merge binding gap`. From the outside those look identical; they have
   different remedies. A row that offers a remediation is a to-do, a row that does
   not is a finding.

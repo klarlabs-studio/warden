@@ -99,6 +99,12 @@ type auditCommit struct {
 	// distinction: content that was gated under a pre-squash id is a binding gap
 	// a maintainer can close, not an unchecked change. Omitted when absent.
 	ReattestableFrom string `json:"reattestable_from,omitempty"`
+	// UntrustedSourceFrom and UntrustedSigner name a commit with this
+	// commit's tree whose note is validly signed by a key this machine does
+	// not trust (#485): gated content warden cannot attribute. Omitted when
+	// absent.
+	UntrustedSourceFrom string `json:"untrusted_source_from,omitempty"`
+	UntrustedSigner     string `json:"untrusted_signer,omitempty"`
 	// Scope labels a commit gated by an affected-scope run ("affected 3/12").
 	// Such a commit exports validated=false: verify refuses its note.
 	Scope string `json:"scope,omitempty"`
@@ -135,13 +141,15 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 			// exported validated=true — in the compliance artifact, of all places.
 			// An affected-scope note attests a partial check, which verify
 			// refuses by default: not validated.
-			Validated:        c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0 && len(c.RecheckRefused) == 0,
-			ChainIntact:      c.ChainIntact,
-			RunID:            c.RunID,
-			Steps:            c.Steps,
-			ReattestableFrom: c.ReattestableFrom,
-			Scope:            c.Scope,
-			NotRechecked:     c.NotRechecked,
+			Validated:           c.ChainIntact && !c.Affected && len(c.NotRechecked) == 0 && len(c.RecheckRefused) == 0,
+			ChainIntact:         c.ChainIntact,
+			RunID:               c.RunID,
+			Steps:               c.Steps,
+			ReattestableFrom:    c.ReattestableFrom,
+			UntrustedSourceFrom: c.UntrustedSourceFrom,
+			UntrustedSigner:     c.UntrustedSigner,
+			Scope:               c.Scope,
+			NotRechecked:        c.NotRechecked,
 		})
 	}
 	enc := json.NewEncoder(stdout)
@@ -179,6 +187,9 @@ func printAuditText(w io.Writer, r domain.AuditReport) {
 		case c.Reattestable():
 			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (reattestable from %s)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40), short(c.ReattestableFrom))
+		case c.UntrustedSourceFrom != "":
+			_, _ = fmt.Fprintf(w, "  ? %s  %s  %s  UNVERIFIED (%s)\n",
+				short(c.SHA), c.Date, truncate(c.Subject, 40), untrustedSourceLabel(c))
 		default:
 			_, _ = fmt.Fprintf(w, "  ✗ %s  %s  %s  UNVERIFIED (no warden note)\n",
 				short(c.SHA), c.Date, truncate(c.Subject, 40))
@@ -213,9 +224,17 @@ func printAuditMarkdown(w io.Writer, r domain.AuditReport) {
 			status, run = "covered by `"+short(c.CoveredBy)+"`, not re-checked: "+stepList(c.NotRechecked)+" (not verified; run the gate on it)", "—"
 		case c.Reattestable():
 			status, run = "unverified (reattestable)", "`"+short(c.ReattestableFrom)+"`"
+		case c.UntrustedSourceFrom != "":
+			status, run = "unverified ("+untrustedSourceLabel(c)+")", "`"+short(c.UntrustedSourceFrom)+"`"
 		}
 		_, _ = fmt.Fprintf(w, "| `%s` | %s | %s | %s | %s |\n",
 			short(c.SHA), c.Date, truncate(c.Subject, 40), status, run)
 	}
 	_, _ = fmt.Fprint(w, "\n**Summary:** "+summaryLine("", r.Counts()))
+}
+
+// untrustedSourceLabel names where a gap's tree was gated and by which key
+// this machine does not trust (#485).
+func untrustedSourceLabel(c *domain.CommitStatus) string {
+	return "tree gated at " + short(c.UntrustedSourceFrom) + " by untrusted key " + c.UntrustedSigner
 }
