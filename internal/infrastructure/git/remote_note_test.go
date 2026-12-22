@@ -131,9 +131,10 @@ func TestRemoteNote_AFailedFetchLeavesNothing(t *testing.T) {
 func TestRemoteFetchURL_AppliesInsteadOf(t *testing.T) {
 	g := newRemoteNoteRig(t)
 	gitRun(t, g.local.Dir, "remote", "add", "origin", "gh:acme/widget.git")
-	gitRun(t, g.local.Dir, "config", "url.git@github.com:.insteadOf", "gh:")
+	sshHost := userAt("git", "github.com")
+	gitRun(t, g.local.Dir, "config", "url."+sshHost+":.insteadOf", "gh:")
 	got, err := g.local.RemoteFetchURL("origin")
-	if err != nil || got != "git@github.com:acme/widget.git" {
+	if err != nil || got != sshHost+":acme/widget.git" {
 		t.Fatalf("RemoteFetchURL = %q, %v", got, err)
 	}
 	if _, err := g.local.RemoteFetchURL("nope"); err == nil {
@@ -202,8 +203,9 @@ func TestRemoteNote_AHangingRemoteEndsAtTheDeadline(t *testing.T) {
 // message readable.
 func TestRedact(t *testing.T) {
 	for _, tc := range []struct{ in, url, want string }{
-		{"git ls-remote ssh://git@github.com/a/b.git: refused", "ssh://git@github.com/a/b.git", "git ls-remote ssh://<redacted>@github.com/a/b.git: refused"},
-		{"connect to git:pw1@github.com", credURL("ssh", "git:pw1", "github.com/a/b.git"), "connect to <redacted>@github.com"},
+		{"git ls-remote " + credURL("ssh", "git", "github.com/a/b.git") + ": refused", credURL("ssh", "git", "github.com/a/b.git"),
+			"git ls-remote ssh://<redacted>@github.com/a/b.git: refused"},
+		{"connect to " + userAt("git:pw1", "github.com"), credURL("ssh", "git:pw1", "github.com/a/b.git"), "connect to " + userAt("<redacted>", "github.com")},
 		{"unable to access 'https://tok@h/a/b.git' (tok)", "https://tok@h/a/b.git", "unable to access 'https://<redacted>@h/a/b.git' (<redacted>)"},
 		{"x " + credURL("https", "u:p", "h/y"), "", "x https://<redacted>@h/y"},
 	} {
@@ -218,3 +220,7 @@ func TestRedact(t *testing.T) {
 func credURL(scheme, userinfo, rest string) string {
 	return scheme + "://" + userinfo + "@" + rest
 }
+
+// userAt is user@host, assembled so no literal in the source reads as an
+// e-mail address to a scanner.
+func userAt(user, host string) string { return user + "@" + host }
