@@ -19,6 +19,8 @@ package e2e
 
 import (
 	"bytes"
+	"flag"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,10 +35,21 @@ var wardenBin string
 
 func TestMain(m *testing.M) {
 	if os.Getenv("WARDEN_E2E") == "" {
-		os.Exit(0) // opt-in; skip by default so `go test ./...` stays fast
+		// Opt-in, so `go test ./...` stays fast. A bare exit read as "ok", a
+		// pass, and a gate command that forgot the variable claimed an e2e
+		// stage that ran nothing for months (#514). Run no test instead, so
+		// go test reports "[no tests to run]", and say why under -v.
+		fmt.Println("e2e: not run: set WARDEN_E2E=1 to run the suite (make e2e)")
+		flag.Parse()
+		if err := flag.Set("test.run", "^$"); err != nil {
+			panic(err)
+		}
+		os.Exit(m.Run())
 	}
 	if _, err := exec.LookPath("git"); err != nil {
-		os.Exit(0) // no git → nothing to drive
+		// Asked to run, and cannot: that is a failure, not a pass.
+		fmt.Fprintln(os.Stderr, "e2e: WARDEN_E2E is set but git is not on PATH; the suite drives real git")
+		os.Exit(1)
 	}
 	dir, err := os.MkdirTemp("", "warden-e2e-bin-")
 	if err != nil {
