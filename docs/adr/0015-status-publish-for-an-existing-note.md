@@ -63,12 +63,29 @@ So the price of not adding the command is an unmeasured number of reruns at
 notices. The silent wait is the larger problem, and it does not need this
 command: it needs the missing status to be reported.
 
-**Proposed first step, whatever is decided below:**
-- The run exits non-zero when `status.enabled` is set and the status was not
-  posted, or at least prints a machine-readable line Kiln can record.
-- Kiln records the case in its ledger under its own cause.
+**Proposed first step, whatever is decided below:** make the case visible,
+without changing the run's exit code.
 
-That costs little, and it turns this ADR's open question into a number.
+- **Not through the exit code.** In the pre-push hook, warden's status post
+  happens while git is still waiting to complete the push. A non-zero exit
+  after a passing gate would make git abort the user's push: the gate passed
+  and the note is published, but the commit never lands. That is worse than
+  the missing status, and it hits every developer, not just a runner. The
+  existing exit 4 ("checks passed, publication incomplete") stops pending
+  pushes for exactly that reason, and it is used only for the note.
+- **Instead, warden** prints one machine-readable line when `status.enabled`
+  is set and no status was posted (for example
+  `warden: status=not-published reason=…`), beside the existing warning,
+  and includes the same in its JSON result. The exit code stays 0.
+- **Kiln** checks for itself, as it already checks for the note because
+  warden exits 0 when the note push fails (kiln `NotePublication`, kiln#79).
+  After a passing gate in a repository with `status:` enabled, it reads the
+  commit's statuses from the forge. If `warden/gate` is not `success`, it
+  records the run under its own ledger cause. Kiln's token can already read
+  statuses, so this needs no new credential.
+
+That costs little, breaks no push, and it turns this ADR's open question into
+a number.
 
 ## 2. The design, if it is built
 
@@ -131,7 +148,16 @@ cannot close:
    post `error` under the same context, with the description "the warden
    note changed while the status was posted". The latest status per
    context wins, so the branch is blocked again. The command exits non-zero.
-3. A note replaced **after** step 2 is not caught. That is the same limit
+3. **If the `error` post in step 2 fails too** (the forge is unreachable, the
+   credential was revoked between the two calls, or a rate limit), the
+   `success` from step 1 **stays**: the branch reads as gated for a note that
+   no longer says so. This is the worst case, and the command can only report
+   it. It exits non-zero with a message that names the commit, the context
+   and the remote note's new state, and says the posted `success` is stale and
+   must be overwritten by hand or by a gate run. It never retries by posting
+   `success` again. Posting `pending` before step 1 would not help: the
+   `success` that matters is the one step 1 posts.
+4. A note replaced **after** step 2 is not caught. That is the same limit
    the run has today, and the reason doctor and `verify --range` read notes,
    not statuses. The status is a pointer, never the evidence.
 
@@ -204,6 +230,7 @@ never posts under a name only the commit asked for.
 | 1 | a check refused; the command names which one and posts nothing |
 | 1 | the forge refused the status |
 | 1 | the note changed after posting (`error` was posted) |
+| 1 | the note changed and posting `error` failed too: the `success` stays, and the message says so (§2.3) |
 | 2 | bad invocation |
 
 A caller that retries needs the exit code, not a warning.
@@ -218,8 +245,11 @@ A caller that retries needs the exit code, not a warning.
   fetch and one API call, instead of a 2 to 13 minute gate. `warden/gate` has
   a second producer; its trust still rests on the credential (§2.1), as
   before.
+- The visibility step in §1 leaves warden's exit code unchanged on purpose: a
+  non-zero exit from the pre-push hook after a passing gate would abort the
+  user's push.
 - Either way, the inconsistency in §2.4 (the run posting `success` for an
-  affected-scope run) should be fixed or explicitly accepted.
+  affected-scope run) should be fixed or explicitly accepted; filed as #520.
 
 ## Alternatives considered
 
