@@ -6,6 +6,22 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`--retired-key` for the tree and equivalent proof keys (#501).**
+  `verify --proof-key tree|equivalent` trusts only the signers its caller
+  pins, so it applied no `retired_keys` after a rotation and refused proofs
+  every other command accepts. That failed closed: the work was proven again.
+  - A new repeatable flag, `--retired-key <fingerprint>@<full commit id of
+    last_signed>`, pins a retired signer. A proof it signed is lent only from
+    its `last_signed` or an ancestor of it, with that ancestry read over
+    hash-verified objects, like the rest of a proof-key verify.
+  - `--json` reports the pinned keys in `retired_keys`.
+  - Trust still comes only from the caller: the checkout's roster is never
+    read for reuse, also when only `--retired-key` is given.
+  - **Kiln and other callers:** send one `--retired-key` per entry of the
+    roster's `retired_keys` at the reviewed base you take `--key` from. Send
+    it only to a warden that has the flag: an older warden rejects it as
+    unknown.
+
 - **`verify` and `verify --range` honour `retired_keys` (#497).** Before this,
   they read `trusted_keys` only, so after a rotation they refused a commit
   that doctor reported as verified. Both now judge each signer at its own
@@ -20,8 +36,8 @@ All notable changes to warden are documented here. The format follows
     were still within the key's bound, and a replaced push tip lost the span
     covering the commits below it. A roster with only `retired_keys` now
     counts as a roster there too.
-  - The `tree` and `equivalent` proof keys still judge against the keys they
-    are given, without the retired keys (#501; fails closed).
+  - The `tree` and `equivalent` proof keys apply retired keys only when the
+    caller pins them with `--retired-key` (#501).
 - **`verify --range` reads a merge tip's span again (#491).** With merges
   skipped (the default, and the `warden-gate` action's setting), a merge
   commit's note was never read as a span cover. So when a published branch

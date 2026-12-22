@@ -21,6 +21,40 @@ type treeVerifyRequest struct {
 	// trustedAnchor and pushBase pin the commits warden would otherwise read
 	// from refs it cannot verify (#460).
 	trustedAnchor, pushBase string
+	// retired are the retired signers pinned with --retired-key (#501).
+	retired []domain.RetiredKey
+}
+
+// retiredKeyPins is the repeatable --retired-key flag: <fingerprint>@<full
+// commit id of last_signed>. A revision or short id is refused here, as for
+// --trusted-anchor: the bound must name exactly one commit.
+type retiredKeyPins []domain.RetiredKey
+
+func (p *retiredKeyPins) String() string {
+	parts := make([]string, len(*p))
+	for i, r := range *p {
+		parts[i] = r.Key + "@" + r.LastSigned
+	}
+	return strings.Join(parts, ",")
+}
+
+func (p *retiredKeyPins) Set(v string) error {
+	key, last, ok := strings.Cut(strings.TrimSpace(v), "@")
+	key, last = strings.TrimSpace(key), strings.TrimSpace(last)
+	switch {
+	case !ok || key == "" || last == "":
+		return fmt.Errorf("--retired-key must be <fingerprint>@<full commit id of last_signed>, got %q", v)
+	case !git.IsObjectID(last):
+		return fmt.Errorf("--retired-key needs the full commit id of last_signed, not a revision: %q", last)
+	}
+	*p = append(*p, domain.RetiredKey{Key: key, LastSigned: last})
+	return nil
+}
+
+// retiredKeyExport is one pinned retired signer in verify --json.
+type retiredKeyExport struct {
+	Key        string `json:"key"`
+	LastSigned string `json:"last_signed"`
 }
 
 // refuse names why the invocation cannot be served, or "" when it can. The
@@ -41,6 +75,8 @@ func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external 
 	}
 	reuse := r.key == domain.ProofKeyTree || r.key == domain.ProofKeyEquivalent
 	switch {
+	case len(r.retired) > 0 && !reuse:
+		return "--retired-key applies only with --proof-key tree or equivalent: everywhere else retired_keys come from the roster"
 	case r.trustedAnchor != "" && !reuse:
 		return "--trusted-anchor applies only with --proof-key tree or equivalent: it pins the base reuse is judged against"
 	case r.trustedAnchor != "" && !git.IsObjectID(r.trustedAnchor):
@@ -64,8 +100,8 @@ func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external 
 		return "--proof-key tree needs --branch: the branch the commit is gated for decides its effective policy"
 	case strings.TrimSpace(r.runner) == "":
 		return "--proof-key tree needs --runner: the runner identity covers the toolchain and environment the probe cannot see"
-	case len(splitList(keys)) == 0:
-		return "--proof-key tree needs a pinned --key; a roster read from the checkout under test cannot vouch for reuse onto that checkout"
+	case len(splitList(keys)) == 0 && len(r.retired) == 0:
+		return "--proof-key tree needs a pinned --key (or --retired-key); a roster read from the checkout under test cannot vouch for reuse onto that checkout"
 	case rangeSpec != "":
 		return "--proof-key tree verifies a single commit; it does not combine with --range"
 	case extraChecks:
@@ -83,8 +119,8 @@ func (r treeVerifyRequest) refuseEquivalent(keys, rangeSpec string, extraChecks,
 	switch {
 	case r.branch != "" || r.runner != "":
 		return "--branch and --runner apply only with --proof-key tree; an equivalent proof has no fingerprint"
-	case len(splitList(keys)) == 0:
-		return "--proof-key equivalent needs a pinned --key; a roster read from the checkout under test cannot vouch for a proof lent to that checkout"
+	case len(splitList(keys)) == 0 && len(r.retired) == 0:
+		return "--proof-key equivalent needs a pinned --key (or --retired-key); a roster read from the checkout under test cannot vouch for a proof lent to that checkout"
 	case rangeSpec != "":
 		return "--proof-key equivalent verifies a single commit; it does not combine with --range"
 	case extraChecks:

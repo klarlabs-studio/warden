@@ -73,6 +73,10 @@ func TestCmdVerify_TreeKeyInvocations(t *testing.T) {
 		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--push-base", "HEAD^"},     // not an object id
 		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--key", "abc", "--note-object", "HEAD"},    // not an object id
 		{"--proof-key", "commit", "--note-object", strings.Repeat("a", 40), "--key", "abc"},                      // the commit key judges the commit's own note
+		{"--retired-key", "abc@" + strings.Repeat("a", 40), "--key", "abc"},                                      // #501: a pinned retired key is the proof keys' alone
+		{"--proof-key", "tree", "--branch", "main", "--runner", "r", "--retired-key", "abc@main"},                // the bound must be a full commit id
+		{"--proof-key", "equivalent", "--retired-key", "abc"},                                                    // no bound at all
+		{"--proof-key", "equivalent", "--retired-key", "@" + strings.Repeat("a", 40)},                            // no key
 	} {
 		var out, errb bytes.Buffer
 		if code := cmdVerify(args, &out, &errb); code != 2 {

@@ -14,6 +14,9 @@ type VerifyResult struct {
 	// judged declarations against and where it came from: "caller", or
 	// "ref <name>" when it was read from a ref nothing verifies (#460).
 	AnchorCommit, AnchorSource string
+	// RetiredKeys are the retired keys a proof-key verify was given
+	// (--retired-key, #501), so a reuse decision shows what it trusted.
+	RetiredKeys []domain.RetiredKey
 	// PushBaseCommit and PushBaseSource are the commit the push diff was
 	// measured from and where it came from, the same way; "empty tree" when
 	// the gate's no-base case applied.

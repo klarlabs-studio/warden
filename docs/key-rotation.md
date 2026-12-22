@@ -99,5 +99,10 @@ cannot retire a key for its own commits. A pinned `--key` replaces the roster,
 retired keys included.
 `reattest` leaves a note signed by a retired key alone while it is within the
 key's bound, so a sweep after the rotation, from any machine, rewrites only
-what doctor reports as broken. The `tree` and `equivalent` proof keys do not
-apply retired keys yet (#501); they refuse, and the work is proven again.
+what doctor reports as broken.
+
+The `tree` and `equivalent` proof keys trust only what their caller pins,
+never the roster, so a caller such as Kiln passes each retired key itself:
+`--retired-key <fingerprint>@<last_signed>`, read from the roster at the same
+reviewed base it takes `--key` from. Without it, a proof the retired key
+signed is refused and the work is proven again.

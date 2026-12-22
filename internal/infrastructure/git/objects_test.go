@@ -102,6 +102,18 @@ func TestVerifiedReads_AgreeWithGitOnAnIntactRepository(t *testing.T) {
 					t.Errorf("VerifiedMergeBaseOf(%s, %s) = %q, %v; git says %q", pair[0], pair[1], got, err, want)
 				}
 			}
+			// #501: ancestry over verified objects agrees with git's, both
+			// ways, including a commit with itself.
+			for _, pair := range [][2]string{{h.base, h.feat}, {h.feat, h.base}, {h.feat, h.merg}, {h.main1, h.feat}, {h.merg, h.merg}} {
+				got, err := r.VerifiedIsAncestor(pair[0], pair[1])
+				want, _ := r.IsAncestor(pair[0], pair[1])
+				if err != nil || got != want {
+					t.Errorf("VerifiedIsAncestor(%s, %s) = %v, %v; git says %v", pair[0], pair[1], got, err, want)
+				}
+			}
+			if _, err := r.VerifiedIsAncestor(h.base, strings.Repeat("e", len(h.base))); err == nil {
+				t.Error("VerifiedIsAncestor with a commit this clone does not have must be an error, not false")
+			}
 			empty, err := r.EmptyTree()
 			if err != nil {
 				t.Fatal(err)

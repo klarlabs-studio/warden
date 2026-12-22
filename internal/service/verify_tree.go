@@ -37,6 +37,11 @@ type TreeProofOptions struct {
 	// declarations are judged against (#460), in place of the remote's
 	// default branch ref, which nothing here can verify.
 	TrustedAnchor string
+	// RetiredKeys are the retired keys the caller pinned (--retired-key,
+	// #501): each vouches for a candidate only when the candidate is its
+	// last_signed or an ancestor of it, read over verified objects. Like the
+	// pinned keys they come from the caller, never from the checkout.
+	RetiredKeys []domain.RetiredKey
 	// PushBase, when set, is the full id of the commit the push diff is
 	// measured from (#460), in place of the remote branch refs. It must be an
 	// ancestor of the commit.
@@ -62,8 +67,15 @@ type TreeCandidate struct {
 // The tree key is something only a caller asks for: VerifyWithPolicy, and so
 // every existing caller, never reuses a proof across commits.
 func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trustedKeys ...string) (VerifyResult, error) {
+	res, err := s.verifyTreeKeyed(commitish, opts, trustedKeys)
+	res.RetiredKeys = slices.Clone(opts.RetiredKeys)
+	return res, err
+}
+
+func (s *Service) verifyTreeKeyed(commitish string, opts TreeProofOptions, trustedKeys []string) (VerifyResult, error) {
 	// Every verified walk of this verify shares one view (#459).
 	defer s.repo.VerifiedSession()()
+	s = s.withPinnedRetiredKeys(opts.RetiredKeys)
 	if strings.TrimSpace(opts.Branch) == "" {
 		return VerifyResult{}, errors.New("the tree proof key needs --branch: the branch a commit is gated for decides its effective policy")
 	}
@@ -127,7 +139,7 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 		// declaration P's series introduced.
 		obstacles := s.reuseObstacles(resolved, anchor, res.SHA, p)
 		rec := judged.rec
-		refusals := treeRefusals(rec, p, tree, want, obstacles, trustedKeys)
+		refusals := treeRefusals(rec, p, tree, want, obstacles, s.pinnedSignerRefusal(rec, p, trustedKeys))
 		if len(refusals) > 0 {
 			res.TreeCandidates = append(res.TreeCandidates, TreeCandidate{Commit: p, Refusals: refusals})
 			continue
@@ -172,7 +184,7 @@ func (s *Service) requireRecheckScope(res *VerifyResult, opts TreeProofOptions) 
 func (s *Service) treeStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *judgedNote, error) {
 	if noteObject != "" {
 		res, pin, err := s.pinnedStart(commitish, noteObject)
-		if err == nil && len(trustedKeys) == 0 {
+		if err == nil && len(trustedKeys) == 0 && len(s.retired) == 0 {
 			res.TreeRefusal = treeNeedsKey
 		}
 		return res, pin, err
@@ -184,7 +196,7 @@ func (s *Service) treeStart(commitish, noteObject string, trustedKeys []string) 
 	switch {
 	case res.Validated:
 		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
-	case len(trustedKeys) == 0:
+	case len(trustedKeys) == 0 && len(s.retired) == 0:
 		res.TreeRefusal = treeNeedsKey
 	case res.Signed && !res.SignatureValid:
 		res.TreeRefusal = ownNoteTampered
@@ -229,9 +241,26 @@ func (s *Service) treeEqualNoted(target, tree string) ([]string, error) {
 	return out, nil
 }
 
+// pinnedSignerRefusal is why rec's signer may not vouch for candidate p under
+// a proof key, or "" when it may: a pinned key, or a pinned retired key whose
+// last_signed is p or a descendant of p (#501). Only the caller's pins count.
+func (s *Service) pinnedSignerRefusal(rec *domain.RunRecord, p string, trustedKeys []string) string {
+	anchor := domain.TrustAnchor{Keys: trustedKeys, Retired: s.retired}
+	if s.anchorJudge(anchor)(rec, p) {
+		return ""
+	}
+	if r, ok := retiredSigner(rec, anchor); ok {
+		return s.retiredRefusal(p, rec.SignerFingerprint(), r)
+	}
+	return "not signed by a pinned key (signer " + rec.SignerFingerprint() + ")"
+}
+
 // treeRefusals names every reason rec, the note on candidate p, may not stand
 // for a commit with tree cTree and fingerprint want. Empty means accept.
-func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprint, obstacles, trustedKeys []string) []string {
+//
+// signerRefused is why rec's signer may not vouch for p (pinnedSignerRefusal),
+// or "" when it may.
+func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprint, obstacles []string, signerRefused string) []string {
 	var out []string
 	add := func(reason string) {
 		if !slices.Contains(out, reason) {
@@ -243,8 +272,8 @@ func treeRefusals(rec *domain.RunRecord, p, cTree string, want domain.Fingerprin
 	}
 	if !rec.VerifySignature() {
 		add("the record's signature does not verify")
-	} else if !keyTrusted(rec, trustedKeys) {
-		add("not signed by a pinned key (signer " + rec.SignerFingerprint() + ")")
+	} else if signerRefused != "" {
+		add(signerRefused)
 	}
 	if rec.IsExternal() {
 		add("an external-run attestation: warden did not run the checks")
