@@ -937,10 +937,13 @@ warden verify --commit "$C" --proof-key tree --branch main --runner "$RUNNER_ID"
 
 After a key rotation, pin each retired signer with its bound as well:
 `--retired-key <fingerprint>@<full commit id of last_signed>`, repeatable,
-taken from the `retired_keys` of the roster at the reviewed base you take
-`--key` from. A proof that key signed is lent only from its `last_signed` or
-an ancestor of it, read hash-verified. Like `--key`, it is never read from
-the checkout, and the same applies to `--proof-key equivalent`.
+from the same trusted source as your `--key` (an operator's pinned
+configuration, or the `retired_keys` of the roster at a reviewed base). A
+proof that key signed is lent only from its `last_signed` or an ancestor of
+it, read hash-verified. Like `--key`, it is never read from the checkout,
+and the same applies to `--proof-key equivalent`. The commit key does not
+take `--retired-key` yet: a pinned `verify --key` refuses the retired key's
+notes (#503).
 
 The scope binds:
 
