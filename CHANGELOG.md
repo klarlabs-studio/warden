@@ -17,10 +17,12 @@ All notable changes to warden are documented here. The format follows
   - `--json` reports the pinned keys in `retired_keys`.
   - Trust still comes only from the caller: the checkout's roster is never
     read for reuse, also when only `--retired-key` is given.
-  - **Kiln and other callers:** send one `--retired-key` per entry of the
-    roster's `retired_keys` at the reviewed base you take `--key` from. Send
-    it only to a warden that has the flag: an older warden rejects it as
-    unknown.
+  - **Kiln and other callers:** send one `--retired-key` per retired signer,
+    from the same trusted source as `--key` (for Kiln, operator
+    configuration, as `KILN_TRUSTED_KEYS` is). Send it only to a warden that
+    has the flag: an older warden rejects it as unknown. The commit key
+    (`verify --key` without a proof key) and `attest --key` do not take it
+    yet (#503).
 
 - **`verify` and `verify --range` honour `retired_keys` (#497).** Before this,
   they read `trusted_keys` only, so after a rotation they refused a commit

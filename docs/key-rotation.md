@@ -103,6 +103,9 @@ what doctor reports as broken.
 
 The `tree` and `equivalent` proof keys trust only what their caller pins,
 never the roster, so a caller such as Kiln passes each retired key itself:
-`--retired-key <fingerprint>@<last_signed>`, read from the roster at the same
-reviewed base it takes `--key` from. Without it, a proof the retired key
-signed is refused and the work is proven again.
+`--retired-key <fingerprint>@<last_signed>`, from the same trusted source as
+its `--key` (for Kiln, operator configuration). Without it, a proof the
+retired key signed is refused and the work is proven again. A pinned
+`verify --key` without a proof key, and `attest --key`, do not take
+`--retired-key` yet: they refuse the retired key's notes
+(#503).
