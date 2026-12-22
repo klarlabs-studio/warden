@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/infrastructure/attach"
 	"go.klarlabs.de/warden/internal/infrastructure/feedback"
+	"go.klarlabs.de/warden/internal/infrastructure/watch"
 )
 
 func feedbackStatus(t *testing.T) (domain.FeedbackDocument, string, int) {
@@ -348,7 +350,8 @@ func TestWatchStagedFeedbackWhileYielding(t *testing.T) {
 
 // When the snapshot cannot be computed the evaluation still runs, but nothing
 // is recorded against a snapshot the watcher did not establish, and the
-// reason is reported once rather than on every evaluation.
+// reason is reported once rather than on every evaluation. The document says
+// the watcher is blocked and why (#508), and carries no result.
 func TestFeedbackSessionBeginFailure(t *testing.T) {
 	t.Setenv("WARDEN_CONFIG_DIR", t.TempDir())
 	dir := repoWithConfig(t, stagedWatchConfig)
@@ -376,8 +379,16 @@ func TestFeedbackSessionBeginFailure(t *testing.T) {
 	if n := strings.Count(errb.String(), "background feedback not recorded"); n != 1 {
 		t.Fatalf("reported %d times: %s", n, errb.String())
 	}
-	if _, err := os.Stat(statusPath(t)); !os.IsNotExist(err) {
-		t.Fatal("a document was written without a snapshot")
+	doc, err := feedback.Read(statusPath(t))
+	if err != nil {
+		t.Fatalf("the blocked watcher's document: %v", err)
+	}
+	if doc.Schema != domain.FeedbackSchemaV2 || doc.State != domain.FeedbackBlocked ||
+		!strings.Contains(doc.Message, "the snapshot could not be taken") || !strings.Contains(doc.Message, "parse config") {
+		t.Fatalf("document: schema %q state %q message %q", doc.Schema, doc.State, doc.Message)
+	}
+	if doc.HasSnapshot() || len(doc.Steps) != 0 || doc.EvaluatedAt != nil {
+		t.Fatalf("a result was recorded without a snapshot: %+v", doc)
 	}
 	cancel()
 	if err := fb.begin(ctx, svc, dir); err == nil {
@@ -385,5 +396,84 @@ func TestFeedbackSessionBeginFailure(t *testing.T) {
 	}
 	if environmentDigest("") != "" || environmentDigest("x") == "" {
 		t.Fatal("environment digest")
+	}
+}
+
+// A watcher that holds the lock but has no snapshot yet is never silent
+// (#508): from its start the document says it is starting, and when the
+// worktree cannot be read it says it is blocked and why. The reader judges
+// such a document without recomputing a snapshot, which could fail for the
+// very reason the watcher reports.
+func TestFeedbackStatusBeforeASnapshot(t *testing.T) {
+	t.Setenv("WARDEN_CONFIG_DIR", t.TempDir())
+	dir := repoWithConfig(t, stagedWatchConfig)
+	svc, err := newService(autoApprover{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errb bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fb, code := startFeedback(ctx, svc, dir, domain.FeedbackModeStaged, &errb)
+	if fb == nil {
+		t.Fatalf("start: %d %s", code, errb.String())
+	}
+	defer fb.close()
+
+	doc, stderr, code := feedbackStatus(t)
+	if code != 0 || doc.Schema != domain.FeedbackSchemaV2 || doc.State != domain.FeedbackStarting || doc.Freshness != domain.FreshnessNoSnapshot {
+		t.Fatalf("a starting watcher: code %d %s, schema %q state %q freshness %q", code, stderr, doc.Schema, doc.State, doc.Freshness)
+	}
+
+	// An index git cannot read: no snapshot can be taken, by the watcher or
+	// by the reader.
+	if err := os.WriteFile(filepath.Join(dir, ".git", "index"), []byte("not an index"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := fb.begin(ctx, svc, dir); err != nil {
+		t.Fatal(err)
+	}
+	doc, stderr, code = feedbackStatus(t)
+	if code != 0 || doc.State != domain.FeedbackBlocked || doc.Freshness != domain.FreshnessNoSnapshot ||
+		!strings.HasPrefix(doc.Message, "the snapshot could not be taken: ") {
+		t.Fatalf("a blocked watcher: code %d %s, state %q freshness %q message %q", code, stderr, doc.State, doc.Freshness, doc.Message)
+	}
+
+	var out, perr bytes.Buffer
+	if code := cmdFeedback([]string{"status", "--format", "problems"}, &out, &perr); code != 0 {
+		t.Fatalf("problems: %d %s", code, perr.String())
+	}
+	for _, want := range []string{
+		"warden: feedback blocked, no_snapshot (staged, no snapshot yet): no steps",
+		"warden: watcher: the snapshot could not be taken: ",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("problems output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// The loop reports a worktree it cannot read before any evaluation starts
+// (its fingerprint failed). Before a first snapshot the document says so.
+func TestFeedbackLoopErrorBeforeASnapshot(t *testing.T) {
+	t.Setenv("WARDEN_CONFIG_DIR", t.TempDir())
+	dir := repoWithConfig(t, stagedWatchConfig)
+	svc, err := newService(autoApprover{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errb bytes.Buffer
+	fb, code := startFeedback(context.Background(), svc, dir, domain.FeedbackModeStaged, &errb)
+	if fb == nil {
+		t.Fatalf("start: %d %s", code, errb.String())
+	}
+	defer fb.close()
+	fb.observeLoop(watch.Event{State: watch.StateError, Err: errors.New("stat .git/index: permission denied")})
+	doc, err := feedback.Read(statusPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.State != domain.FeedbackBlocked || doc.Message != "the worktree could not be read: stat .git/index: permission denied" {
+		t.Fatalf("state %q message %q", doc.State, doc.Message)
 	}
 }

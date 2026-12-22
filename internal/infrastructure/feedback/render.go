@@ -32,6 +32,8 @@ func Diagnosable(doc domain.FeedbackDocument) (show bool, why string) {
 		return false, "the container environment changed since these results were observed; diagnostics are withheld until the watcher checks again"
 	case domain.FreshnessProducerGone:
 		return false, "the watcher that wrote these results stopped without finishing; diagnostics are withheld until `warden watch --staged` runs again"
+	case domain.FreshnessNoSnapshot:
+		return false, "the watcher has not checked a snapshot of this worktree yet, so there are no results; its state and message say why"
 	default:
 		return false, fmt.Sprintf("freshness %q was not computed; diagnostics are withheld", doc.Freshness)
 	}

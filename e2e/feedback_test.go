@@ -486,3 +486,49 @@ func TestGoldenFleet_FeedbackPerWorktree(t *testing.T) {
 		t.Fatal("a linked worktree's watcher wrote the main worktree's document")
 	}
 }
+
+// Scenario 8 (#508). A watcher that cannot read the worktree holds the lock
+// but has no snapshot. It must still say so: the document is blocked, names
+// the reason and carries no result, and `feedback status` reports it as
+// no_snapshot rather than failing or reporting nothing. Once the worktree is
+// readable again, the watcher checks it and the document is version 1.
+func TestGoldenFleet_FeedbackBeforeTheFirstSnapshot(t *testing.T) {
+	image, engine, _ := feedbackEngine(t)
+	g := feedbackRepo(t, image, engine, `test -s sample`)
+	writeText(t, filepath.Join(g.dir, "sample"), "staged")
+	g.git("add", "sample")
+	index := filepath.Join(gitAt(t, g.dir, "rev-parse", "--absolute-git-dir"), "index")
+	good, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, index, "not an index")
+
+	watcherProcess(t, g.dir, t.TempDir())
+	doc := waitForStatus(t, g.dir, "the watcher to say it is blocked", func(d domain.FeedbackDocument) bool {
+		return d.State == domain.FeedbackBlocked
+	})
+	if doc.Schema != domain.FeedbackSchemaV2 || doc.HasSnapshot() || len(doc.Steps) != 0 || doc.EvaluatedAt != nil {
+		t.Fatalf("a watcher with no snapshot recorded more than its state: %+v", doc)
+	}
+	if !strings.Contains(doc.Message, "index") {
+		t.Fatalf("the reason does not name what failed: %q", doc.Message)
+	}
+	if got := feedbackStatus(t, g.dir); got.Freshness != domain.FreshnessNoSnapshot || got.Message != doc.Message {
+		t.Fatalf("reader: freshness %q message %q", got.Freshness, got.Message)
+	}
+
+	if err := os.WriteFile(index, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc = waitForStatus(t, g.dir, "the evaluation once the index is readable", func(d domain.FeedbackDocument) bool {
+		s, ok := testStep(d)
+		return d.State == domain.FeedbackComplete && ok && s.Status == domain.FeedbackStepPass
+	})
+	if doc.Schema != domain.FeedbackSchema || !doc.HasSnapshot() {
+		t.Fatalf("with a snapshot the document must be version 1: %q", doc.Schema)
+	}
+	if got := feedbackStatus(t, g.dir); got.Freshness != domain.FreshnessCurrent {
+		t.Fatalf("reader after recovery: freshness %q", got.Freshness)
+	}
+}

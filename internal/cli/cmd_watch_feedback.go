@@ -79,6 +79,7 @@ func startFeedback(ctx context.Context, svc *service.Service, dir, mode string, 
 	})
 	sessionCtx, cancel := context.WithCancelCause(ctx)
 	s := &feedbackSession{ctx: sessionCtx, cancel: cancel, lock: lock, rec: rec, stderr: stderr, done: make(chan struct{}), mode: mode, worktree: worktree}
+	rec.Start()
 	go s.heartbeat()
 	return s, 0
 }
@@ -155,9 +156,9 @@ func environmentDigest(env string) string {
 }
 
 // begin records the snapshot an evaluation is about to check. If it cannot
-// be computed the evaluation still runs; it is just not recorded, and the
+// be computed the evaluation still runs; it is just not recorded. The
 // document keeps describing its previous snapshot (which a reader then
-// reports as stale).
+// reports as stale), or, before the first one, says it is blocked and why.
 func (s *feedbackSession) begin(ctx context.Context, svc *service.Service, dir string) error {
 	s.mu.Lock()
 	s.recording = false
@@ -174,6 +175,7 @@ func (s *feedbackSession) begin(ctx context.Context, svc *service.Service, dir s
 		if !repeat {
 			_, _ = fmt.Fprintf(s.stderr, "warden: background feedback not recorded: %v\n", err)
 		}
+		s.rec.Unrecorded("the snapshot could not be taken: " + err.Error())
 		return nil
 	}
 	s.beginSnapshot(ctx, snapshot, steps)
@@ -286,9 +288,15 @@ func (s *feedbackSession) record(ctx context.Context, err error) {
 }
 
 // observeLoop applies the loop's own transitions: yielding to a gate run
-// cancels the evaluation, and the document says why nothing is running.
+// cancels the evaluation, and the document says why nothing is running; a
+// failure to read the worktree is recorded while no snapshot exists yet.
 func (s *feedbackSession) observeLoop(e watch.Event) {
-	if e.State == watch.StateYielded {
+	switch {
+	case e.State == watch.StateYielded:
 		s.rec.Paused("a gate run is in progress; background checks paused")
+	case e.State == watch.StateError && e.Err != nil:
+		// The loop could not read the worktree's inputs, so nothing is
+		// evaluated. Before a first snapshot the document says why (#508).
+		s.rec.Unrecorded("the worktree could not be read: " + e.Err.Error())
 	}
 }

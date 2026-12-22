@@ -41,8 +41,7 @@ type RecorderOptions struct {
 	PID           int
 }
 
-// NewRecorder starts a document in the pending state. Nothing is written
-// until the first snapshot is known.
+// NewRecorder starts a document in the starting state. Start writes it.
 func NewRecorder(o RecorderOptions) *Recorder {
 	return &Recorder{
 		path: o.Path,
@@ -56,11 +55,39 @@ func NewRecorder(o RecorderOptions) *Recorder {
 			},
 			Mode:     o.Mode,
 			Worktree: o.Worktree,
-			State:    domain.FeedbackPending,
+			State:    domain.FeedbackStarting,
 			Steps:    []domain.FeedbackStep{},
 		},
 		begun: map[domain.StepName]time.Time{},
 	}
+}
+
+// Start writes the document the producer starts with: running, no snapshot
+// yet. Until the first snapshot the document is version 2 and says what the
+// producer is doing, so a watcher that holds the lock is never silent (#508).
+func (r *Recorder) Start() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.writeLocked()
+}
+
+// Unrecorded reports that an evaluation could not be recorded because its
+// snapshot could not be taken, or the loop could not observe the worktree.
+// Before the first snapshot the document says so: blocked, with the reason.
+// After it, the document keeps describing the last snapshot it recorded,
+// which a reader then reports as stale.
+func (r *Recorder) Unrecorded(message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.doc.Snapshot.ID != "" || r.doc.State == domain.FeedbackStopped {
+		return
+	}
+	if r.doc.State == domain.FeedbackBlocked && r.doc.Message == message {
+		return
+	}
+	r.doc.State = domain.FeedbackBlocked
+	r.doc.Message = message
+	r.writeLocked()
 }
 
 // Begin starts an evaluation of snapshot. The step list is replaced with a
@@ -254,11 +281,13 @@ func (r *Recorder) Document() domain.FeedbackDocument {
 	return doc
 }
 
-// writeLocked writes the document once a snapshot is known. A failed write
-// is kept as lastErr and retried by the next transition or heartbeat.
+// writeLocked writes the document: version 1 once a snapshot is known,
+// version 2 before. A failed write is kept as lastErr and retried by the next
+// transition or heartbeat.
 func (r *Recorder) writeLocked() {
+	r.doc.Schema = domain.FeedbackSchema
 	if r.doc.Snapshot.ID == "" {
-		return
+		r.doc.Schema = domain.FeedbackSchemaV2
 	}
 	r.doc.Producer.HeartbeatAt = r.now()
 	r.lastErr = Write(r.path, r.doc)
