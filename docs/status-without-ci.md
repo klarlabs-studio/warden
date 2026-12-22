@@ -60,9 +60,11 @@ status:
 
 ## What it does and does not claim
 
-It publishes only what this machine did, and only after the gate passed *and*
-the push succeeded. A failing gate publishes nothing — there is no state in
-which warden reports success for a commit it did not clear.
+The gate run publishes only what this machine did, and only after the gate
+passed *and* the push succeeded. A failing gate publishes nothing — there is no
+state in which warden reports success for a commit it did not clear.
+`warden status publish` (below) is the one other producer, and it posts only
+for a note a full gate wrote and a key you pin signed.
 
 The description names the steps that ran (`warden gate passed (test, lint,
 security-scan)`), because "passed" on its own invites a reader to assume checks
@@ -139,6 +141,66 @@ meant to post one: `{"state": "success"}`, `{"state": "pending"}` or
 `{"state": "not-published", "reason": "post-failed"}`; `warden axi
 run-trigger` does likewise. Both the line's wording and the reasons are a
 contract, pinned by tests.
+
+## Posting the status for an existing note
+
+Sometimes the note reached the remote and the status did not: the post failed
+(the `status=not-published` line above), or a runner republished a note after a
+failed publication. A full gate rerun fixes it, at the cost of the whole gate.
+`warden status publish` posts the status from the note instead (ADR 0015 §2):
+
+```
+warden status publish --commit <full sha> --key <fingerprint> \
+  [--retired-key <fp>@<last_signed>] [--min-profile standard] \
+  [--remote origin] [--trusted-anchor <full sha>]
+```
+
+It posts `success` only when all of this holds, and otherwise names every
+check that refused and posts nothing:
+
+- **The repository is the remote's.** The status goes to the repository the
+  fetch URL of `--remote` names (`owner/name` on an ssh or https host), named
+  explicitly to `gh`, never `gh`'s own default. A URL it cannot map is refused.
+- **The note is the remote's.** It reads the remote's `refs/notes/warden`
+  (`git ls-remote`), fetches that notes commit into a private ref of its own
+  (`refs/warden/private/…`, unique per run, deleted on every way out), and
+  reads the note for the commit hash-verified. The checkout's own
+  `refs/notes/warden` is never read or written.
+- **The note is a full gate of this commit,** signed by a key you pin with
+  `--key` (or a retired key pinned with `--retired-key`, within its bound), as
+  `warden verify --key` judges it. Refused: an affected-scope note (a partial
+  check), an external CI-run attestation, a re-attested note, and a merge
+  result (the remote holds `refs/warden/merge/<sha>`; a sign, not a proof, as
+  anyone who can push can delete it). `--min-profile` is applied as `verify`
+  applies it. The roster in the checkout is never read: the checkout may be
+  the change under test.
+- **`status:` comes from main, not the commit.** Enabled and the status name
+  are read from the remote default branch's current tip, fetched fresh and
+  read hash-verified, or from `--trusted-anchor`. A pull request cannot turn
+  status on, or rename it to another required check. When the commit asks for
+  another name, the status goes under main's and the command says so. If the
+  tip cannot be fetched, it refuses; it never falls back to a local ref.
+
+It writes nothing to the remote: no anchor ref, no notes. If the forge does not
+know the commit, the forge refuses the status and the command says so.
+
+After posting, it reads the remote note again. If the note changed, is gone,
+or cannot be read again, it posts `error` under the same name ("the warden
+note changed while the status was posted") and exits 1. If that post fails
+too, the `success` stays: the command says so, naming the commit, the status
+name and the note's new state, and never retries. Overwrite it by hand or with
+a gate run.
+
+| Exit | Meaning |
+|---|---|
+| `0` | posted, and the remote note was unchanged after posting |
+| `1` | a check refused (nothing posted); the forge refused; or the note changed after posting |
+| `2` | bad invocation |
+
+The status still trusts the credential that posts it: anyone who can post a
+commit status can post `warden/gate` without warden. The command adds a path
+that checks before it posts, not a guarantee that a green `warden/gate` was
+posted by it.
 
 ## Turning it off again
 

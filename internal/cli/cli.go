@@ -19,6 +19,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 	switch cmd {
 	case "status":
+		if len(rest) > 0 && rest[0] == "publish" {
+			return cmdStatusPublish(rest[1:], stdout, stderr)
+		}
 		return cmdStatus(stdout, stderr)
 	case "init":
 		return cmdInit(rest, stdout, stderr)
@@ -88,6 +91,9 @@ func cmdHelp(w io.Writer) int {
 
 Usage:
   warden status                               show gate state, armed hooks, policy
+  warden status publish --commit c --key fp [--retired-key fp@c] [--min-profile p] [--remote r] [--trusted-anchor c]
+                                              post warden/gate for a commit whose trusted, full note is on
+                                              the remote; status: is read from the remote main's tip
   warden init [--hooks=pre-commit,pre-push]   initialize gate, install hooks
   warden import [--write]                     generate .warden.yaml from existing CI/Makefile/scripts
   warden audit [--branch b] [--format json|md] export a commit-provenance report

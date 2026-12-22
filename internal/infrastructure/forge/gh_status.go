@@ -3,6 +3,8 @@ package forge
 import (
 	"context"
 	"errors"
+
+	"go.klarlabs.de/warden/internal/domain"
 )
 
 // maxStatusDescription is GitHub's limit on a status description. Over it, the
@@ -27,6 +29,9 @@ func clip(s string, limit int) string {
 
 // StatusUpdate is one commit status to publish.
 type StatusUpdate struct {
+	// Repo names the repository explicitly. Nil leaves it to gh's
+	// {owner}/{repo}, as the gate run has always posted.
+	Repo *domain.ForgeRepo
 	// SHA is the commit the status attaches to. Must be the PR head for
 	// branch protection to see it.
 	SHA string
@@ -64,15 +69,29 @@ func (g *GH) publish(ctx context.Context, s StatusUpdate) error {
 
 	desc := clip(s.Description, maxStatusDescription)
 
-	args := []string{
-		"api", "-X", "POST", "repos/{owner}/{repo}/statuses/" + s.SHA,
-		"-f", "state=" + s.State,
-		"-f", "context=" + s.Context,
-		"-f", "description=" + desc,
+	args := []string{"api", "-X", "POST", "repos/{owner}/{repo}/statuses/" + s.SHA}
+	if s.Repo != nil {
+		args = []string{"api", "--hostname", s.Repo.Host, "-X", "POST", "repos/" + s.Repo.Slug() + "/statuses/" + s.SHA}
 	}
+	args = append(args,
+		"-f", "state="+s.State,
+		"-f", "context="+s.Context,
+		"-f", "description="+desc,
+	)
 	if s.TargetURL != "" {
 		args = append(args, "-f", "target_url="+s.TargetURL)
 	}
 	_, err := g.run(ctx, args...)
 	return err
+}
+
+// PublishStatusTo posts a commit status to repo, named explicitly: host and
+// owner/name, never gh's {owner}/{repo}, which gh resolves from its own
+// default and the checkout's remotes and which can name another repository
+// in a fork checkout (ADR 0015 §2.2). gh carries its own auth for that host.
+func (g *GH) PublishStatusTo(ctx context.Context, repo domain.ForgeRepo, sha, state, statusContext, description string) error {
+	if repo.Host == "" || repo.Owner == "" || repo.Name == "" {
+		return errors.New("publish status: no repository")
+	}
+	return g.publish(ctx, StatusUpdate{Repo: &repo, SHA: sha, State: state, Context: statusContext, Description: description})
 }

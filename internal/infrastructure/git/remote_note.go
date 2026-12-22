@@ -1,0 +1,142 @@
+package git
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+
+	"go.klarlabs.de/warden/internal/domain"
+)
+
+// PrivateRefPrefix is where a read of the remote's objects keeps them while
+// it reads (ADR 0015 §2.2): never refs/notes/warden, which may hold an
+// unpublished local note, and never a ref another warden reads. Each fetch
+// gets its own ref below it, and releases it.
+const PrivateRefPrefix = "refs/warden/private/"
+
+// RemoteFetchURL is the URL git fetches remote from, as git itself resolves
+// it (url.<base>.insteadOf applied): the repository warden would actually
+// read. A remote that does not exist is an error.
+func (r *Repo) RemoteFetchURL(remote string) (string, error) {
+	if err := refuseOption(remote); err != nil {
+		return "", err
+	}
+	out, err := r.run("remote", "get-url", "--", remote)
+	if err != nil {
+		return "", fmt.Errorf("git: remote %q: %w", remote, err)
+	}
+	return out, nil
+}
+
+// LsRemote asks the repository at url for the current value of each ref in
+// refs, exactly as named ("HEAD", "refs/notes/warden"). A ref the remote does
+// not have is absent from the map. It writes nothing.
+func (r *Repo) LsRemote(ctx context.Context, url string, refs ...string) (map[string]string, error) {
+	if err := refuseOption(url); err != nil {
+		return nil, err
+	}
+	args := append([]string{"ls-remote", "--", url}, refs...)
+	out, err := r.runCtx(ctx, args...)
+	if err != nil {
+		return nil, err
+	}
+	want := map[string]bool{}
+	for _, ref := range refs {
+		want[ref] = true
+	}
+	got := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		oid, name, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if !ok || !want[name] || !IsObjectID(oid) {
+			continue // ls-remote matches patterns by suffix; keep only exact names
+		}
+		got[name] = oid
+	}
+	return got, nil
+}
+
+// FetchPrivate fetches the object oid (a full object id) from url into a ref
+// of its own under PrivateRefPrefix, unique to this call, so two runs never
+// share one. release deletes that ref; call it on every path out, failure
+// and cancellation included. It is safe to call more than once. On error no
+// ref is left behind. Nothing is written to the remote.
+func (r *Repo) FetchPrivate(ctx context.Context, url, oid string) (ref string, release func(), err error) {
+	if !IsObjectID(oid) {
+		return "", nil, fmt.Errorf("git: fetch %q: not a full object id", oid)
+	}
+	if err := refuseOption(url); err != nil {
+		return "", nil, err
+	}
+	ref, err = privateRefName()
+	if err != nil {
+		return "", nil, err
+	}
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			// Unconditional delete: the ref is this call's alone.
+			_, _ = r.run("update-ref", "-d", ref)
+		})
+	}
+	_, err = r.runCtx(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+		"--", url, "+"+oid+":"+ref)
+	if err != nil {
+		release()
+		return "", nil, err
+	}
+	if got, err := r.runObjects("rev-parse", "--verify", "--quiet", ref); err != nil || got != oid {
+		release()
+		return "", nil, fmt.Errorf("git: fetched %s, but %s holds %q", oid, ref, got)
+	}
+	return ref, release, nil
+}
+
+// ReadNoteAt reads sha's note from the notes commit notes (a full id),
+// hash-verified as ReadNoteOf reads refs/notes/warden, and names the note
+// blob it read. A commit with no note there is (nil, "", nil).
+func (r *Repo) ReadNoteAt(notes, sha string) (obj *NoteObject, blob string, err error) {
+	if !IsObjectID(notes) {
+		return nil, "", fmt.Errorf("git: notes commit %q is not a full object id", notes)
+	}
+	content, blob, format, found, err := r.noteContentIn(notes, sha)
+	if err != nil || !found {
+		return nil, "", err
+	}
+	var rec domain.RunRecord
+	if err := json.Unmarshal(content, &rec); err != nil {
+		return nil, "", fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
+	}
+	return &NoteObject{Record: &rec, HashedID: blobID(format, content)}, blob, nil
+}
+
+// privateRefName is a ref name no other run will choose: pid and 128 random
+// bits.
+func privateRefName() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("git: private ref name: %w", err)
+	}
+	return fmt.Sprintf("%s%d-%s", PrivateRefPrefix, os.Getpid(), hex.EncodeToString(b[:])), nil
+}
+
+// runCtx is run, stopped when ctx is done.
+func (r *Repo) runCtx(ctx context.Context, args ...string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	cmd := gitCmd(r.Dir, args...)
+	c := exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
+	c.Dir, c.Env = cmd.Dir, cmd.Env
+	out, err := runCmd(c, args)
+	if ctxErr := ctx.Err(); ctxErr != nil && err != nil {
+		return "", errors.Join(ctxErr, err)
+	}
+	return strings.TrimSpace(out), err
+}

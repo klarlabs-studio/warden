@@ -1,0 +1,446 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"go.klarlabs.de/warden/internal/domain"
+)
+
+const (
+	statusOn      = "status: { enabled: true }\n"
+	statusOff     = "status: { enabled: false }\n"
+	statusOnNamed = "status: { enabled: true, context: \"ci / Test\" }\n"
+)
+
+// publishRig is a checkout whose origin is a forge repository the tests
+// control: origin's URL is git@github.com:acme/widget.git, and a fake ssh
+// serves it from a bare repository on disk, so the command reads the remote
+// through the same URL it maps to the forge repository.
+type publishRig struct {
+	t      *testing.T
+	dir    string
+	svc    *Service
+	bare   string
+	poster *fakePoster
+	base   string // main's commit, the branch point
+}
+
+type post struct{ sha, state, context, description string }
+
+// fakePoster records posts. failOn makes a post in that state fail; onPost
+// runs after a post is recorded (and before it returns), as a forge call
+// returning would.
+type fakePoster struct {
+	posts  []post
+	repos  []domain.ForgeRepo
+	failOn map[string]error
+	onPost func(post)
+}
+
+func (f *fakePoster) PublishStatusTo(_ context.Context, repo domain.ForgeRepo, sha, state, statusContext, description string) error {
+	if err := f.failOn[state]; err != nil {
+		return err
+	}
+	p := post{sha, state, statusContext, description}
+	f.posts = append(f.posts, p)
+	f.repos = append(f.repos, repo)
+	if f.onPost != nil {
+		f.onPost(p)
+	}
+	return nil
+}
+
+func newPublishRig(t *testing.T, mainConfig string) *publishRig {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake ssh is a shell script")
+	}
+	dir, svc := newRepoSvc(t)
+	root := t.TempDir()
+	bare := filepath.Join(root, "acme", "widget.git")
+	if err := os.MkdirAll(bare, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, bare, "init", "-q", "--bare")
+	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+	ssh := filepath.Join(t.TempDir(), "fake-ssh")
+	script := "#!/bin/sh\nfor last; do :; done\ncd \"$FAKE_FORGE_ROOT\" && eval \"exec $last\"\n"
+	if err := os.WriteFile(ssh, []byte(script), 0o755); err != nil { //nolint:gosec // test fixture must be executable
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_FORGE_ROOT", root)
+	t.Setenv("GIT_SSH_COMMAND", "'"+ssh+"'")
+	gitIn(t, dir, "remote", "add", "origin", "git@github.com:acme/widget.git")
+	r := &publishRig{t: t, dir: dir, svc: svc, bare: bare, poster: &fakePoster{}}
+	r.base = r.commitConfig(mainConfig)
+	gitIn(t, dir, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main")
+	gitIn(t, dir, "checkout", "-q", "-b", "feature")
+	return r
+}
+
+// commitConfig commits .warden.yaml with content and returns the commit.
+func (r *publishRig) commitConfig(content string) string {
+	r.t.Helper()
+	if err := os.WriteFile(filepath.Join(r.dir, ".warden.yaml"), []byte(content), 0o644); err != nil {
+		r.t.Fatal(err)
+	}
+	gitIn(r.t, r.dir, "add", ".warden.yaml")
+	gitIn(r.t, r.dir, "commit", "-q", "--no-verify", "-m", "config")
+	return gitIn(r.t, r.dir, "rev-parse", "HEAD")
+}
+
+// noted commits on the branch, notes it with rec (signed by this machine's
+// key) after mutate, and publishes the branch and the notes.
+func (r *publishRig) noted(mutate func(*domain.RunRecord)) string {
+	r.t.Helper()
+	c := commit(r.t, r.dir, r.svc, "change")
+	rec := attestRecord(c, "run-"+c[:7])
+	if mutate != nil {
+		mutate(&rec)
+	}
+	r.writeNote(c, signAs(r.t, r.svc, rec))
+	r.publish()
+	return c
+}
+
+func (r *publishRig) writeNote(c string, rec domain.RunRecord) {
+	r.t.Helper()
+	if err := r.svc.Repo().WriteNote(c, rec); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *publishRig) publish() {
+	r.t.Helper()
+	gitIn(r.t, r.dir, "push", "-q", "--no-verify", "--force", "origin", "HEAD:refs/heads/feature", "refs/notes/warden:refs/notes/warden")
+}
+
+// advanceMain makes main on the remote move past the branch point with a
+// new configuration, as a merged change would.
+func (r *publishRig) advanceMain(config string) string {
+	r.t.Helper()
+	gitIn(r.t, r.dir, "checkout", "-q", "-b", "main-next", r.base)
+	tip := r.commitConfig(config)
+	gitIn(r.t, r.dir, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main")
+	gitIn(r.t, r.dir, "checkout", "-q", "feature")
+	return tip
+}
+
+func (r *publishRig) key() string { return r.svc.signer.Fingerprint() }
+
+func (r *publishRig) run(opts StatusPublishOptions) StatusPublishResult {
+	r.t.Helper()
+	return r.runWith(r.svc, opts)
+}
+
+func (r *publishRig) runWith(svc *Service, opts StatusPublishOptions) StatusPublishResult {
+	r.t.Helper()
+	remoteBefore := gitIn(r.t, r.bare, "for-each-ref", "--format=%(refname) %(objectname)")
+	res, err := svc.PublishStatus(context.Background(), opts, r.poster)
+	if err != nil {
+		r.t.Fatalf("PublishStatus: %v", err)
+	}
+	// §2.1: no git writes to any remote, whatever the outcome.
+	if after := gitIn(r.t, r.bare, "for-each-ref", "--format=%(refname) %(objectname)"); after != remoteBefore && r.poster.onPost == nil {
+		r.t.Fatalf("the remote's refs changed:\n%s\nwas:\n%s", after, remoteBefore)
+	}
+	// §2.2: the private refs are gone, whatever the outcome.
+	if left := gitIn(r.t, r.dir, "for-each-ref", "refs/warden/private/"); left != "" {
+		r.t.Fatalf("private refs left behind:\n%s", left)
+	}
+	return res
+}
+
+func wantPublishPosted(t *testing.T, res StatusPublishResult, f *fakePoster, sha, context string) {
+	t.Helper()
+	if res.Outcome != StatusPublishPosted {
+		t.Fatalf("outcome %s (%v %s), want posted", res.Outcome, res.Refusals, res.Detail)
+	}
+	if len(f.posts) != 1 || f.posts[0].state != "success" || f.posts[0].sha != sha || f.posts[0].context != context {
+		t.Fatalf("posts %+v, want one success for %s under %q", f.posts, sha, context)
+	}
+	if want := (domain.ForgeRepo{Host: "github.com", Owner: "acme", Name: "widget"}); f.repos[0] != want {
+		t.Fatalf("posted to %+v, want %+v", f.repos[0], want)
+	}
+}
+
+func wantPublishRefused(t *testing.T, res StatusPublishResult, f *fakePoster, words string) {
+	t.Helper()
+	if res.Outcome != StatusPublishRefused {
+		t.Fatalf("outcome %s, want refused (%s)", res.Outcome, words)
+	}
+	if len(f.posts) != 0 {
+		t.Fatalf("a refused publish posted %+v", f.posts)
+	}
+	if !strings.Contains(strings.Join(res.Refusals, "\n"), words) {
+		t.Fatalf("refusals %q do not say %q", res.Refusals, words)
+	}
+}
+
+// The ordinary case: a full, trusted note on the remote; main enables
+// status. One success, to the repository origin names, under main's name.
+func TestPublishStatus_PostsForATrustedFullNoteOnTheRemote(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(func(rec *domain.RunRecord) { rec.Profile = &domain.ProfileRef{Name: "standard", Version: 1} })
+	res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+	wantPublishPosted(t, res, r.poster, c, domain.DefaultStatusContext)
+	if res.Base == "" || res.BaseSource != "remote HEAD" || res.NoteBlob == "" {
+		t.Fatalf("result %+v: want the base and the note judged", res)
+	}
+	if !strings.Contains(r.poster.posts[0].description, "standard") {
+		t.Errorf("description %q must name the note's profile", r.poster.posts[0].description)
+	}
+}
+
+// One refusal per check (§2.2, §2.4, §2.6): each posts nothing and says why.
+func TestPublishStatus_Refusals(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(r *publishRig) (string, StatusPublishOptions)
+		words string
+	}{
+		{"affected scope", func(r *publishRig) (string, StatusPublishOptions) {
+			c := r.noted(func(rec *domain.RunRecord) { rec.Scope = scopeOf(domain.SelectionAffected) })
+			return c, StatusPublishOptions{}
+		}, "affected scope"},
+		{"external run", func(r *publishRig) (string, StatusPublishOptions) {
+			c := commit(r.t, r.dir, r.svc, "ext")
+			r.writeNote(c, signAs(r.t, r.svc, externalRecord(c, "ext")))
+			r.publish()
+			return c, StatusPublishOptions{}
+		}, "external"},
+		{"re-attested", func(r *publishRig) (string, StatusPublishOptions) {
+			c := r.noted(func(rec *domain.RunRecord) { rec.ReattestedFrom = r.base })
+			return c, StatusPublishOptions{}
+		}, "re-attested"},
+		{"named commit (merge result)", func(r *publishRig) (string, StatusPublishOptions) {
+			c := r.noted(nil)
+			gitIn(r.t, r.dir, "push", "-q", "--no-verify", "origin", c+":refs/warden/merge/"+c)
+			return c, StatusPublishOptions{}
+		}, "merge result"},
+		{"untrusted signer", func(r *publishRig) (string, StatusPublishOptions) {
+			c := r.noted(nil)
+			_, _, other := otherKey(r.t)
+			return c, StatusPublishOptions{Keys: []string{other}}
+		}, "not trusted"},
+		{"no note on the remote", func(r *publishRig) (string, StatusPublishOptions) {
+			r.noted(nil) // the remote has notes, just not this commit's
+			c := commit(r.t, r.dir, r.svc, "local only")
+			r.writeNote(c, signAs(r.t, r.svc, attestRecord(c, "local")))
+			gitIn(r.t, r.dir, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/feature")
+			return c, StatusPublishOptions{}
+		}, "no warden note for"},
+		{"a profile the note does not meet", func(r *publishRig) (string, StatusPublishOptions) {
+			c := r.noted(nil)
+			strict, err := domain.ParseComplianceProfile("strict")
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			return c, StatusPublishOptions{MinProfiles: []domain.ComplianceProfile{strict}}
+		}, "profile"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newPublishRig(t, statusOn)
+			c, opts := tc.setup(r)
+			opts.Commit = c
+			if opts.Keys == nil {
+				opts.Keys = []string{r.key()}
+			}
+			wantPublishRefused(t, r.run(opts), r.poster, tc.words)
+		})
+	}
+}
+
+// The remote's note is the one judged, not the checkout's: a local note
+// this run trusts earns nothing when the remote holds another.
+func TestPublishStatus_JudgesTheRemoteNoteNotTheLocalOne(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	pub, priv, _ := otherKey(t)
+	c := commit(t, r.dir, r.svc, "c")
+	r.writeNote(c, sign(t, attestRecord(c, "stranger"), pub, priv))
+	r.publish()
+	gitIn(t, r.dir, "notes", "--ref=warden", "remove", c)
+	r.writeNote(c, signAs(t, r.svc, attestRecord(c, "mine")))
+	wantPublishRefused(t, r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}}), r.poster, "not trusted")
+}
+
+// §2.6: the status name and enabled come from main's tip, fetched fresh,
+// never from the commit. A commit asking for another name gets main's, and
+// is told so; a commit turning status on where main has it off is refused.
+func TestPublishStatus_StatusConfigComesFromMainNotTheCommit(t *testing.T) {
+	t.Run("the commit names another check", func(t *testing.T) {
+		r := newPublishRig(t, statusOn)
+		r.commitConfig(statusOnNamed)
+		c := r.noted(nil)
+		res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+		wantPublishPosted(t, res, r.poster, c, domain.DefaultStatusContext)
+		if !strings.Contains(strings.Join(res.Notices, "\n"), "ci / Test") {
+			t.Errorf("notices %q must say the commit asked for another name", res.Notices)
+		}
+	})
+	t.Run("the commit turns status on, main does not", func(t *testing.T) {
+		r := newPublishRig(t, statusOff)
+		r.commitConfig(statusOn)
+		c := r.noted(nil)
+		wantPublishRefused(t, r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}}), r.poster, "does not enable status")
+	})
+}
+
+// Owner decision on §2.6: the tip, not the merge base. status: changed on
+// main after the branch point, both ways: main's tip decides.
+func TestPublishStatus_MainsTipDecidesNotTheBranchPoint(t *testing.T) {
+	t.Run("turned on after the branch point", func(t *testing.T) {
+		r := newPublishRig(t, statusOff)
+		c := r.noted(nil)
+		tip := r.advanceMain(statusOnNamed)
+		res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+		wantPublishPosted(t, res, r.poster, c, "ci / Test")
+		if res.Base != tip {
+			t.Fatalf("status read from %s, want main's tip %s", res.Base, tip)
+		}
+	})
+	t.Run("turned off after the branch point", func(t *testing.T) {
+		r := newPublishRig(t, statusOn)
+		c := r.noted(nil)
+		r.advanceMain(statusOff)
+		wantPublishRefused(t, r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}}), r.poster, "does not enable status")
+	})
+}
+
+// A tip that cannot be fetched is a refusal: never the local
+// refs/remotes/origin/*, never the commit's own base.
+func TestPublishStatus_NoTipNoStatus(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	gitIn(t, r.dir, "fetch", "-q", "origin", "+refs/heads/main:refs/remotes/origin/main")
+	gitIn(t, r.dir, "remote", "set-head", "origin", "main")
+	gitIn(t, r.bare, "symbolic-ref", "HEAD", "refs/heads/gone")
+	wantPublishRefused(t, r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}}), r.poster, "default branch")
+}
+
+// --trusted-anchor pins the commit status: is read from, in place of the tip.
+func TestPublishStatus_TrustedAnchorPinsTheBase(t *testing.T) {
+	r := newPublishRig(t, statusOnNamed)
+	c := r.noted(nil)
+	r.advanceMain(statusOff)
+	res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}, TrustedAnchor: r.base})
+	wantPublishPosted(t, res, r.poster, c, "ci / Test")
+	if res.Base != r.base || res.BaseSource != "caller" {
+		t.Fatalf("base %s from %q, want the pinned %s from the caller", res.Base, res.BaseSource, r.base)
+	}
+	if _, err := r.svc.PublishStatus(context.Background(), StatusPublishOptions{Commit: c, Keys: []string{r.key()}, TrustedAnchor: "main"}, r.poster); err == nil {
+		t.Fatal("a trusted anchor that is not a full object id must be an error")
+	}
+}
+
+// §2.2: a remote URL that names no forge repository is refused.
+func TestPublishStatus_RefusesARemoteItCannotMap(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	gitIn(t, r.dir, "remote", "add", "plain", r.bare)
+	wantPublishRefused(t, r.run(StatusPublishOptions{Commit: c, Remote: "plain", Keys: []string{r.key()}}), r.poster, "forge repository")
+}
+
+// §2.5: a retired key's note is accepted only when pinned, within its bound.
+func TestPublishStatus_ARetiredKeyOnlyWhenPinned(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	old := r.key()
+	_, _, newFP := otherKey(t)
+	pinned := r.svc.WithPinnedRetiredKeys([]domain.RetiredKey{{Key: old, LastSigned: c}})
+	wantPublishRefused(t, r.run(StatusPublishOptions{Commit: c, Keys: []string{newFP}}), r.poster, "not trusted")
+	wantPublishPosted(t, r.runWith(pinned, StatusPublishOptions{Commit: c, Keys: []string{newFP}}), r.poster, c, domain.DefaultStatusContext)
+}
+
+// The forge refusing the post is its own outcome, with its words kept for a
+// person.
+func TestPublishStatus_TheForgeRefuses(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	r.poster.failOn = map[string]error{"success": errors.New("HTTP 422: No commit found for SHA")}
+	res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+	if res.Outcome != StatusPublishForgeRefused || !strings.Contains(res.Detail, "No commit found") {
+		t.Fatalf("result %+v, want forge-refused with the forge's words", res)
+	}
+}
+
+// §2.3: a note replaced between the check and the re-read gets error posted
+// over the success; if that post fails too, the success stays and the result
+// says it is stale. Never a second success.
+func TestPublishStatus_TheNoteChangesWhileItPosts(t *testing.T) {
+	replace := func(r *publishRig, c string) func(post) {
+		return func(p post) {
+			if p.state != "success" {
+				return
+			}
+			gitIn(r.t, r.dir, "notes", "--ref=warden", "remove", c)
+			r.writeNote(c, signAs(r.t, r.svc, attestRecord(c, "replaced")))
+			r.publish()
+		}
+	}
+	t.Run("error posted", func(t *testing.T) {
+		r := newPublishRig(t, statusOn)
+		c := r.noted(nil)
+		r.poster.onPost = replace(r, c)
+		res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+		if res.Outcome != StatusPublishNoteChanged {
+			t.Fatalf("outcome %s, want note-changed", res.Outcome)
+		}
+		if len(r.poster.posts) != 2 || r.poster.posts[1].state != "error" || r.poster.posts[1].context != domain.DefaultStatusContext ||
+			r.poster.posts[1].description != "the warden note changed while the status was posted" {
+			t.Fatalf("posts %+v, want success then error under the same context", r.poster.posts)
+		}
+	})
+	t.Run("the error post fails too", func(t *testing.T) {
+		r := newPublishRig(t, statusOn)
+		c := r.noted(nil)
+		r.poster.onPost = replace(r, c)
+		r.poster.failOn = map[string]error{"error": errors.New("HTTP 401: Bad credentials")}
+		res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+		if res.Outcome != StatusPublishStale || res.NoteNow == "" {
+			t.Fatalf("result %+v, want the stale outcome naming the note's new state", res)
+		}
+		if len(r.poster.posts) != 1 {
+			t.Fatalf("posts %+v: never a second success", r.poster.posts)
+		}
+	})
+	t.Run("the re-read fails", func(t *testing.T) {
+		// Owner decision: a note that cannot be read again is not known to be
+		// unchanged, so it counts as changed.
+		r := newPublishRig(t, statusOn)
+		c := r.noted(nil)
+		r.poster.onPost = func(p post) {
+			if p.state == "success" {
+				t.Setenv("FAKE_FORGE_ROOT", t.TempDir()) // the forge's git is gone
+			}
+		}
+		res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+		if res.Outcome != StatusPublishNoteChanged || !strings.Contains(res.NoteNow, "could not be read again") {
+			t.Fatalf("result %+v, want note-changed: could not be read again", res)
+		}
+		if len(r.poster.posts) != 2 || r.poster.posts[1].state != "error" {
+			t.Fatalf("posts %+v, want success then error", r.poster.posts)
+		}
+	})
+	t.Run("removed", func(t *testing.T) {
+		r := newPublishRig(t, statusOn)
+		c := r.noted(nil)
+		r.poster.onPost = func(p post) {
+			if p.state != "success" {
+				return
+			}
+			gitIn(r.t, r.dir, "notes", "--ref=warden", "remove", c)
+			r.publish()
+		}
+		res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+		if res.Outcome != StatusPublishNoteChanged || !strings.Contains(res.NoteNow, "gone") {
+			t.Fatalf("result %+v, want note-changed, the note gone", res)
+		}
+	})
+}

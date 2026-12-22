@@ -130,7 +130,13 @@ repository.
 Reading the remote note:
 1. `git ls-remote <remote URL> refs/notes/warden` gives the notes commit id.
 2. Fetch that commit into a private ref (never into `refs/notes/warden`,
-   which may hold an unpublished local note).
+   which may hold an unpublished local note). Each run uses a ref of its
+   own, unique per run (`refs/warden/private/<pid>-<random>`), so two runs
+   never collide, and deletes it on every way out, failure and cancellation
+   included. "No git writes" in §2.1 means no writes to any remote; this
+   local ref is the one write the command makes, and it does not outlive
+   the run (a process killed outright, which cannot clean up, can leave it;
+   deleting it is always safe).
 3. Read the note for `<sha>` from it hash-verified, as `ReadNote` reads notes
    since #460.
 4. The note **blob id** must equal the blob id of the note the verify judged.
@@ -159,6 +165,10 @@ cannot close:
    must be overwritten by hand or by a gate run. It never retries by posting
    `success` again. Posting `pending` before step 1 would not help: the
    `success` that matters is the one step 1 posts.
+   If the re-read itself fails (the remote cannot be reached, the fetch is
+   refused), the note is not known to be unchanged, so it counts as
+   changed: `error` is posted as above (owner decision, 2026-12-22). The
+   status never stands on a check that could not be repeated.
 4. A note replaced **after** step 2 is not caught. That is the same limit
    the run has today, and the reason doctor and `verify --range` read notes,
    not statuses. The status is a pointer, never the evidence.
@@ -180,7 +190,11 @@ validates the note, and in addition:
   `--min-profile` is passed through to verify, so a caller that requires a
   profile does not get a status for a weaker note.
 - **Named-commit runs** (merge results, ADR 0012) are on no branch. The run
-  never posts for them, so the command refuses them too.
+  never posts for them, so the command refuses them too. The note itself
+  does not say it came from a named-commit run; the run publishes
+  `refs/warden/merge/<sha>` beside it, and the command refuses when the
+  remote holds that ref. The ref is a sign, not a proof: anyone who can
+  push can delete it (owner decision, 2026-12-22).
 
 **An inconsistency this exposes in the run** (to fix separately, not here):
 today the run posts `success` for an **affected-scope** run. It only adds
@@ -214,11 +228,21 @@ commits other people wrote:
 - It could also set `status.enabled: true` in a repository that never
   turned it on.
 
-So the command reads `status:` from a **trusted base**, as `trusted_keys` and
-`tree_safe:` already are (#440):
-- **Default:** the remote's default branch, the anchor reuse verifies use.
-- **`--trusted-anchor <commit>`:** for callers that pin the base, like the
-  proof keys (#460).
+So the command reads `status:` from a **trusted commit**, never the commit
+itself:
+- **Default:** the remote default branch's **current tip**, as the remote
+  reports it now (`git ls-remote <url> HEAD`), fetched fresh for the check
+  and read hash-verified. The tip, not the commit's merge base with it:
+  branch protection requires what main says now, so when `status:` changed
+  on main after the branch point, main's current setting decides. This
+  differs from `trusted_keys` and `tree_safe:` (#440), which are read at
+  the commit's own trusted base because they decide what the commit's
+  history may vouch for; `status:` decides what the repository requires
+  today. If the tip cannot be fetched, the command refuses: it never falls
+  back to a local ref (`refs/remotes/<remote>/*`) or to the commit's base
+  (owner decision, 2026-12-22).
+- **`--trusted-anchor <commit>`:** a full commit id the caller pins in place
+  of the tip, like the proof keys (#460), read hash-verified.
 
 It refuses when the base does not enable `status:`. When the commit's own
 context differs from the base's, it posts under the base's and says so. It
@@ -272,3 +296,8 @@ A caller that retries needs the exit code, not a warning.
   command after a count); superseded the same day.
 - 2026-12-22: Accepted by the owner: the command in §2 is built now, together
   with the visibility step in §1, without waiting for a count.
+- 2026-12-22: Clarified with the owner while building the command: §2.2 a
+  private ref unique per run, deleted on every way out; §2.3 a failed
+  re-read counts as a changed note; §2.4 a merge result is recognized by
+  `refs/warden/merge/<sha>` on the remote; §2.6 the default branch's current
+  tip, not the merge base, and no fallback.

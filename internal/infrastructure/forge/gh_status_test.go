@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"go.klarlabs.de/warden/internal/domain"
 )
 
 // A published status has to say four things correctly or it is worse than
@@ -96,5 +98,31 @@ func TestClipCutsWholeRunesAndStaysUnderTheLimit(t *testing.T) {
 	}
 	if got := clip("short enough", maxStatusDescription); got != "short enough" {
 		t.Errorf("clip altered a short string: %q", got)
+	}
+}
+
+// ADR 0015 §2.2: warden status publish names the repository itself. gh's
+// {owner}/{repo} comes from gh's own default and the checkout's remotes,
+// which in a fork can be another repository than the one holding the note.
+func TestPublishStatusToNamesTheRepositoryExplicitly(t *testing.T) {
+	f := installFakeGH(t)
+	repo := domain.ForgeRepo{Host: "ghe.example.org", Owner: "acme", Name: "widget"}
+	if err := NewGH(t.TempDir()).PublishStatusTo(context.Background(), repo,
+		"0123456789abcdef0123456789abcdef01234567", "success", "warden/gate", "verified"); err != nil {
+		t.Fatal(err)
+	}
+	argv := f.calls()
+	joined := strings.Join(argv, "\n")
+	if strings.Contains(joined, "{owner}") || strings.Contains(joined, "{repo}") {
+		t.Fatalf("the repository was left for gh to fill in: %s", joined)
+	}
+	for _, want := range []string{"--hostname ghe.example.org", "repos/acme/widget/statuses/0123456789abcdef0123456789abcdef01234567",
+		"state=success", "context=warden/gate"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("argv missing %q: %s", want, joined)
+		}
+	}
+	if err := NewGH(t.TempDir()).PublishStatusTo(context.Background(), domain.ForgeRepo{}, "abc", "success", "c", "d"); err == nil {
+		t.Fatal("a status with no repository must be refused")
 	}
 }

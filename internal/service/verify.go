@@ -169,7 +169,13 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 	if rec == nil {
 		return VerifyResult{SHA: sha}, nil
 	}
+	return s.judgeRecord(sha, rec, policy, trustedKeys), nil
+}
 
+// judgeRecord is verify's verdict on rec as sha's note, however the record
+// was read: from refs/notes/warden for verify, or from the remote's notes
+// commit for status publish (ADR 0015 §2.2), so both judge by one rule set.
+func (s *Service) judgeRecord(sha string, rec *domain.RunRecord, policy ExternalPolicy, trustedKeys []string) VerifyResult {
 	res := VerifyResult{
 		SHA: sha,
 		// Attests requires an intact, non-empty evidence chain AND that the record
@@ -251,7 +257,7 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 			res.RecheckRefused = res.Validated
 			res.Validated = false
 		}
-		return res, nil
+		return res
 	}
 	// Last: a re-attestation carries only the verdicts that depend on the
 	// tree alone (ADR 0011). Applied to every re-attestation, written by any
@@ -261,7 +267,7 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 		res.RecheckRefused = res.Validated
 		res.Validated = false
 	}
-	return res, nil
+	return res
 }
 
 // keyTrusted reports whether the record's signer matches any pinned key, given

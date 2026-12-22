@@ -20,6 +20,21 @@ All notable changes to warden are documented here. The format follows
   without `gh` now also gets the "commit status was NOT published"
   warning; before, it was silent.
 
+- **`warden status publish` posts `warden/gate` for a note already on the
+  remote (ADR 0015 §2, #517).** When the note was published and the status
+  was not, the status no longer needs a full gate rerun. The command posts
+  `success` only for a full-scope note signed by a key the caller pins
+  (`--key`, or `--retired-key` within its bound, with `--min-profile` applied
+  as `verify` applies it). It reads that note from the remote itself, through
+  a private ref unique to the run and deleted on every way out, and posts to
+  the repository the remote's URL names. It refuses affected-scope,
+  external, re-attested and merge-result notes. `status:` is read from the
+  remote default branch's current tip (or `--trusted-anchor`), never from
+  the commit. It writes nothing to the remote. After posting it reads the
+  note again and posts `error` over the success if the note changed or
+  cannot be read again. Exit 0 posted, 1 refused or not confirmed, 2 bad
+  invocation.
+
 - **A watcher says what it is doing before its first snapshot (#508).**
   `warden watch --staged` (and live container watching) held the worktree's
   lock but wrote no feedback document until it had checked a snapshot. A

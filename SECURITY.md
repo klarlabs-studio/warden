@@ -42,6 +42,14 @@ released, and disclosed once users can upgrade.
 - **Steps run arbitrary configured commands.** warden runs the commands in your
   `.warden.yaml` (and coding-agent CLIs). Treat `.warden.yaml` and any
   `extends:` base as trusted code; review changes to it like any other code.
+- **A `warden/gate` commit status is only as trustworthy as the credential
+  that can post it.** A status is not bound to the program that posted it:
+  anyone whose token can post commit statuses can post `warden/gate`
+  `success` without warden. `warden status publish` checks a trusted,
+  full-scope note on the remote before it posts and reads the status name
+  from the default branch, never the commit (ADR 0015); it adds no power to
+  a token, and it cannot make a green status proof. The signed note is the
+  evidence; audit with `warden verify`.
 - **The gate is not a sandbox.** Steps run with your permissions in a disposable
   worktree. Worktree isolation protects your working tree, not the host.
 
