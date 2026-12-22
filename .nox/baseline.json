@@ -115,24 +115,6 @@
       "created_at": "2026-08-02T07:19:19.548248Z"
     },
     {
-      "fingerprint": "57bd47e63787dd3bf13920831d014d96edf28c145b439195d5b74ff098ecab2d",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "Kernel advisories (DEBIAN-CVE-2026-99362 nfsd, DLA-4942-1) attributed to linux-libc-dev in the linux-test image. That package ships only kernel UAPI headers for cgo: the image has no kernel and its containers run on the host's. Both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs (verified in a local build).",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-06T21:50:57.532281Z"
-    },
-    {
-      "fingerprint": "835c019d9756fc36fe90746245a8895272691f95d5b3c22de2a30e298d4cc7d3",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "Kernel advisories (DEBIAN-CVE-2026-99362 nfsd, DLA-4942-1) attributed to linux-libc-dev in the linux-test image. That package ships only kernel UAPI headers for cgo: the image has no kernel and its containers run on the host's. Both are also fixed in 6.1.192-3, which the recipe's apt-get upgrade installs (verified in a local build).",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-06T21:50:57.532283Z"
-    },
-    {
       "fingerprint": "2040acd685f3c978fd640f5960a192c66e2e8c7ff8235ba2af9c97fe8cc5ce9f",
       "rule_id": "",
       "file_path": "",
