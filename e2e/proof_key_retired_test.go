@@ -180,3 +180,69 @@ func TestGoldenFleet_CommitKeyHonoursAPinnedRetiredKey(t *testing.T) {
 		t.Error("attest: the checkout's roster must not be read once a retired key is pinned")
 	}
 }
+
+// Review of #510: with only a retired key pinned, an empty --key must not
+// come to mean "any signer". P's note is rewritten unsigned, and re-signed by
+// a key nobody pinned; under a retired-key-only pin bound at P, both are
+// refused by the commit key and by --range, with and without
+// --require-signed. P's real note under the same pin passes, so each refusal
+// is about the signer, not the bound.
+func TestGoldenFleet_ARetiredOnlyPinTrustsNoOtherSigner(t *testing.T) {
+	g, p, _, oldKey := upToDateMerge(t, "steps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n", nil)
+	g.git("checkout", "-q", p)
+	original := g.readNote()
+	var rec domain.RunRecord
+	if err := json.Unmarshal([]byte(original), &rec); err != nil {
+		t.Fatal(err)
+	}
+	unsigned := rec
+	unsigned.PublicKey, unsigned.Signature, unsigned.Algorithm = "", "", ""
+	stranger := rec
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger.PublicKey, stranger.Signature = base64.StdEncoding.EncodeToString(pub), ""
+	payload, err := stranger.SigningPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, payload))
+	if !stranger.VerifySignature() || stranger.SignerFingerprint() == oldKey {
+		t.Fatal("fixture: the stranger's note must verify under a key other than the retired one")
+	}
+	setNote := func(body string) {
+		t.Helper()
+		g.git("notes", "--ref=warden", "add", "-f", "-m", body, p)
+	}
+	encode := func(r domain.RunRecord) string {
+		t.Helper()
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	pin := []string{"--retired-key", oldKey + "@" + p}
+	checks := map[string][]string{
+		"verify --commit":                  append([]string{"verify", "--commit", p, "--quiet"}, pin...),
+		"verify --commit --require-signed": append([]string{"verify", "--commit", p, "--quiet", "--require-signed"}, pin...),
+		"verify --range":                   append([]string{"verify", "--range", p + "^.." + p, "--quiet"}, pin...),
+		"verify --range --require-signed":  append([]string{"verify", "--range", p + "^.." + p, "--quiet", "--require-signed"}, pin...),
+	}
+	for name, args := range checks {
+		setNote(original)
+		if out, code := g.warden(args...); code != 0 {
+			t.Fatalf("control: %s on P's own note, signed by the pinned retired key: exit %d\n%s", name, code, out)
+		}
+	}
+	for variant, body := range map[string]string{"unsigned": encode(unsigned), "signed by a stranger": encode(stranger)} {
+		setNote(body)
+		for name, args := range checks {
+			if out, code := g.warden(args...); code != 1 {
+				t.Errorf("%s note, %s with only a retired key pinned: exit %d, want 1\n%s", variant, name, code, out)
+			}
+		}
+	}
+}
