@@ -19,6 +19,18 @@ func TestKeyList(t *testing.T) {
 		}
 	})
 
+	t.Run("lists retired keys with their bound", func(t *testing.T) {
+		repoWithConfig(t, "trusted_keys:\n  - 0123456789abcdef\nretired_keys:\n  - key: fedcba9876543210\n    last_signed: 2c9e1f0a7b3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f\n")
+		var out, errb bytes.Buffer
+		if code := cmdKey([]string{"list"}, &out, &errb); code != 0 {
+			t.Fatalf("key list: code=%d err=%q", code, errb.String())
+		}
+		got := out.String()
+		if !strings.Contains(got, "retired signers (1)") || !strings.Contains(got, "fedcba9876543210  last_signed 2c9e1f0a7b3d") {
+			t.Errorf("expected the retired key and its bound listed, got:\n%s", got)
+		}
+	})
+
 	t.Run("explains when there is no roster", func(t *testing.T) {
 		repoWithConfig(t, "")
 		var out, errb bytes.Buffer

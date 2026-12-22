@@ -100,7 +100,7 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 	if err != nil {
 		return ReattestResult{Target: target}, err
 	}
-	if len(trust) == 0 {
+	if !trust.Judges() {
 		// No local key AND no roster: there is nothing this run could recognize as
 		// a validated source, so it would search the whole history and report
 		// "nothing to re-attest" — indistinguishable from a repo with no gaps.
@@ -382,18 +382,22 @@ func (s *Service) reattestTrustSet() []string {
 // A configuration warden cannot read is not one without a roster (ADR 0014
 // §5): falling back to the machine key there would carry a source the
 // roster may not name. It is an error, and nothing is written.
-func (s *Service) reattestSourceSet() ([]string, error) {
+//
+// It is returned as an anchor so a retired key (ADR 0014 §3) vouches as a
+// source exactly as far as doctor lets it vouch for a note: up to its
+// last_signed, by ancestry.
+func (s *Service) reattestSourceSet() (domain.TrustAnchor, error) {
 	cfg, err := s.Config()
 	if err != nil {
-		return nil, fmt.Errorf("cannot read .warden.yaml to find whose notes a re-attestation may carry: %w", err)
+		return domain.TrustAnchor{}, fmt.Errorf("cannot read .warden.yaml to find whose notes a re-attestation may carry: %w", err)
 	}
-	if len(cfg.TrustedKeys) > 0 {
-		return cfg.TrustedKeys, nil
+	if len(cfg.TrustedKeys) > 0 || len(cfg.RetiredKeys) > 0 {
+		return domain.TrustAnchor{Source: domain.AnchorRoster, Keys: cfg.TrustedKeys, Retired: cfg.RetiredKeys}, nil
 	}
 	if s.signer != nil {
-		return []string{s.signer.Fingerprint()}, nil
+		return domain.TrustAnchor{Source: domain.AnchorPins, Keys: []string{s.signer.Fingerprint()}}, nil
 	}
-	return nil, nil
+	return domain.TrustAnchor{Source: domain.AnchorNone}, nil
 }
 
 // treeEqualSource finds a commit (other than target) whose tree SHA equals
@@ -401,7 +405,7 @@ func (s *Service) reattestSourceSet() ([]string, error) {
 // signed by a trusted key — i.e. a genuinely-validated commit with
 // byte-identical content whose signer we already trust. It returns the first
 // such match, or ("", nil, nil) when none exists.
-func (s *Service) treeEqualSource(target, targetTree string, trusted []string) (string, *domain.RunRecord, error) {
+func (s *Service) treeEqualSource(target, targetTree string, trusted domain.TrustAnchor) (string, *domain.RunRecord, error) {
 	noted, err := s.repo.NotedCommits()
 	if err != nil {
 		return "", nil, fmt.Errorf("list noted commits: %w", err)
@@ -422,7 +426,7 @@ func (s *Service) treeEqualSource(target, targetTree string, trusted []string) (
 		// AND be signed by a trusted key — otherwise a forged, unsigned, or merely
 		// self-signed-but-untrusted note could be laundered into a locally-trusted
 		// re-attestation.
-		if !rec.IsExternal() && rec.Attests(c) && rec.VerifySignature() && keyTrusted(rec, trusted) {
+		if !rec.IsExternal() && rec.Attests(c) && rec.SignedValidlyByAny(s.keysFor(c, rec, trusted)) {
 			return c, rec, nil
 		}
 	}

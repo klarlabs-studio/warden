@@ -27,6 +27,24 @@ import (
 // applies. anchor is the range gate's base, or nil for the remote's default
 // branch.
 func (s *Service) recheckObstacles(target string, rec *domain.RunRecord, trustedKeys []string, anchor *declAnchor) []string {
+	return s.recheckObstaclesBy(target, rec, anchor, func(a declAnchor) (signerJudge, error) {
+		trusted, err := s.recheckTrust(trustedKeys, a)
+		if err != nil {
+			return nil, err
+		}
+		return func(r *domain.RunRecord, _ string) bool { return trusted(r) }, nil
+	})
+}
+
+// signerJudge reports whether r's signer may vouch for commit at. A judge
+// that ignores at is one key set for every signer; doctor's, under an anchor
+// with retired keys (ADR 0014 §3), judges each signer at its own commit: the
+// outer note at the target, a carried original at the commit it attests.
+type signerJudge func(r *domain.RunRecord, at string) bool
+
+// recheckObstaclesBy is recheckObstacles with the signer judge built by
+// judgeFor from the trusted anchor.
+func (s *Service) recheckObstaclesBy(target string, rec *domain.RunRecord, anchor *declAnchor, judgeFor func(declAnchor) (signerJudge, error)) []string {
 	var why []string
 	add := func(format string, args ...any) { why = append(why, fmt.Sprintf(format, args...)) }
 
@@ -37,7 +55,7 @@ func (s *Service) recheckObstacles(target string, rec *domain.RunRecord, trusted
 	if a.sha == "" {
 		return []string{a.why}
 	}
-	trusted, err := s.recheckTrust(trustedKeys, a)
+	trusted, err := judgeFor(a)
 	if err != nil {
 		return []string{err.Error()}
 	}
@@ -46,7 +64,7 @@ func (s *Service) recheckObstacles(target string, rec *domain.RunRecord, trusted
 	switch {
 	case !rec.Signed() || !rec.VerifySignature():
 		add("the note's own signature does not verify")
-	case !trusted(rec):
+	case !trusted(rec, target):
 		add("the note's signer %s is not trusted: a rechecked note vouches for its own run, so carried trust does not apply", rec.SignerFingerprint())
 	}
 	if d := rec.AttestDefect(target); d != "" {
@@ -114,7 +132,7 @@ func (s *Service) recheckTrust(trustedKeys []string, a declAnchor) (func(*domain
 // was judged from (ADR 0013 §2): read once by its id, hash-verified, and
 // holding exactly the carried record, which must attest its own commit under
 // a trusted key, with that commit's tree equal to target's.
-func (s *Service) sourceObstacles(target string, rec *domain.RunRecord, trusted func(*domain.RunRecord) bool) []string {
+func (s *Service) sourceObstacles(target string, rec *domain.RunRecord, trusted signerJudge) []string {
 	var why []string
 	add := func(format string, args ...any) { why = append(why, fmt.Sprintf(format, args...)) }
 	orig := rec.CarriedOriginal
@@ -127,7 +145,7 @@ func (s *Service) sourceObstacles(target string, rec *domain.RunRecord, trusted 
 	case obj.Record == nil || !sameRecord(obj.Record, orig):
 		add("the source note %s does not hold the carried original", shortSHA(rec.SourceNote))
 	}
-	if orig.IsExternal() || !orig.Attests(rec.ReattestedFrom) || !orig.VerifySignature() || !trusted(orig) {
+	if orig.IsExternal() || !orig.Attests(rec.ReattestedFrom) || !orig.VerifySignature() || !trusted(orig, rec.ReattestedFrom) {
 		add("the carried original is not a trusted proof of %s", shortSHA(rec.ReattestedFrom))
 	}
 	if src, tgt := s.treeOf(rec.ReattestedFrom), s.treeOf(target); src == "" || src != tgt {

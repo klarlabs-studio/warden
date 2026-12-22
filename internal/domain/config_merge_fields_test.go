@@ -39,6 +39,7 @@ var mergeDecisions = map[string]string{
 	"Status":          "field level, child wins",
 	"Push":            "field level, child wins",
 	"TrustedKeys":     "union",
+	"RetiredKeys":     "union by key; the base bound wins",
 	"Forge":           "field level, child wins (accept_authored included)",
 	"Signing":         "field level, child wins; required only ratchets up",
 	"AgentTrace":      "field level, child wins; required only ratchets up",

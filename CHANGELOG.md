@@ -6,6 +6,23 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`retired_keys`: rotate a signing key without re-gating history (#489,
+  ADR 0014 §3).** A roster entry `retired_keys: [{key, last_signed}]` keeps a
+  retired key's notes verified on `last_signed` and its ancestors and refuses
+  them on any later commit; deleting a key outright still refuses everything
+  it signed (revocation). The bound is commit ancestry, never a timestamp.
+  doctor, audit, evidence, fleet and reattest all apply it, judging each
+  signer at its own commit (a re-attestation's carried original at the
+  commit it attests). doctor's anchor line, `warden key list` and `status`
+  show retired keys. `verify` does not yet apply them (#497). Through `extends:`, retired keys union and
+  the base's bound wins. See `docs/key-rotation.md`, including the residual
+  risk of retiring rather than revoking. **Upgrade note:** release first,
+  config second: an older warden refuses the new field. **Squash merges:** a
+  pull request's head is never an ancestor of `last_signed`. So after a
+  rotation, a squash whose only proof is the retired key's note on that head
+  is no longer reattestable, and doctor reports it as unverified. Run
+  `warden reattest --all --push` from a machine whose key stays trusted before
+  retiring the old key.
 - **Behaviour change: doctor judges signers against the roster at the tip
   (#489, ADR 0014 §1, §4–§6).** When the audited branch's tip commits a
   `trusted_keys` roster, `doctor`, `audit`, `evidence`, `fleet`, `axi` and MCP

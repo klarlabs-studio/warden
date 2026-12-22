@@ -1,6 +1,9 @@
 package domain
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
 
 // OverlayOnto returns base with this config layered on top: every field the
 // child (c) sets wins; anything it leaves unset inherits from base. Command/
@@ -96,6 +99,10 @@ func (c Config) OverlayOnto(base Config) Config {
 	// accepted). A child adding its own signer is fine — it is a visible, reviewed
 	// diff in the child's committed .warden.yaml.
 	out.TrustedKeys = unionStrings(base.TrustedKeys, c.TrustedKeys)
+	// RetiredKeys union too, and for a key both name, the base's bound
+	// wins: a child must not extend a retired key's reach in a diff that
+	// does not read as a trust change.
+	out.RetiredKeys = unionRetired(base.RetiredKeys, c.RetiredKeys)
 	// Rules stack: base first (broad), then the child's (repo-specific).
 	if len(c.Rules) > 0 {
 		out.Rules = append(append([]Rule(nil), base.Rules...), c.Rules...)
@@ -164,6 +171,18 @@ func unionSteps(base, child []StepName) []StepName {
 		if !seen[n] {
 			seen[n] = true
 			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// unionRetired returns base's retired keys followed by every child entry for
+// a key base does not name: for a key both name, the base's bound wins.
+func unionRetired(base, child []RetiredKey) []RetiredKey {
+	out := append([]RetiredKey(nil), base...)
+	for _, r := range child {
+		if !slices.ContainsFunc(out, func(b RetiredKey) bool { return b.Key == r.Key }) {
+			out = append(out, r)
 		}
 	}
 	return out

@@ -185,6 +185,18 @@ type Config struct {
 	// `warden key list`.
 	TrustedKeys []string `yaml:"trusted_keys"`
 
+	// RetiredKeys are signers that left trusted_keys in a routine rotation
+	// (ADR 0014 §3). A note validly signed by one counts as anchored only on
+	// its LastSigned commit and that commit's ancestors; on any later commit
+	// it is refused. Deleting a key outright instead refuses every note it
+	// signed: that is revocation. A key also listed in TrustedKeys is
+	// trusted without bound.
+	//
+	// Release first, config second: an older warden refuses this field.
+	// Omitted from the configuration digest when empty, so adding the field
+	// changes no existing digest (signed execution contracts carry it).
+	RetiredKeys []RetiredKey `yaml:"retired_keys,omitempty" json:"RetiredKeys,omitempty"`
+
 	// Forge configures whether a range gate accepts commits the forge itself
 	// created — squash merges, web edits, Dependabot and nox remediation.
 	Forge ForgeConfig `yaml:"forge"`
@@ -269,6 +281,27 @@ func ValidTrustedKey(s string) bool {
 	// An SSH public key line, or OpenSSH's own SHA256 fingerprint — the forms a
 	// forge publishes, so a roster can name an identity someone else maintains.
 	return SSHKeyFingerprint(s) != "" || strings.HasPrefix(s, "SHA256:")
+}
+
+// RetiredKey is a signer retired from the roster with the last commit it may
+// vouch for (ADR 0014 §3).
+type RetiredKey struct {
+	Key        string `yaml:"key"`
+	LastSigned string `yaml:"last_signed"`
+}
+
+// isFullCommitID reports whether s is a full lowercase SHA-1 or SHA-256
+// commit id.
+func isFullCommitID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func isFingerprint(s string) bool {
@@ -394,6 +427,16 @@ func (c Config) Validate() error {
 	for i, k := range c.TrustedKeys {
 		if !ValidTrustedKey(k) {
 			return fmt.Errorf("invalid trusted_keys[%d] %q: expected a 16-hex fingerprint (see `warden key show`) or a base64 ed25519 public key", i, k)
+		}
+	}
+	for i, r := range c.RetiredKeys {
+		if !ValidTrustedKey(r.Key) {
+			return fmt.Errorf("invalid retired_keys[%d].key %q: expected a 16-hex fingerprint (see `warden key show`) or a base64 ed25519 public key", i, r.Key)
+		}
+		// A full commit id, never a ref or an abbreviation: the bound must
+		// not move when a branch does, or resolve differently in a clone.
+		if !isFullCommitID(r.LastSigned) {
+			return fmt.Errorf("invalid retired_keys[%d].last_signed %q: expected the full commit id of the last commit the key may vouch for", i, r.LastSigned)
 		}
 	}
 	return c.validatePush()

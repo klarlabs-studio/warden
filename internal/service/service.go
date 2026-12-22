@@ -235,6 +235,18 @@ func (s *Service) TrustedKeysAt(ref string) ([]string, error) {
 	return cfg.TrustedKeys, nil
 }
 
+// RosterAt returns the trusted_keys roster and the retired_keys (ADR 0014
+// §3) committed at ref, resolved through extends against that same ref.
+func (s *Service) RosterAt(ref string) ([]string, []domain.RetiredKey, error) {
+	cfg, err := config.ResolveAtRef(func(rel string) ([]byte, bool, error) {
+		return s.repo.FileAtRef(ref, rel)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return cfg.TrustedKeys, cfg.RetiredKeys, nil
+}
+
 // ForgeConfigAt reads the forge policy from ref, for exactly the reason
 // TrustedKeysAt does: a range gate must never take its trust decisions from the
 // head it is inspecting.

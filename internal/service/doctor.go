@@ -118,21 +118,21 @@ func (s *Service) resolveAnchor(tipRef string, opts DoctorOptions) (domain.Trust
 	if err != nil {
 		return domain.TrustAnchor{}, fmt.Errorf("resolve %s to read its trusted_keys roster: %w", tipRef, err)
 	}
-	keys, err := s.TrustedKeysAt(tip)
+	keys, retired, err := s.RosterAt(tip)
 	if err != nil {
 		// A configuration warden cannot read is not a configuration without
 		// a roster: falling back to "signers not judged" would let a broken
 		// .warden.yaml turn the check off (ADR 0014 §5).
 		return domain.TrustAnchor{}, fmt.Errorf("cannot read the trusted_keys roster at %s: %w", shortSHA(tip), err)
 	}
-	if len(keys) == 0 {
+	if len(keys) == 0 && len(retired) == 0 {
 		if opts.RequireAnchor {
 			return domain.TrustAnchor{}, fmt.Errorf(
 				"no trust anchor: no trusted_keys roster at %s and no --key, so doctor would not judge signers (--require-anchor)", shortSHA(tip))
 		}
 		return domain.TrustAnchor{Source: domain.AnchorNone, At: tip}, nil
 	}
-	return domain.TrustAnchor{Source: domain.AnchorRoster, Keys: keys, At: tip}, nil
+	return domain.TrustAnchor{Source: domain.AnchorRoster, Keys: keys, Retired: retired, At: tip}, nil
 }
 
 // signerRefusal says why an intact note is not evidence under anchor (ADR
@@ -140,13 +140,78 @@ func (s *Service) resolveAnchor(tipRef string, opts DoctorOptions) (domain.Trust
 // carried original holds under the anchor is evidence however it was signed
 // (row 7). A rechecked note earns no carried trust (carriedOriginalHolds).
 func (s *Service) signerRefusal(sha string, note *domain.RunRecord, anchor domain.TrustAnchor) string {
-	if note.SignedValidlyByAny(anchor.Keys) || s.carriedOriginalHolds(sha, note, anchor.Keys) {
+	if note.SignedValidlyByAny(s.keysFor(sha, note, anchor)) {
+		return ""
+	}
+	if note.ReattestedFrom != "" && note.CarriedOriginal != nil &&
+		s.carriedOriginalHolds(sha, note, s.keysFor(note.ReattestedFrom, note.CarriedOriginal, anchor)) {
 		return ""
 	}
 	if !note.Signed() {
 		return "unsigned"
 	}
+	if r, ok := retiredSigner(note, anchor); ok {
+		return s.retiredRefusal(sha, note.SignerFingerprint(), r)
+	}
 	return fmt.Sprintf("signed by a key outside the %s (%s)", anchor.Noun(), note.SignerFingerprint())
+}
+
+// recheckObstaclesFor judges a rechecked note under anchor, or as verify
+// does (the roster at the remote's default branch) when there is none.
+func (s *Service) recheckObstaclesFor(sha string, note *domain.RunRecord, anchor domain.TrustAnchor) []string {
+	if !anchor.Judges() {
+		return s.recheckObstacles(sha, note, nil, nil)
+	}
+	return s.recheckObstaclesBy(sha, note, nil, func(declAnchor) (signerJudge, error) {
+		return func(r *domain.RunRecord, at string) bool { return keyTrusted(r, s.keysFor(at, r, anchor)) }, nil
+	})
+}
+
+// keysFor is the anchor's keys that may vouch for commit sha (ADR 0014 §3):
+// every trusted key, plus a retired key when rec is signed by it and sha is
+// its last_signed or an ancestor of it. The bound is ancestry, fixed by the
+// branch's history, never a timestamp the judged key wrote itself. The
+// ancestry check runs only for a note a retired key signed, so an audit pays
+// nothing for retired keys that sign nothing in it.
+func (s *Service) keysFor(sha string, rec *domain.RunRecord, anchor domain.TrustAnchor) []string {
+	r, ok := retiredSigner(rec, anchor)
+	if !ok {
+		return anchor.Keys
+	}
+	if sha != r.LastSigned {
+		// An error (a bound this clone does not have) leaves the key out:
+		// a bound warden cannot check vouches for nothing.
+		if within, err := s.repo.IsAncestor(sha, r.LastSigned); err != nil || !within {
+			return anchor.Keys
+		}
+	}
+	return append(slices.Clone(anchor.Keys), r.Key)
+}
+
+// retiredRefusal says why a retired key does not vouch for sha. Either its
+// bound cannot be checked here (last_signed is not in this clone), or sha is
+// not last_signed or one of its ancestors: a later commit, but equally a pull
+// request head or a side branch, so "after" would be wrong.
+func (s *Service) retiredRefusal(sha, fp string, r domain.RetiredKey) string {
+	if _, err := s.repo.IsAncestor(sha, r.LastSigned); err != nil {
+		return fmt.Sprintf("signed by retired key %s, whose last_signed %s is not in this clone, so its bound cannot be checked (fetch the full history)",
+			fp, shortSHA(r.LastSigned))
+	}
+	return fmt.Sprintf("signed by retired key %s on a commit that is not its last_signed %s or one of its ancestors", fp, shortSHA(r.LastSigned))
+}
+
+// retiredSigner returns the retired entry whose key validly signed rec, when
+// that key is not also trusted without bound.
+func retiredSigner(rec *domain.RunRecord, anchor domain.TrustAnchor) (domain.RetiredKey, bool) {
+	if rec == nil || rec.SignedValidlyByAny(anchor.Keys) {
+		return domain.RetiredKey{}, false
+	}
+	for _, r := range anchor.Retired {
+		if rec.SignedValidlyByAny([]string{r.Key}) {
+			return r, true
+		}
+	}
+	return domain.RetiredKey{}, false
 }
 
 // markUnpushed annotates every un-noted commit when the branch has no
@@ -284,14 +349,12 @@ func (s *Service) classify(sha string, anchor domain.TrustAnchor) domain.CommitS
 		note = nil
 	}
 	st := domain.NewCommitStatus(sha, author, date, subject, note)
-	var pins []string
 	if st.ChainIntact && anchor.Judges() {
 		// Row 3 comes before every other note state: if the signer is not
 		// anchored, nothing else in the note is evidence.
 		if st.SignerRefused = s.signerRefusal(sha, note, anchor); st.SignerRefused != "" {
 			return st
 		}
-		pins = anchor.Keys
 	}
 	if st.ChainIntact {
 		// Same rule verify applies (ADR 0011), so doctor and verify cannot
@@ -300,8 +363,11 @@ func (s *Service) classify(sha string, anchor domain.TrustAnchor) domain.CommitS
 			st.NotRechecked, st.NotRecheckedWhy = s.notRecheckedWhy(sha, note, nil)
 		} else {
 			// Row 4: a rechecked note's signers are judged against the
-			// anchor when there is one.
-			st.RecheckRefused = s.recheckObstacles(sha, note, pins, nil)
+			// anchor when there is one, each at its own commit: the note at
+			// sha, its carried original at the commit that original
+			// attests. One key set for both would let a retired key past its
+			// bound vouch for an original because the note was within it.
+			st.RecheckRefused = s.recheckObstaclesFor(sha, note, anchor)
 		}
 	}
 	return st
@@ -393,6 +459,11 @@ func (s *Service) validatedTrees(anchor domain.TrustAnchor) (index map[string]st
 		tree, err := s.repo.TreeSHA(c)
 		if err != nil {
 			continue
+		}
+		if anchor.Judges() {
+			// Under an anchor a source is judged as doctor judges a note:
+			// a retired key vouches only within its bound (ADR 0014 §3).
+			trusted = s.keysFor(c, rec, anchor)
 		}
 		if !keyTrusted(rec, trusted) {
 			if _, dup := untrusted[tree]; !dup && rec.ExternalRun == nil {

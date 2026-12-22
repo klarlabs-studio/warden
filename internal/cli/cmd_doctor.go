@@ -153,6 +153,8 @@ func anchorLine(a domain.TrustAnchor) string {
 	switch {
 	case a.Source == domain.AnchorPins:
 		return fmt.Sprintf("signers judged against %d pinned key(s)", len(a.Keys))
+	case a.Judges() && len(a.Retired) > 0:
+		return fmt.Sprintf("signers judged against the roster at %s (%d trusted, %d retired)", short(a.At), len(a.Keys), len(a.Retired))
 	case a.Judges():
 		return fmt.Sprintf("signers judged against the roster at %s (%d trusted)", short(a.At), len(a.Keys))
 	default:
