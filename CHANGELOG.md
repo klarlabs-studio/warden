@@ -59,7 +59,11 @@ All notable changes to warden are documented here. The format follows
   It now posts `pending`, and the run warns that the pull request will wait.
   A full-scope run of the same commit (`warden run pre-push --attest-only`,
   or CI) posts `success` over it. Full-scope runs, and every run under
-  `select: all`, post `success` as before. See `docs/monorepo.md`.
+  `select: all`, post `success` as before. A partial run of a commit that
+  already carries a trusted full-scope note (signed by a trusted key, same
+  configuration and tree) checks every workspace instead, under the new
+  full-scope rule `already-full`, so the note is never downgraded and the
+  status stays `success`. See `docs/monorepo.md`.
 
 ## [0.49.0] - 2026-12-22
 

@@ -472,3 +472,55 @@ func TestScopeWriter_AFullRunAfterAPartialOneEndsAsSuccess(t *testing.T) {
 		t.Fatalf("statuses %v, want %v: the last one posted for the commit is the one the forge keeps", states, want)
 	}
 }
+
+// #521 review: a commit that already carries a full-scope note this run
+// trusts is not downgraded by a partial run. Only a note that would qualify
+// as an anchor counts; anything else leaves the run affected and pending.
+func TestScopeWriter_ACommitsOwnTrustedFullNoteKeepsTheRunFull(t *testing.T) {
+	stranger := newFakeSigner(t)
+	for _, tc := range []struct {
+		name     string
+		signer   func(f *scopeFixture) Signer
+		mutate   func(*domain.RunRecord)
+		wantFull bool
+	}{
+		{"trusted full note", func(f *scopeFixture) Signer { return f.signer }, nil, true},
+		{"untrusted signer", func(*scopeFixture) Signer { return stranger }, nil, false},
+		{"unsigned", func(*scopeFixture) Signer { return nil }, nil, false},
+		{"re-attested", func(f *scopeFixture) Signer { return f.signer }, func(r *domain.RunRecord) { r.ReattestedFrom = "other" }, false},
+		{"another configuration", func(f *scopeFixture) Signer { return f.signer },
+			func(r *domain.RunRecord) { r.Scope.ConfigurationDigest = "sha256:other" }, false},
+		{"another tree", func(f *scopeFixture) Signer { return f.signer },
+			func(r *domain.RunRecord) { r.Scope.HeadTree = "tree-other" }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newScopeFixture(t)
+			f.git.ancestors = []AnchorCandidate{f.anchor(t, "anc1", f.signer, nil)}
+			self := f.anchor(t, "head1", tc.signer(f), func(r *domain.RunRecord) {
+				r.Scope.HeadTree = "tree1"
+				if tc.mutate != nil {
+					tc.mutate(r)
+				}
+			})
+			self.Tree = "tree1"
+			f.git.self = &self
+			if _, _, err := f.run(t); err != nil {
+				t.Fatal(err)
+			}
+			note := f.git.note
+			if note.FullScope() != tc.wantFull {
+				t.Fatalf("full = %v, want %v (scope %+v)", note.FullScope(), tc.wantFull, note.Scope)
+			}
+			want := "pending"
+			if tc.wantFull {
+				want = "success"
+				if note.Scope.Full == nil || note.Scope.Full.Rule != domain.FullRuleAlreadyFull {
+					t.Fatalf("rule %+v, want %s", note.Scope.Full, domain.FullRuleAlreadyFull)
+				}
+			}
+			if len(f.forge.statuses) != 1 || f.forge.statuses[0].state != want {
+				t.Fatalf("statuses %+v, want one %s", f.forge.statuses, want)
+			}
+		})
+	}
+}

@@ -204,6 +204,17 @@ func (r *Runner) selectAtPrePush(sels *workspaceSelections, resolved domain.Reso
 	if !found {
 		return full(domain.FullRuleNoAnchor)
 	}
+	// The commit itself may already carry a full gate this run trusts (an
+	// --attest-only run, CI, or the same commit pushed to another branch).
+	// An affected run would replace it with a partial note and its status
+	// with pending, undoing exactly what the partial-status warning asks the
+	// author to do (#520, #521 review). The same test as an anchor, applied
+	// to the commit itself; a re-attested note vouches through another
+	// commit's run and does not count.
+	if self, ok, err := r.Git.NotedCommit(from); err == nil && ok && self.Record.ReattestedFrom == "" &&
+		self.Record.QualifiesAsAnchor(self.SHA, self.Tree, r.anchorRequirement(sels, resolved)) {
+		return full(domain.FullRuleAlreadyFull)
+	}
 	base, err := r.Workspaces.Discover(anchor.SHA, ws.Discover)
 	if err != nil {
 		return nil, ctx, fmt.Errorf("workspaces at the anchor %s: %w", short12(anchor.SHA), err)
@@ -238,6 +249,30 @@ func (r *Runner) findAnchor(sels *workspaceSelections, resolved domain.ResolvedP
 	if c := sels.anchor; c != nil && c.from == from {
 		return c.candidate, c.found, nil
 	}
+	for _, step := range resolved.Steps {
+		if def, ok := resolved.Workspaces.Steps[step]; ok {
+			if _, err := def.TemplateDigest(); err != nil {
+				return AnchorCandidate{}, false, fmt.Errorf("template digest of %s: %w", step, err)
+			}
+		}
+	}
+	req := r.anchorRequirement(sels, resolved)
+	candidate, found, err := r.Git.FullScopeAnchor(r.Settings.Remote, from, AnchorSearchLimit, func(c AnchorCandidate) bool {
+		return c.Record.QualifiesAsAnchor(c.SHA, c.Tree, req)
+	})
+	if err != nil {
+		return AnchorCandidate{}, false, fmt.Errorf("search for a full-scope anchor: %w", err)
+	}
+	sels.anchor = &anchorSearch{from: from, candidate: candidate, found: found}
+	return candidate, found, nil
+}
+
+// anchorRequirement is what a note must meet to anchor this run, or to stand
+// as this commit's own full gate: the committed trusted_keys roster (this
+// machine's signer without one), the effective configuration, and the
+// template of every per-workspace step this run runs. findAnchor has already
+// checked that every template digests.
+func (r *Runner) anchorRequirement(sels *workspaceSelections, resolved domain.ResolvedPolicy) domain.AnchorRequirement {
 	req := domain.AnchorRequirement{
 		ConfigurationDigest: resolved.ConfigurationDigest,
 		Steps:               map[domain.StepName]string{},
@@ -247,24 +282,12 @@ func (r *Runner) findAnchor(sels *workspaceSelections, resolved domain.ResolvedP
 		req.TrustedKeys = []string{r.Signer.PublicKey()}
 	}
 	for _, step := range resolved.Steps {
-		def, ok := resolved.Workspaces.Steps[step]
-		if !ok {
-			continue
+		if def, ok := resolved.Workspaces.Steps[step]; ok {
+			digest, _ := def.TemplateDigest()
+			req.Steps[step] = digest
 		}
-		digest, err := def.TemplateDigest()
-		if err != nil {
-			return AnchorCandidate{}, false, fmt.Errorf("template digest of %s: %w", step, err)
-		}
-		req.Steps[step] = digest
 	}
-	candidate, found, err := r.Git.FullScopeAnchor(r.Settings.Remote, from, AnchorSearchLimit, func(c AnchorCandidate) bool {
-		return c.Record.QualifiesAsAnchor(c.SHA, c.Tree, req)
-	})
-	if err != nil {
-		return AnchorCandidate{}, false, fmt.Errorf("search for a full-scope anchor: %w", err)
-	}
-	sels.anchor = &anchorSearch{from: from, candidate: candidate, found: found}
-	return candidate, found, nil
+	return req
 }
 
 // writerAtOrAfterPerWorkspace reports whether a step whose writes are kept

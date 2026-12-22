@@ -174,6 +174,7 @@ workspace instead, and its note records a full scope naming the rule, when:
 | `no-anchor` | no ancestor qualifies as an anchor |
 | `no-signer` | no signing key is available. An unsigned affected note could not be told apart from a hand-edited one, so it would prove nothing |
 | `attest-only` | the run is `--attest-only`. CI is where anchors come from |
+| `already-full` | the commit being pushed already carries a full-scope note that would qualify as an anchor (the same tests as above, applied to the commit itself; a re-attested note does not count). An affected run would replace a full gate with a partial one |
 | `writer-order` | a step whose writes are kept runs at or after the first per-workspace step |
 | any [selection rule](#selecting-affected-workspaces) | a lockfile, root manifest, `.warden.yaml`, global or unowned path changed since the anchor |
 
@@ -204,6 +205,15 @@ status for a context). A CI job or a Kiln box that gates the commit does the
 same. A full-scope run under `select: affected` (no anchor, a selection
 rule, `--attest-only`) and every run under `select: all` post `success` as
 before.
+
+A later partial run does not undo it. If the commit already carries a
+full-scope note this machine trusts (for example, the author ran
+`--attest-only` and then `git push`, or pushes the gated commit to a second
+branch), the run checks every workspace again under `already-full`, so its
+note stays full and its status stays `success`. A full note from a signer
+this machine does not trust, an unsigned or re-attested one, or one for
+another configuration vouches for nothing here: the run is partial and
+posts `pending`.
 
 A note records a scope only under `select: affected`, and only when a
 per-workspace step ran. With `select: all`, notes stay exactly as before.

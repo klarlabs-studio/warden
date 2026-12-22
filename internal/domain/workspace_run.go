@@ -28,6 +28,13 @@ const (
 	// writes:) runs at or after a per-workspace step, so the tree the
 	// selection was computed on is not the tree that gets committed.
 	FullRuleWriterOrder FullRule = "writer-order"
+	// FullRuleAlreadyFull: the commit being pushed already carries a
+	// full-scope note this run would accept as an anchor (signed by a
+	// trusted key, the same configuration and step templates, its own tree),
+	// so an affected run would replace a full gate with a partial one (#521
+	// review). The run checks every workspace again instead, so the note it
+	// writes stays full and its status stays success.
+	FullRuleAlreadyFull FullRule = "already-full"
 )
 
 // FullSelection selects every workspace of head, for the given reason. It is
