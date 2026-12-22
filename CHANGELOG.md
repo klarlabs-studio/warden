@@ -22,6 +22,15 @@ All notable changes to warden are documented here. The format follows
     counts as a roster there too.
   - The `tree` and `equivalent` proof keys still judge against the keys they
     are given, without the retired keys (#501; fails closed).
+- **`verify --range` reads a merge tip's span again (#491).** With merges
+  skipped (the default, and the `warden-gate` action's setting), a merge
+  commit's note was never read as a span cover. So when a published branch
+  was updated by merging the base into it, the documented way, every commit
+  that went out in that gated push below the merge read as "no warden note".
+  That was a false red: the gate had run. Skipping a merge now means only
+  "don't require a note on it". Its note still covers its span, under the
+  same bar as any cover: it must attest itself, be signed by a trusted key,
+  and not be an affected-scope run. The merge itself stays unjudged.
 - **Reports name the trust anchor (#489, ADR 0014 §7).**
   - `audit --format json`, `axi` and MCP's audit output gain `trust_anchor` (`roster`, `pins` or `none`), `anchor_keys` and `retired_keys` per report; audit JSON also gains `anchor_at`.
   - `fleet` reports `trust_anchor` per repository and counts adopted repositories without one in `no_anchor`, naming them in its text output.
