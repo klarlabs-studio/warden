@@ -29,11 +29,6 @@ func statusDescription(run *domain.Run, rec *domain.RunRecord) string {
 	return head + " (" + domain.DescribeSteps(steps, run.StepNotes()) + ")"
 }
 
-const (
-	statusSuccess = "success"
-	statusPending = "pending"
-)
-
 // gateStatus is the commit status a passing, published run posts (#520).
 //
 // Branch protection reads the state, never the description, so a partial
@@ -50,10 +45,10 @@ const (
 // one that required the second context would accept partial checks again.
 func gateStatus(run *domain.Run, rec *domain.RunRecord) (state, description string) {
 	if rec == nil || rec.Scope == nil || rec.FullScope() {
-		return statusSuccess, statusDescription(run, rec)
+		return StatusSuccess, statusDescription(run, rec)
 	}
 	n, m := rec.Scope.Proportion()
-	return statusPending, fmt.Sprintf("partial check: %d of %d workspaces; a full-scope run of this commit (warden run pre-push --attest-only, or CI) turns it green", n, m)
+	return StatusPending, fmt.Sprintf("partial check: %d of %d workspaces; a full-scope run of this commit (warden run pre-push --attest-only, or CI) turns it green", n, m)
 }
 
 // partialStatusWarning tells the author why their pull request will wait.

@@ -92,6 +92,16 @@ type RangeVerifyRequest struct {
 	MinProfiles []domain.ComplianceProfile
 }
 
+// GateStatus is what became of a run's warden/gate commit status: State is
+// "success" or "pending" when the run posted it, "not-published" when it did
+// not, and then Reason is one of a fixed set of words (never the forge's own
+// output): note-not-published, forge-unavailable, anchor-push-failed,
+// post-failed.
+type GateStatus struct {
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
 // RunSummary is a delivery-neutral run result the MCP tool returns.
 type RunSummary struct {
 	Outcome string            `json:"outcome"` // passed|failed|rejected|aborted|needs_approval
@@ -108,6 +118,9 @@ type RunSummary struct {
 	Provenance    string                                 `json:"provenance,omitempty"`
 	PushPerformed bool                                   `json:"push_performed"`
 	Warnings      []string                               `json:"warnings,omitempty"`
+	// Status is what became of the warden/gate commit status of a passing
+	// run (ADR 0015 §1). Absent when no status was meant to be posted.
+	Status *GateStatus `json:"status,omitempty"`
 	// Blocker names the environmental obstacle that ended a failed run — a
 	// tool's lock, a missing toolchain — rather than the change itself; empty
 	// means the verdict is about the change. Retryable is the actionable half:

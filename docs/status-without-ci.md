@@ -105,6 +105,41 @@ This commit will read as ungated to branch protection until it is.
 and exits successfully. A reporting failure never unwinds a push that already
 succeeded, for the same reason a pull-request failure does not.
 
+## Reading it from a program
+
+A warning is for a person. So a runner can see a missing status without
+parsing one, a passing run that was meant to post `warden/gate` and did not
+also prints one line of its own (ADR 0015 §1):
+
+```
+warden: status=not-published reason=<reason>
+```
+
+`<reason>` is always one of these words, never the forge's own output (which
+can quote a token); the warning beside it keeps the detail:
+
+| Reason | What happened |
+|---|---|
+| `note-not-published` | the note did not reach the remote, so no status was posted for it |
+| `forge-unavailable` | no `gh` on this machine |
+| `anchor-push-failed` | the commit could not be put on the remote (see [Ordering](#ordering)) |
+| `post-failed` | the forge refused or failed the post (auth, permission, network) |
+
+The exit code does not change. In the pre-push hook, a non-zero exit after a
+passing gate would make git abort the push it is about to complete, which is
+worse than the missing status.
+
+The line is printed only when a status was meant to be posted: never with
+`status.enabled` off, and never for a run of a named commit (`--commit`),
+which posts no status by design. A partial gate that posted `pending`
+([monorepo mode](monorepo.md)) posted its status, so it prints no such line.
+
+The MCP run summary carries the same under `status`, for every run that was
+meant to post one: `{"state": "success"}`, `{"state": "pending"}` or
+`{"state": "not-published", "reason": "post-failed"}`; `warden axi
+run-trigger` does likewise. Both the line's wording and the reasons are a
+contract, pinned by tests.
+
 ## Turning it off again
 
 This is a workaround for a forge that cannot run your checks, and it is off by

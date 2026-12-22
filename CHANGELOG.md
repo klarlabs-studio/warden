@@ -8,6 +8,18 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **A missing `warden/gate` status is reported, not hidden (ADR 0015 §1,
+  #517).** With `status.enabled`, a passing run whose commit status was not
+  posted now prints `warden: status=not-published reason=<reason>` beside
+  the warning, and the MCP and axi run summaries carry `status` (`state`,
+  and `reason` when not published). The reason is one of
+  `note-not-published`, `forge-unavailable`, `anchor-push-failed` and
+  `post-failed`, never the forge's own output. The exit code does not
+  change. Nothing is printed when status publishing is off or for a named
+  commit, and a partial gate's `pending` is reported as posted. A machine
+  without `gh` now also gets the "commit status was NOT published"
+  warning; before, it was silent.
+
 - **A watcher says what it is doing before its first snapshot (#508).**
   `warden watch --staged` (and live container watching) held the worktree's
   lock but wrote no feedback document until it had checked a snapshot. A

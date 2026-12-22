@@ -450,6 +450,13 @@ func printWarnings(w io.Writer, res application.RunResult) {
 	if res.Provenance != "" {
 		_, _ = fmt.Fprintf(w, "warden: provenance=%s push_performed=%t\n", res.Provenance, res.PushPerformed)
 	}
+	// ADR 0015 §1: a status that was meant to be posted and was not, on one
+	// line a program can read. Kiln may parse it: the wording is pinned by
+	// TestPrintWarnings_PinsTheNotPublishedLine. The reason is a fixed word;
+	// the detail, which can quote the forge, stays in the warning below.
+	if st := res.Status; st != nil && st.State == application.StatusNotPublished {
+		_, _ = fmt.Fprintf(w, "warden: status=%s reason=%s\n", st.State, st.Reason)
+	}
 	for _, warn := range res.Warnings {
 		_, _ = fmt.Fprintf(w, "warden: %s\n", warn)
 	}
