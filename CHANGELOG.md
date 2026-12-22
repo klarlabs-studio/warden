@@ -410,7 +410,11 @@ Also expect:
   holds it and the note reads as unverified for good. To tell, compare the
   `signer` that `warden verify --commit <sha> --json` reports for the note
   with the fingerprint `warden key show` prints on the machine that wrote
-  it: if they differ, the note was signed by a lost key. The key file now
+  it. If they differ and that machine never had another key (no rotation,
+  no SSH signer), the note was signed by a lost key; running the gate on
+  that commit again (`warden run pre-push --attest-only` with it checked
+  out) replaces the note with one signed by the machine's key and publishes
+  it. The key file now
   appears atomically with its full content, and a process that loses the
   race loads the winner's key. Every release before this one has the race.
 
