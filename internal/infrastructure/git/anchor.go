@@ -71,3 +71,18 @@ func (r *Repo) FirstNotedAncestor(rev string, limit int, accept func(NotedCandid
 	}
 	return NotedCandidate{}, false, nil
 }
+
+// NotedCommit reads the note on sha itself, the way FirstNotedAncestor reads
+// each candidate: a note that is missing or cannot be read is not found,
+// never an error, because nothing can be accepted on it.
+func (r *Repo) NotedCommit(sha string) (NotedCandidate, bool, error) {
+	rec, err := r.ReadNote(sha)
+	if err != nil || rec == nil {
+		return NotedCandidate{}, false, nil
+	}
+	tree, err := r.TreeSHA(sha)
+	if err != nil {
+		return NotedCandidate{}, false, nil
+	}
+	return NotedCandidate{SHA: sha, Tree: tree, Record: *rec}, true, nil
+}
