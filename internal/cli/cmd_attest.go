@@ -31,6 +31,8 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 	keys := fs.String("key", "", "trusted signer key(s)/fingerprint(s) used to set predicate.verification.trusted; falls back to .warden.yaml trusted_keys")
 	predicate := fs.String("predicate", predicateWarden, "predicate to emit: "+predicateWarden+" (the full record) or "+predicateVSA+" (SLSA Verification Summary Attestation)")
 	sign := fs.Bool("sign", false, "emit a signed DSSE envelope instead of a bare statement, so the claim is verifiable with warden's public key alone")
+	var retiredPins retiredKeyPins
+	fs.Var(&retiredPins, "retired-key", "a retired signer, repeatable, pinned as <fingerprint>@<full commit id of its last_signed> (#503): trusted only on its last_signed or an ancestor of it, read hash-verified. A pin like --key: with either, .warden.yaml is not read")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -50,9 +52,15 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	trusted, fromRoster := resolveTrustedKeys(svc, *keys)
+	if len(retiredPins) > 0 {
+		// A pinned retired key is a pin like --key: the roster is not read.
+		trusted, fromRoster = splitList(*keys), false
+	}
+	// The statement's `trusted` must say what verify says (#500, #503).
 	if fromRoster {
-		// The statement's `trusted` must say what verify says (#500).
 		svc, _ = withRosterRetired(svc)
+	} else {
+		svc = svc.WithPinnedRetiredKeys(retiredPins)
 	}
 	res, err := svc.Verify(*commit, trusted...)
 	if err != nil {

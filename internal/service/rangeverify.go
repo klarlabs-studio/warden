@@ -23,6 +23,11 @@ type RangeVerifyOptions struct {
 	// with the roster from the base: never from the head under gate, and
 	// never alongside pinned keys, which replace the roster entirely.
 	retired []domain.RetiredKey
+	// RetiredKeys are retired signers the caller pinned with --retired-key
+	// (#503), each trusted for its last_signed and that commit's ancestors,
+	// the bound read over verified objects. Like TrustedKeys they are pins:
+	// with either set, the base's roster is not read.
+	RetiredKeys []domain.RetiredKey
 	// UseRoster asks VerifyRange to resolve the trusted-signer roster from the
 	// range's BASE ref — the trusted side — when no explicit TrustedKeys are
 	// pinned. This invariant ("a range gate never reads trust from the head it is
@@ -128,7 +133,11 @@ func (s *Service) VerifyRange(base, head string, opts RangeVerifyOptions) (Range
 	// trusting a roster the head under gate supplied. A malformed base roster is
 	// fail-closed — we refuse rather than silently drop to a weaker depth.
 	rosterFromBase := false
-	if len(opts.TrustedKeys) == 0 && opts.UseRoster {
+	if len(opts.RetiredKeys) > 0 {
+		opts.retired = slices.Clone(opts.RetiredKeys)
+		s = s.WithPinnedRetiredKeys(opts.RetiredKeys)
+	}
+	if len(opts.TrustedKeys) == 0 && len(opts.RetiredKeys) == 0 && opts.UseRoster {
 		roster, retired, rerr := s.RosterAt(baseSHA)
 		if rerr != nil {
 			return RangeVerifyResult{}, fmt.Errorf("read trusted roster at base %s: %w", base, rerr)

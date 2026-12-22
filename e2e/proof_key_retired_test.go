@@ -79,3 +79,104 @@ func TestGoldenFleet_TreeProofHonoursAPinnedRetiredKey(t *testing.T) {
 		t.Errorf("only a retired key pinned, within its bound: %d %+v", code, v)
 	}
 }
+
+// #503, same shape: P's own note is signed by a key that is then retired.
+// The commit key (verify --commit, attest, verify --range) trusts it exactly
+// where the caller pins the key as retired with a bound at P or after, and
+// nowhere else. Pins replace the roster: a working-tree roster that trusts
+// the old key outright changes nothing once anything is pinned, and a
+// retired key that signed nothing here vouches for nothing on its own.
+func TestGoldenFleet_CommitKeyHonoursAPinnedRetiredKey(t *testing.T) {
+	g, p, _, oldKey := upToDateMerge(t, "steps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n", nil)
+	pub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newKey := domain.KeyFingerprint(base64.StdEncoding.EncodeToString(pub))
+	beforeP := g.revParse(p + "^")
+	within, past := oldKey+"@"+p, oldKey+"@"+beforeP
+
+	verify := func(args ...string) int {
+		t.Helper()
+		_, code := g.warden(append([]string{"verify", "--commit", p, "--require-signed", "--quiet"}, args...)...)
+		return code
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"pinned key only", []string{"--key", newKey}, 1},
+		{"retired key pinned at P", []string{"--key", newKey, "--retired-key", within}, 0},
+		{"retired key pinned before P", []string{"--key", newKey, "--retired-key", past}, 1},
+		{"only the retired key pinned, at P", []string{"--retired-key", within}, 0},
+		{"only an unrelated retired key pinned", []string{"--retired-key", newKey + "@" + p}, 1},
+	} {
+		if code := verify(tc.args...); code != tc.want {
+			t.Errorf("verify --commit P %s: exit %d, want %d", tc.name, code, tc.want)
+		}
+	}
+	raw, code := g.warden("verify", "--commit", p, "--json", "--key", newKey, "--retired-key", within)
+	var v struct {
+		Validated   bool `json:"validated"`
+		RetiredKeys []struct {
+			Key        string `json:"key"`
+			LastSigned string `json:"last_signed"`
+		} `json:"retired_keys"`
+	}
+	if err := json.Unmarshal([]byte(raw), &v); err != nil || code != 0 || !v.Validated ||
+		len(v.RetiredKeys) != 1 || v.RetiredKeys[0].Key != oldKey || v.RetiredKeys[0].LastSigned != p {
+		t.Errorf("--json must validate and name the pinned retired key: %d %v %s", code, err, raw)
+	}
+
+	attested := func(args ...string) bool {
+		t.Helper()
+		raw, code := g.warden(append([]string{"attest", "--commit", p}, args...)...)
+		var st struct {
+			Predicate struct {
+				Verification struct {
+					Trusted bool `json:"trusted"`
+				} `json:"verification"`
+			} `json:"predicate"`
+		}
+		if err := json.Unmarshal([]byte(raw), &st); code != 0 || err != nil {
+			t.Fatalf("attest %v: %d %v\n%s", args, code, err, raw)
+		}
+		return st.Predicate.Verification.Trusted
+	}
+	if !attested("--key", newKey, "--retired-key", within) {
+		t.Error("attest: a note within the pinned bound must read trusted")
+	}
+	if attested("--key", newKey, "--retired-key", past) {
+		t.Error("attest: a note past the pinned bound must not read trusted")
+	}
+
+	rng := func(retired string) int {
+		t.Helper()
+		_, code := g.warden("verify", "--range", beforeP+".."+p, "--require-signed", "--key", newKey, "--retired-key", retired)
+		return code
+	}
+	if code := rng(within); code != 0 {
+		t.Errorf("verify --range with the retired key pinned at P: exit %d", code)
+	}
+	if code := rng(past); code != 1 {
+		t.Errorf("verify --range with the retired key pinned before P: exit %d", code)
+	}
+
+	// A working-tree roster that trusts the old key outright: without pins
+	// it decides, with any pin it is not read.
+	cfg, err := os.ReadFile(filepath.Join(g.dir, ".warden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.writeFile(".warden.yaml", string(cfg)+"trusted_keys: [\""+oldKey+"\"]\n")
+	if code := verify(); code != 0 {
+		t.Fatalf("fixture: the roster must trust the old key when nothing is pinned: exit %d", code)
+	}
+	if code := verify("--retired-key", past); code != 1 {
+		t.Errorf("a pinned retired key past its bound, with the old key on the checkout's roster: exit %d, want 1", code)
+	}
+	if attested("--retired-key", past) {
+		t.Error("attest: the checkout's roster must not be read once a retired key is pinned")
+	}
+}

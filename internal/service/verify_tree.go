@@ -75,7 +75,7 @@ func (s *Service) VerifyTreeKeyed(commitish string, opts TreeProofOptions, trust
 func (s *Service) verifyTreeKeyed(commitish string, opts TreeProofOptions, trustedKeys []string) (VerifyResult, error) {
 	// Every verified walk of this verify shares one view (#459).
 	defer s.repo.VerifiedSession()()
-	s = s.withPinnedRetiredKeys(opts.RetiredKeys)
+	s = s.WithPinnedRetiredKeys(opts.RetiredKeys)
 	if strings.TrimSpace(opts.Branch) == "" {
 		return VerifyResult{}, errors.New("the tree proof key needs --branch: the branch a commit is gated for decides its effective policy")
 	}

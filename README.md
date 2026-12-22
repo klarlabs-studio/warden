@@ -941,9 +941,9 @@ from the same trusted source as your `--key` (an operator's pinned
 configuration, or the `retired_keys` of the roster at a reviewed base). A
 proof that key signed is lent only from its `last_signed` or an ancestor of
 it, read hash-verified. Like `--key`, it is never read from the checkout,
-and the same applies to `--proof-key equivalent`. The commit key does not
-take `--retired-key` yet: a pinned `verify --key` refuses the retired key's
-notes (#503).
+and the same applies to `--proof-key equivalent`. `verify --commit`,
+`verify --range` and `attest` take `--retired-key` too, as a pin like `--key`
+(#503); see [key rotation](docs/key-rotation.md).
 
 The scope binds:
 

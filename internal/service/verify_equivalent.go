@@ -58,7 +58,7 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 func (s *Service) verifyEquivalent(commitish string, opts EquivalentOptions, trustedKeys []string) (VerifyResult, error) {
 	// Every verified walk of this verify shares one view (#459).
 	defer s.repo.VerifiedSession()()
-	s = s.withPinnedRetiredKeys(opts.RetiredKeys)
+	s = s.WithPinnedRetiredKeys(opts.RetiredKeys)
 	res, pin, err := s.equivalentStart(commitish, opts.NoteObject, trustedKeys)
 	if err != nil || res.Validated || res.TreeRefusal != "" {
 		return res, err

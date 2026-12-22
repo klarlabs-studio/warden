@@ -6,6 +6,28 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`--retired-key` for the commit key, `verify --range` and `attest`
+  (#503).** A caller that pins its signers could pass a retired key only to
+  the `tree` and `equivalent` proof keys (#501). With a pinned `--key`, the
+  commit key and `attest` refused every note the retired key signed, so the
+  same note read as proven to one and untrusted to the other. They now take
+  `--retired-key <fingerprint>@<full commit id of last_signed>` with the
+  same rules:
+  - It is a pin like `--key`. With either, `.warden.yaml` is not read (for
+    `verify --range`, the base's is not), also when only `--retired-key` is
+    given.
+  - A note the key signed is trusted only on its `last_signed` or an
+    ancestor of it, with the ancestry read over hash-verified objects, so a
+    graft or replace ref cannot widen the bound.
+  - A retired key that signed nothing here vouches for nothing on its own.
+  - `verify --json` reports the pinned keys in `retired_keys`.
+  - **Kiln:** the help of `verify --retired-key` still opens with
+    `with --proof-key tree or equivalent:`, so Kiln's check of which keys
+    the flag serves reads it as before. A test pins that opening. Older
+    wardens reject the flag on the commit key and `attest`.
+
 ## [0.49.0] - 2026-12-22
 
 v0.49.0 makes doctor judge who signed, not only that a note was signed, and

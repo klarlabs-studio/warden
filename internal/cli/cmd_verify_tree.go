@@ -25,6 +25,19 @@ type treeVerifyRequest struct {
 	retired []domain.RetiredKey
 }
 
+// retiredKeyUsage is verify's --retired-key help. Its opening is an interface:
+// Kiln reads the text between "with --proof-key " and the first ":" as the
+// proof keys the flag serves, and sends the flag only to a warden that names
+// the key it verifies with (kiln internal/infrastructure/provenance, serves).
+// The commit-key use (#503) is described after that colon, so the opening
+// still names exactly tree and equivalent. TestRetiredKeyUsage_KilnReadsItsOpening
+// pins it.
+const retiredKeyUsage = "with --proof-key tree or equivalent: a retired signer, repeatable, pinned as <fingerprint>@<full commit id of its last_signed> (ADR 0014 §3, #501). " +
+	"It applies to the commit key too, a single-commit verify and --range (#503). " +
+	"A note it signed is trusted, or a proof it signed lent, only on its last_signed or an ancestor of it, read hash-verified. " +
+	"It is a pin like --key: with either, .warden.yaml (for --range, the base's) is not read. " +
+	"Take it from the same trusted source as --key (operator configuration, or the roster at a reviewed base); like --key, it is never read from the checkout"
+
 // retiredKeyPins is the repeatable --retired-key flag: <fingerprint>@<full
 // commit id of last_signed>. A revision or short id is refused here, as for
 // --trusted-anchor: the bound must name exactly one commit.
@@ -75,8 +88,6 @@ func (r treeVerifyRequest) refuse(keys, rangeSpec string, extraChecks, external 
 	}
 	reuse := r.key == domain.ProofKeyTree || r.key == domain.ProofKeyEquivalent
 	switch {
-	case len(r.retired) > 0 && !reuse:
-		return "--retired-key applies only with --proof-key tree or equivalent: everywhere else retired_keys come from the roster"
 	case r.trustedAnchor != "" && !reuse:
 		return "--trusted-anchor applies only with --proof-key tree or equivalent: it pins the base reuse is judged against"
 	case r.trustedAnchor != "" && !git.IsObjectID(r.trustedAnchor):

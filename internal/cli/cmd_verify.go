@@ -47,7 +47,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	pushBase := fs.String("push-base", "", "with --proof-key tree: the full id of the commit the push diff is measured from (#460), in place of the remote branch refs, which warden cannot verify; it must be an ancestor of the commit. --json reports push_base with its source: caller, the ref read, or empty tree")
 	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, and --json reports proven_note_hash_verified: true, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
 	var retiredPins retiredKeyPins
-	fs.Var(&retiredPins, "retired-key", "with --proof-key tree or equivalent: a retired signer, repeatable, pinned as <fingerprint>@<full commit id of its last_signed> (ADR 0014 §3, #501); a proof it signed is lent only from its last_signed or an ancestor of it, read hash-verified. Take it from the same trusted source as --key (operator configuration, or the roster at a reviewed base): like --key, it is never read from the checkout")
+	fs.Var(&retiredPins, "retired-key", retiredKeyUsage)
 	exclude := fs.String("exclude", "", "with --proof-key tree or equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller (kiln#216); the next candidate is tried. Each is resolved like --commit, read hash-verified, and must name a commit, or the verify fails. With --note-object the only candidate is the commit the pinned note attests: excluding it lends nothing, it never falls through to another note")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -121,23 +121,30 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	// A range gate resolves its roster from the BASE ref (the trusted side), so it
 	// gets its own resolution path — see runVerifyRange.
 	if *rangeSpec != "" {
-		return runVerifyRange(svc, rangeRequest{spec: *rangeSpec, keys: *keys, requireSigned: *requireSigned, skipMerges: *skipMerges, mins: mins, policy: policy},
+		return runVerifyRange(svc, rangeRequest{spec: *rangeSpec, keys: *keys, retired: retiredPins, requireSigned: *requireSigned, skipMerges: *skipMerges, mins: mins, policy: policy},
 			*jsonOut, *quiet, stdout, stderr)
 	}
 
 	// An explicit --key wins; otherwise fall back to the committed .warden.yaml
 	// roster, so a repo enforces trusted provenance without passing fingerprints.
 	trusted, fromRoster := resolveTrustedKeys(svc, *keys)
-	if proofKey == domain.ProofKeyTree || proofKey == domain.ProofKeyEquivalent {
-		// Reuse trusts only what the caller pins (#501): never the roster
-		// in the checkout under test, even when --key is empty and only
+	reuse := proofKey == domain.ProofKeyTree || proofKey == domain.ProofKeyEquivalent
+	if reuse || len(retiredPins) > 0 {
+		// Reuse trusts only what the caller pins (#501), and a pinned
+		// retired key is a pin like --key (#503): never the roster in the
+		// checkout under test, even when --key is empty and only
 		// --retired-key was given.
 		trusted, fromRoster = splitList(*keys), false
 	}
 	retired := 0
-	if fromRoster {
+	switch {
+	case fromRoster:
 		svc, retired = withRosterRetired(svc)
+	case !reuse:
+		// The proof keys take the pins through their options.
+		svc = svc.WithPinnedRetiredKeys(retiredPins)
 	}
+	pinned := len(trusted) > 0 || len(retiredPins) > 0
 	var res service.VerifyResult
 	switch {
 	case proofKey == domain.ProofKeyTree:
@@ -153,6 +160,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if !reuse {
+		res.RetiredKeys = retiredPins
 	}
 
 	containerRefused := len(requiredContainerSteps) > 0 && (!res.Validated || !res.Trusted || res.External || res.Record == nil || !res.Record.ContainerChecks(requiredContainerSteps, *containerImageID))
@@ -189,9 +199,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		case signatureMissing:
 			_, _ = fmt.Fprintf(stdout, "unverified %s — a valid signature is required\n", short(res.SHA))
 		case proofKey == domain.ProofKeyTree, proofKey == domain.ProofKeyEquivalent:
-			printVerifyTree(stdout, res, proofKey, len(trusted) > 0, *noteObject != "")
+			printVerifyTree(stdout, res, proofKey, pinned, *noteObject != "")
 		default:
-			printVerify(stdout, res, len(trusted) > 0)
+			printVerify(stdout, res, pinned)
 			if res.Validated {
 				printConformance(stdout, res.Conformance)
 			}
@@ -296,8 +306,9 @@ func runVerifyRange(svc *service.Service, req rangeRequest, jsonOut, quiet bool,
 		ExternalPolicy: req.policy,
 		MinProfiles:    req.mins,
 	}
-	if k := strings.TrimSpace(req.keys); k != "" {
-		opts.TrustedKeys = splitList(k) // explicit pin wins outright
+	if k := strings.TrimSpace(req.keys); k != "" || len(req.retired) > 0 {
+		// Explicit pins win outright, retired ones included (#503).
+		opts.TrustedKeys, opts.RetiredKeys = splitList(k), req.retired
 	} else {
 		opts.UseRoster = true // let the service read the roster from the base ref
 	}
@@ -331,6 +342,7 @@ func runVerifyRange(svc *service.Service, req rangeRequest, jsonOut, quiet bool,
 // rangeRequest is what `verify --range` asks the range gate for.
 type rangeRequest struct {
 	spec, keys    string
+	retired       []domain.RetiredKey
 	requireSigned bool
 	skipMerges    bool
 	mins          []domain.ComplianceProfile
