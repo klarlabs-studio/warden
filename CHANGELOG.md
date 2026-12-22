@@ -23,9 +23,10 @@ in their order.
 **Upgrade notes. Do these in order.**
 
 1. **Upgrade warden everywhere first: every developer machine, every CI job
-   and the warden Kiln runs.** A version 2 tree scope, a rechecked note and a
-   re-attestation without a carried push span are refused, or reused
-   nothing, by an older warden. `provenance-main.yml` and any workflow that
+   and the warden Kiln runs.** An older warden reuses nothing from a tree
+   scope, refuses a rechecked note and a keyless re-attestation written by
+   this release, and still accepts re-attestations that carry commit-scoped
+   verdicts, which this release refuses. `provenance-main.yml` and any workflow that
    installs `latest` pick this release up as soon as it is published, so
    their verdicts change at once (see Changed).
 2. **Re-pin your hooks in every clone: `warden hooks repin v0.49.0` (#466).**
@@ -50,8 +51,6 @@ Also expect:
 - In a repository whose gate has commit-scoped steps, existing squash-merge
   re-attestations stop verifying. Kiln re-runs the gate on such a commit
   once; `warden run pre-push --attest-only` does the same by hand.
-- A pull request that adds or widens a `tree_safe:` declaration gets no
-  reuse until it merges.
 - The pre-push gate's `rebase` check needs git 2.38 or later and fails
   closed with an older git.
 - `hooks:` in `.warden.yaml` now warns; remove it before a later minor
@@ -76,33 +75,32 @@ Also expect:
   is no longer reattestable, and doctor reports it as unverified. Run
   `warden reattest --all --push` from a machine whose key stays trusted before
   retiring the old key.
-- **`verify` and `verify --range` honour `retired_keys` (#497).** Before this,
-  they read `trusted_keys` only, so after a rotation they refused a commit
-  that doctor reported as verified. Both now judge each signer at its own
-  commit, with the same rule as doctor: a retired key vouches only for its
-  `last_signed` and that commit's ancestors.
+- **`verify`, `verify --range`, `attest` and `reattest` apply `retired_keys`
+  as doctor does (#497).** Each judges every signer at its own commit: a
+  retired key vouches only for its `last_signed` and that commit's
+  ancestors, and a re-attestation's carried original is judged at the commit
+  it attests.
   - `verify --range` reads `retired_keys` from the BASE ref, like
     `trusted_keys`, never from the head it judges.
-  - Single-commit `verify` uses the committed roster.
+  - Single-commit `verify` and `attest` use the committed roster.
   - A pinned `--key` replaces the roster, retired keys included.
-  - `attest` and `reattest` apply the same rule. Before this, `reattest`,
-    run from a machine without the retired key, replaced original notes that
-    were still within the key's bound, and a replaced push tip lost the span
-    covering the commits below it. A roster with only `retired_keys` now
-    counts as a roster there too.
+  - `reattest` leaves a note signed by a retired key alone while it is
+    within the key's bound, so a sweep after a rotation, from any machine,
+    rewrites only what doctor reports as broken. A roster with only
+    `retired_keys` counts as a roster.
   - The `tree` and `equivalent` proof keys apply retired keys only when the
     caller pins them with `--retired-key` (#501).
 - **`--retired-key` for the tree and equivalent proof keys (#501).**
   `verify --proof-key tree|equivalent` trusts only the signers its caller
-  pins, so it applied no `retired_keys` after a rotation and refused proofs
-  every other command accepts. That failed closed: the work was proven again.
-  - A new repeatable flag, `--retired-key <fingerprint>@<full commit id of
+  pins, never the roster, so a retired key counts there only when the caller
+  pins it.
+  - A repeatable flag, `--retired-key <fingerprint>@<full commit id of
     last_signed>`, pins a retired signer. A proof it signed is lent only from
     its `last_signed` or an ancestor of it, with that ancestry read over
     hash-verified objects, like the rest of a proof-key verify.
   - `--json` reports the pinned keys in `retired_keys`.
-  - Trust still comes only from the caller: the checkout's roster is never
-    read for reuse, also when only `--retired-key` is given.
+  - Trust comes only from the caller: the checkout's roster is never read
+    for reuse, also when only `--retired-key` is given.
   - **Kiln and other callers:** send one `--retired-key` per retired signer,
     from the same trusted source as `--key` (for Kiln, operator
     configuration, as `KILN_TRUSTED_KEYS` is). Send it only to a warden that
@@ -113,7 +111,7 @@ Also expect:
   - `audit --format json`, `axi` and MCP's audit output gain `trust_anchor` (`roster`, `pins` or `none`), `anchor_keys` and `retired_keys` per report; audit JSON also gains `anchor_at`.
   - `fleet` reports `trust_anchor` per repository and counts adopted repositories without one in `no_anchor`, naming them in its text output.
   - A repository without an anchor is flagged, never failed: having no roster is an opt-out, and fleet's exit code stays tied to bypasses.
-  - The `untrusted` column now reads "gated, but no signer the trust anchor names proves it", since it counts notes signed outside the roster as well as spans whose note fails.
+  - The `untrusted` column ("gated, but no signer the trust anchor names proves it") counts notes signed outside the roster as well as spans whose note fails.
 - **`warden reattest --runner ID` re-runs the commit-scoped steps (#435,
   ADR 0013).** When a squash reproduces a gated PR head whose gate had
   commit-scoped steps (a message lint, `credentials`, a delta scan, an agent
@@ -123,13 +121,17 @@ Also expect:
   scope, the squash's own change requires a step the head never checked, a
   re-run fails, or no key can sign. Verify, `verify --range`, doctor, audit,
   evidence, MCP and axi recompute and judge such a note, reporting a refusal
-  as `recheck-refused`.
+  as `recheck-refused`. An older warden refuses a rechecked note, so upgrade
+  verifiers before relying on one.
 - **Tree-scoped proofs (#431).** A caller can now reuse a proof for a new
   commit with an identical tree, such as an up-to-date merge.
   `warden run pre-push --proof-key tree [--runner ID]` adds a signed
   `tree_scope` beside the note. It records the tree and a fingerprint of the
   resolved policy, the warden version, the step commands' executables, the
-  platform and the runner identity.
+  platform, the runner identity and, as a digest, the operator's
+  configuration outside the tree (git config at the system, global and
+  command scopes, and the `WARDEN_*` overrides; scope version 2, ADR 0013
+  §2).
   `warden verify --proof-key tree --branch B --key K` accepts that proof for
   the new commit, and names the proven commit (`proven_commit`), only when the
   tree and the whole fingerprint match, the signer is pinned, the proof is a
@@ -141,7 +143,9 @@ Also expect:
   an opaque step reads only the tree. The tool probe reads past `exec`, `if`,
   `env`, `timeout`, `nice`, `xargs` and similar to record the real
   executable. The scope sits outside the signed payload, so
-  older verifiers read the note as a plain proof of its own commit. Default
+  older verifiers read the note as a plain proof of its own commit and reuse
+  nothing from it. (Version 1 scopes, written only by development builds of
+  this cycle, still lend plain tree proofs.) Default
   behaviour is unchanged: nothing is recorded or reused without the flags, and
   `.warden.yaml` cannot turn the mode on. The new `commit_scoped:` and
   `tree_safe:` keys are rejected by older wardens, so release first (ADR 0010).
@@ -185,12 +189,66 @@ Also expect:
   the verify.
 - **An unpinned reuse verify names the note object it judged (#442).** A
   tree or equivalent verify that lends a proof read from
-  `refs/notes/warden` now reports that note's blob id as `proven_note`, with
+  `refs/notes/warden` reports that note's blob id as `proven_note`, with
   `proven_note_hash_verified: true` (the read has been hash-verified since
-  #457). Before, only a `--note-object` verify named its object, so a caller
-  had to read the ref again and trust that it saw what the verify saw;
-  someone able to write the ref could swap the note between those reads and
-  back. The human output says where the note was read from.
+  #457), so a caller can lend exactly the object the verify judged instead
+  of reading the ref again. The human output says where the note was read
+  from.
+- **`tree_safe:` counts only as the trusted base declares it (#440).** A
+  change cannot vouch for its own history-reading script. Verify,
+  `verify --range`, doctor, `reattest` and the run's own "not reusable"
+  notice judge `tree_safe:` declarations against trusted bases, as
+  `trusted_keys` and the forge policy are:
+  - every commit at stake has a base: C, and the commit whose proof C would
+    use. The base is where the commit's history meets the anchor's
+    first-parent line, or, for a commit on that line, its first parent. A
+    commit merged in through a second parent is not on the line. A step is
+    tree-safe only if the commit and every base declare it, for the same
+    command. So a series cannot vouch for itself, whether it lands by
+    squash, rebase-merge or merge commit.
+  - the anchor is the gate's own BASE for `verify --range`, and the remote's
+    default branch (`origin/HEAD`, `main` or `master`) otherwise, never the
+    branch under test. A default branch with another name needs
+    `git remote set-head origin <branch>`. A range gate is only as
+    trustworthy as its BASE: meaningful when BASE is a protected branch,
+    not on a feature-branch push, whose BASE is the author's previous push.
+  - `commit_scoped:` from the commit or any base counts.
+  - with no trusted base (no default branch ref here, an orphan history, a
+    root commit), no `tree_safe:` is honoured, and the refusal says why. A
+    base whose config cannot be read, or a git failure while finding it,
+    allows no reuse.
+  - verify, `verify --range`, doctor and `reattest` name, beside each step
+    not re-checked, why a `tree_safe:` declaration for it was not honoured
+    (`not_rechecked_why` per commit in `verify --range --json`; `verify
+    --json` carries it in the `failures` text).
+
+  (ADR 0010 §5, ADR 0011 §3.) A pull request that adds or widens a
+  declaration gets no reuse until it merges. **Accepted limit:** a change
+  that edits a script the base already declares `tree_safe:` keeps reuse:
+  the declaration is about the step's command, not the script's contents.
+  Keep such scripts reviewed.
+
+- **Reuse verifies take the refs they rest on from the caller (#460).**
+  `verify --proof-key tree|equivalent --trusted-anchor <commit>` judges reuse
+  declarations against that commit instead of `<remote>/HEAD|main|master`,
+  and `--proof-key tree --push-base <commit>` measures the push diff from it
+  instead of the remote branch refs, which warden reads as the repository
+  has them and cannot verify. A pin must be a full object id naming a
+  commit, read hash-verified, and a push base must be an ancestor of the
+  commit; a pin warden cannot honor refuses rather than falling back to the
+  ref. `--json` reports `trusted_anchor` and `push_base` with their `source`
+  (`caller`, the ref read, or `empty tree`), so an unpinned answer says it
+  rested on a ref.
+
+- **A lent proof's history is read hash-verified, in one view per verify
+  (#456, #459).** Every walk a tree or equivalent verify makes (the merge
+  base, the mainline fork, the fingerprint's diff) runs over commits, trees
+  and blobs read hash-verified into one private repository for that verify,
+  so git walks only verified objects. A walk that fails poisons the view for
+  the rest of that verify: a later walk is refused, never answered from an
+  incomplete history. On a shallow clone, whether "no merge base" is
+  trustworthy is judged from the two commits' own ancestry.
+
 - **Step timings (#432).** Every run records each step's start, finish and
   duration. Failed and skipped steps are included, and a step that a failure
   pre-empted is listed as `not run`. A parallel batch also gets its own span.
@@ -215,7 +273,7 @@ Also expect:
   validly signed by a key the roster does not name, is unverified (`NOT
   ANCHORED`, `signer_refused`), and so is every commit in the push span it
   claims. A squash whose tree was gated only under such a key is unverified
-  rather than unattributable. `fleet` counts all of these in `untrusted`, not
+  (without a roster it is unattributable: see Fixed). `fleet` counts all of these in `untrusted`, not
   `bypassed`, so its exit code is unchanged; `doctor --ci` exits 3 on them.
   This machine's key is not part of the anchor. **New:** `doctor --key`
   (repeatable, or comma-separated; one that names no key is a usage error)
@@ -240,9 +298,6 @@ Also expect:
   `cover_refused_why` per commit. An unsigned note is unchanged. Measured
   before release on every adopted repository: 0 of 8,866 notes have an
   invalid signature, so this changes no existing verdict there.
-- **Behaviour change: `reattest` no longer writes a partial re-attestation
-  (ADR 0011's `not_rechecked` note).** Without a successful re-run it writes
-  nothing. Partial notes written by earlier releases are still refused.
 - **A re-attestation no longer carries commit-scoped verdicts (#436,
   ADR 0011). Upgrade note: this refuses notes that verified before.**
   `warden reattest` relocates a proof onto a tree-identical commit, such as a
@@ -252,12 +307,15 @@ Also expect:
   and every opaque step (a script, a `make` target, an npm script) not
   declared `tree_safe:`. Their verdicts were reached for the source commit
   and say nothing about the squash commit.
-  - `reattest` still relocates. When the source gate had such steps, it
-    names them on the note (`not_rechecked`) and drops them from `steps_run`.
-    It prints that the note is NOT a proof and exits 1. `reattest --all` keeps
-    exiting 0 and lists these commits separately. A machine with no signing
-    key writes nothing in that case, because an unsigned note would pass an
-    older warden's unpinned verify.
+  - When the source gate had such steps, `reattest` writes a note only by
+    re-running exactly those steps on the target (`--runner ID`, #435, see
+    Added), and only if they pass. Otherwise it writes nothing and names
+    every reason: no `--runner`, no matching tree scope, a step the target's
+    own change needs that the source never ran, a failed re-run, or no
+    signing key. It never writes a partial note. For one commit it exits 0
+    when the commit now carries a proof and 1 when it does not;
+    `reattest --all` exits 0, lists each commit it could not prove as NOT
+    proven, and counts them.
   - `warden verify`, `verify --range` and `doctor`/`audit`/`evidence`/
     `fleet` refuse **every** re-attestation whose source gate had
     commit-scoped steps. That includes notes written before this release or
@@ -272,10 +330,10 @@ Also expect:
     `not_rechecked` bucket. They are neither verified nor bypasses.
   - A gate with no commit-scoped steps sees no change. Its re-attestations
     are byte-identical and verify as before.
-  - An older warden refuses a new partial note: its signature does not verify
-    without `not_rechecked`, and the reduced `steps_run` fails its
-    carried-original check. It still accepts re-attestations it wrote itself;
-    upgrade the verifiers first.
+  - An older warden still accepts a re-attestation that carries
+    commit-scoped verdicts, which this release refuses: upgrade the verifiers
+    first. Development builds of this cycle could write a partial
+    (`not_rechecked`) note; no release did, and such a note is refused.
   - A re-attestation no longer copies the source run's push span
     (`covers_from`, #439). On main that span named every commit landed since
     the PR branched, so a `--no-verify` push inside it counted as covered.
@@ -294,48 +352,6 @@ Also expect:
     `kiln verify <image> --dir` reports the source gate as failed for
     artifacts built on such a note; re-run the gate on the source commit to
     restore it.
-- **`tree_safe:` counts only as the trusted base declares it (#440).** A
-  change could add `tree_safe:` for its own history-reading script and so
-  get its proof reused (`verify --proof-key tree`) or its re-attestation
-  passed. Verify, `verify --range`, doctor, `reattest` and the run's own
-  "not reusable" notice now judge the declarations against trusted bases, as
-  `trusted_keys` and the forge policy already are:
-  - every commit at stake has a base: C, and the commit whose proof C would
-    use. The base is where the commit's history meets the anchor's
-    first-parent line, or, for a commit on that line, its first parent. A
-    commit merged in through a second parent is not on the line. A step is
-    tree-safe only if the commit and every base declare it, for the same
-    command. So a series cannot vouch for itself, whether it lands by
-    squash, rebase-merge or merge commit.
-  - the anchor is the gate's own BASE for `verify --range`, and the remote's
-    default branch (`origin/HEAD`, `main` or `master`) otherwise, never the
-    branch under test. A default branch with another name needs
-    `git remote set-head origin <branch>`. A range gate is only as
-    trustworthy as its BASE: meaningful when BASE is a protected branch,
-    not on a feature-branch push, whose BASE is the author's previous push.
-  - `commit_scoped:` from the commit or any base counts.
-  - with no trusted base (no default branch ref here, an orphan history, a
-    root commit), no `tree_safe:` is honoured, and the refusal says why. A
-    base whose config cannot be read, or a git failure while finding it,
-    allows no reuse.
-  - verify, `verify --range`, doctor and `reattest` name, beside each step
-    not re-checked, why a `tree_safe:` declaration for it was not honoured
-    (`not_rechecked_why` per commit in `verify --range --json`; `verify
-    --json` carries it in the `failures` text).
-
-  (ADR 0010 §5, ADR 0011 §3.) **Upgrade note:** a repo whose `tree_safe:`
-  entries are on the default branch sees no change. A pull request that adds
-  or widens one gets no reuse until it merges. **Accepted limit:** a change
-  that edits a script the base already declares `tree_safe:` keeps reuse:
-  the declaration is about the step's command, not the script's contents.
-  Keep such scripts reviewed.
-- **Tree scopes are version 2 (ADR 0013 §2).** The fingerprint also binds the
-  operator's configuration outside the tree: git config at the system,
-  global and command scopes and the `WARDEN_*` overrides, as a digest. Version
-  1 scopes still lend plain tree proofs. **Upgrade note:** an older warden
-  reads only version 1, so it reuses nothing from a version 2 scope (it reads
-  the note as an ordinary proof of its own commit), and it refuses a rechecked
-  note; upgrade verifiers before relying on either.
 - **The pre-push gate never rebases or pushes on its own (#462).** The
   `rebase` step used to rebase a branch that was behind its base, and warden
   then pushed the rebased commit in place of the one you pushed, moving your
@@ -348,7 +364,7 @@ Also expect:
   fast-forward push of a branch behind its base, which 0.48.2 refused, now
   passes. The step keeps its name, so configurations are unchanged. It needs
   git 2.38 or later, and fails closed with an older git.
-- **Hooks pin only releases (#468).** Every `warden run` re-pinned the armed
+- **Hooks pin only releases (#468, #470).** Every `warden run` re-pinned the armed
   hook shims to the running binary when it was newer than the pin, and a
   development build's pseudo-version (`v0.48.3-0.2026…-<rev>+dirty`) counts
   as newer: running one gate from a local build silently made every later
@@ -361,37 +377,14 @@ Also expect:
   `warden hooks repin vX.Y.Z` command and changes nothing. `warden hooks
   repin`, `warden init` and `warden hooks enable` follow the same rule: from
   a non-release build they refuse unless given a release (`warden hooks
-  repin vX.Y.Z`, `--pin vX.Y.Z`).
-- **Hook pin follow-ups (#470).** A run never replaces a pin it cannot order:
-  only an empty pin or an older release is re-pinned automatically, so a
-  `dev+…`, garbage or overflowing pin stays. When the pin is newer than the
-  running release, the notice says so and suggests upgrading warden instead
-  of a repin to the older version. `0.48.0` and `v0.48.0` count as the same
-  pin. A version with whitespace is not a release, so `--pin " v1.2.3 "` is
-  refused rather than written into the shim. Init and `hooks enable` refuse a
-  non-release fallback too. The release workflow's `-X` version stamp now
-  works (`cli.Version` is a plain string, resolved from build info in
-  `init`), stamps the tag, and both release jobs check that the built
-  binary's `--version` is exactly the tag; in the goreleaser job the check
-  runs on a single-target build BEFORE `goreleaser release` publishes. The
-  unstamped literal (`0.9.0`) is refused as a pin by the service too.
-- **Shared verified view follow-ups (#459).** On a shallow clone, one walk of
-  a verify reaching the shallow boundary no longer makes a later walk over
-  history that never crosses it refuse: whether "no merge base" is
-  trustworthy is judged from the two commits' own ancestry. The
-  dependency-free adapter's copy of the repository no longer carries (and
-  could no longer poison) the verify session it did not open.
-- **A reuse verify shares one verified view (#459).** #456 ran each
-  verified walk (merge base, mainline fork, the fingerprint diff) in a
-  private repository rebuilt from hash-verified objects for that one walk,
-  so a tree-keyed verify copied the whole history several times. A tree or
-  equivalent verify now opens one view for all its walks, and each commit is
-  read, checked and copied once: on warden's own 455 commits a verify's set
-  of walks went from about 1.5 s to 0.6 s. The answers are unchanged; git
-  still walks only verified objects. A walk that fails poisons the shared
-  view for the rest of that verify, so a later walk is refused rather than
-  answered from a history the failed walk left incomplete.
-
+  repin vX.Y.Z`, `--pin vX.Y.Z`). A run never replaces a pin it cannot
+  order: only an empty pin or an older release is re-pinned, so a `dev+…`
+  or unparsable pin stays, and an unstamped build's `0.9.0` is refused as a
+  pin. When the pin is newer than the running release, the notice suggests
+  upgrading warden, not re-pinning to the older version. `0.48.0` and
+  `v0.48.0` are the same pin; a version with whitespace is not a release.
+  Release binaries report exactly their tag as `--version`, which both
+  release jobs check before publishing (#470).
 ### Deprecated
 
 - **`hooks:` in `.warden.yaml` is deprecated (#474).** It never decided
@@ -405,7 +398,7 @@ Also expect:
 
 ### Fixed
 
-- **`verify --range` reads a merge tip's span again (#491).** With merges
+- **`verify --range` reads a merge tip's span (#491).** With merges
   skipped (the default, and the `warden-gate` action's setting), a merge
   commit's note was never read as a span cover. So when a published branch
   was updated by merging the base into it, the documented way, every commit
@@ -414,16 +407,13 @@ Also expect:
   "don't require a note on it". Its note still covers its span, under the
   same bar as any cover: it must attest itself, be signed by a trusted key,
   and not be an affected-scope run. The merge itself stays unjudged.
-- **Evidence and audit agree with doctor on every commit (#493).** `evidence
-  --format json` exported a commit whose rechecked note is refused (ADR 0013)
-  as `"state": "verified"` while listing it under `exceptions`, and `--format
-  oscal` recorded it as an observation that it "passed the configured gate".
-  Both now treat it as the exception it is. `audit --format markdown` called a
-  span-covered commit `unverified`, and audit text and markdown called unpushed
-  and pre-span commits "no warden note" and an untrusted-source squash
-  `UNVERIFIED`, where doctor says covered, `UNPUSHED` and `UNATTRIBUTABLE`.
-  doctor and audit now render these from one label, and a new
-  `CommitStatus.Verified` predicate is the one "verified" every surface reads.
+- **Audit agrees with doctor on every commit (#493).** `audit --format
+  markdown` called a span-covered commit `unverified`, and audit text and
+  markdown called unpushed and pre-span commits "no warden note", where
+  doctor says covered, `UNPUSHED` and `UNATTRIBUTABLE`. doctor, audit and
+  evidence now render every commit from one label, and a
+  `CommitStatus.Verified` predicate is the one "verified" every surface
+  reads, so evidence never exports a refused note as verified.
 - **A squash gated under a key you do not trust no longer reads as a bypass
   (#485).** `doctor`, `fleet`, `audit`, `evidence` and `axi` called a commit
   "bypassed" when its exact tree had been gated and signed, but by a key the
@@ -473,19 +463,6 @@ Also expect:
   other commit's signed record; a substituted notes tree made a noted commit
   read as un-noted. Each is now an error. The notes ref itself is still read
   as the repository has it (#460's second part).
-- **Reuse verifies take the refs they rest on from the caller (#460).**
-  `verify --proof-key tree|equivalent --trusted-anchor <commit>` judges reuse
-  declarations against that commit instead of `<remote>/HEAD|main|master`,
-  and `--proof-key tree --push-base <commit>` measures the push diff from it
-  instead of the remote branch refs. Both refs are read as the repository has
-  them, and a process that can write the clone could move them: an
-  `origin/main` moved back to an older commit that still declared a step
-  `tree_safe` made a lend accepted that main refuses. A pin must be a full
-  object id naming a commit, read hash-verified, and a push base must be an
-  ancestor of the commit; a pin warden cannot honor refuses rather than
-  falling back to the ref. `--json` reports `trusted_anchor` and `push_base`
-  with their `source` (`caller`, the ref read, or `empty tree`), so an
-  unpinned answer says it rested on a ref.
 - **Gate steps no longer inherit the descriptors warden was started with
   (#486).** Go opens warden's own files close-on-exec, but a descriptor the
   parent process left open (a shell, git, a CI runner, an agent harness)
