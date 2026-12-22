@@ -1,6 +1,8 @@
 # ADR 0015 — `warden status publish`: post the gate status for an existing note
 
-- Status: **Proposed** (needs the owner's decision before any code)
+- Status: **Accepted as "not yet"** (2026-12-22, by the owner on #519): the
+  first step in §1 is built now; §2 is kept as the design to use if the count
+  justifies it
 - Date: 2026-12-22
 - Issue: #517. Kiln side: klarlabs-studio/kiln#200 (follow-up to kiln#188).
 
@@ -11,7 +13,7 @@ status post is invisible: warden exits 0 with a warning, and Kiln's ledger
 records the run as a success. Over the last 281 runs of six Kiln boxes, no run
 failed on publication and none could be seen failing on the status. So the
 first step is to make a missing `warden/gate` status visible: have the run say
-so in its exit and in Kiln's ledger. Count it for a few weeks, and build this
+so in its output and in Kiln's ledger. Count it for a few weeks, and build this
 command (as §2 specifies) only if the count shows the reruns it would save
 are worth a second way of producing a required status. If the owner prefers
 to build it now, §2 is the design to build.
@@ -63,8 +65,8 @@ So the price of not adding the command is an unmeasured number of reruns at
 notices. The silent wait is the larger problem, and it does not need this
 command: it needs the missing status to be reported.
 
-**Proposed first step, whatever is decided below:** make the case visible,
-without changing the run's exit code.
+**First step, built now (the decision):** make the case visible, without
+changing the run's exit code.
 
 - **Not through the exit code.** In the pre-push hook, warden's status post
   happens while git is still waiting to complete the push. A non-zero exit
@@ -237,10 +239,10 @@ A caller that retries needs the exit code, not a warning.
 
 ## Consequences
 
-- **If accepted as "not yet":** the next change is the visibility step in §1,
-  on both sides (warden's exit, Kiln's ledger). This ADR is revisited with its
-  numbers.
-- **If built:** Kiln's republish (kiln#200) can serve repositories with
+- **Accepted as "not yet":** the next change is the visibility step in §1,
+  on both sides (warden's output and JSON result, Kiln's ledger). This ADR is
+  revisited with its numbers.
+- **If built later:** Kiln's republish (kiln#200) can serve repositories with
   `status:`. A missing status then costs one verify, a `git ls-remote`, a
   fetch and one API call, instead of a 2 to 13 minute gate. `warden/gate` has
   a second producer; its trust still rests on the credential (§2.1), as
@@ -248,8 +250,9 @@ A caller that retries needs the exit code, not a warning.
 - The visibility step in §1 leaves warden's exit code unchanged on purpose: a
   non-zero exit from the pre-push hook after a passing gate would abort the
   user's push.
-- Either way, the inconsistency in §2.4 (the run posting `success` for an
-  affected-scope run) should be fixed or explicitly accepted; filed as #520.
+- The inconsistency in §2.4 (the run posting `success` for an affected-scope
+  run) was filed as #520 and fixed in #521: a partial gate now posts
+  `pending`.
 
 ## Alternatives considered
 
@@ -265,4 +268,7 @@ A caller that retries needs the exit code, not a warning.
 
 ## Decision record
 
-- 2026-12-22: Proposed. Awaiting the owner's decision.
+- 2026-12-22: Proposed.
+- 2026-12-22: Accepted as "not yet" by the owner. The visibility step in §1
+  is built now; the command in §2 is not. §2 stays as the design to build if
+  the count of missing statuses justifies it. #517 stays open.
