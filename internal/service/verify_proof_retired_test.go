@@ -1,6 +1,8 @@
 package service
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -94,32 +96,98 @@ func TestVerifyEquivalent_PinnedRetiredKeys(t *testing.T) {
 }
 
 // The bound is read over verified objects, the history the lent proof is
-// read from. Here the bound B is a side commit P is not an ancestor of, and
-// B's loose object is swapped for a commit whose parent is P: plain git then
-// says P is an ancestor of B. The proof keys must not lend P's proof on that.
+// read from, never through what plain git shows. The bound B is a side
+// commit P is not an ancestor of; each case makes plain git's view of B's
+// parents differ from B's bytes, and the proof keys must not lend P's proof.
 func TestVerifyTree_ARetiredKeysBoundIsReadVerified(t *testing.T) {
 	t.Setenv("GIT_NO_REPLACE_OBJECTS", "1")
 	_, _, newFP := otherKey(t)
-	f := newTreeFixture(t, treeConfig)
-	f.prove(t, "main", nil)
-	oldFP := f.keys[0]
-	trunk := gitIn(t, f.dir, "rev-parse", "--abbrev-ref", "HEAD")
-	gitIn(t, f.dir, "checkout", "-q", "-b", "side", f.p+"^")
-	b := writeCommit(t, f.dir, "side.txt", "side\n", "B: off to the side")
-	gitIn(t, f.dir, "checkout", "-q", trunk)
-
-	f.keys = []string{newFP}
-	f.opts.RetiredKeys = []domain.RetiredKey{{Key: oldFP, LastSigned: b}}
-	wantRefused(t, f.verify(t), "is not its last_signed")
-
-	forged := strings.TrimSpace(gitIn(t, f.dir, "commit-tree", gitIn(t, f.dir, "rev-parse", b+"^{tree}"), "-p", f.p, "-m", "forged"))
-	plantLoose(t, f.dir, b, forged)
-	if within, err := f.svc.Repo().IsAncestor(f.p, b); err != nil || !within {
-		t.Fatalf("the fixture is wrong: plain git should now read P as an ancestor of B: %v %v", within, err)
+	setup := func(t *testing.T) (f *treeFixture, b string) {
+		t.Helper()
+		f = newTreeFixture(t, treeConfig)
+		f.prove(t, "main", nil)
+		oldFP := f.keys[0]
+		trunk := gitIn(t, f.dir, "rev-parse", "--abbrev-ref", "HEAD")
+		gitIn(t, f.dir, "checkout", "-q", "-b", "side", f.p+"^")
+		b = writeCommit(t, f.dir, "side.txt", "side\n", "B: off to the side")
+		gitIn(t, f.dir, "checkout", "-q", trunk)
+		f.keys = []string{newFP}
+		f.opts.RetiredKeys = []domain.RetiredKey{{Key: oldFP, LastSigned: b}}
+		wantRefused(t, f.verify(t), "is not its last_signed")
+		return f, b
 	}
-	res := f.verify(t)
-	if res.Validated {
-		t.Fatalf("lent P's proof on a forged bound: proven %s", res.ProvenCommit)
+
+	// A grafts file rewrites B's parents to P without touching an object,
+	// so no hash check notices it and every git that reads grafts follows
+	// it: the case that shows the bound is not read through plain git.
+	t.Run("a graft makes plain git read P as B's ancestor", func(t *testing.T) {
+		f, b := setup(t)
+		info := filepath.Join(f.dir, ".git", "info")
+		if err := os.MkdirAll(info, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(info, "grafts"), []byte(b+" "+f.p+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if within, err := f.svc.Repo().IsAncestor(f.p, b); err != nil || !within {
+			t.Fatalf("the fixture is wrong: plain git must follow the graft to P: %v %v", within, err)
+		}
+		res := f.verify(t)
+		if res.Validated {
+			t.Fatalf("lent P's proof on a grafted bound: proven %s", res.ProvenCommit)
+		}
+		wantRefused(t, res, "is not its last_signed")
+	})
+
+	// B's loose object swapped for a commit whose parent is P. An older git
+	// follows the forged parent; a newer one refuses the object by its hash.
+	// Either is the fixture; anything else is not.
+	t.Run("a swapped object makes plain git follow it or refuse it", func(t *testing.T) {
+		f, b := setup(t)
+		forged := strings.TrimSpace(gitIn(t, f.dir, "commit-tree", gitIn(t, f.dir, "rev-parse", b+"^{tree}"), "-p", f.p, "-m", "forged"))
+		plantLoose(t, f.dir, b, forged)
+		within, err := f.svc.Repo().IsAncestor(f.p, b)
+		switch {
+		case err == nil && within:
+			t.Log("this git follows the forged parent")
+		case err != nil && strings.Contains(err.Error(), "hash mismatch"):
+			t.Log("this git refuses the swapped object by its hash")
+		default:
+			t.Fatalf("the fixture is wrong: git must follow the forged parent or refuse the object by its hash: %v %v", within, err)
+		}
+		res := f.verify(t)
+		if res.Validated {
+			t.Fatalf("lent P's proof on a forged bound: proven %s", res.ProvenCommit)
+		}
+		wantRefused(t, res, "cannot be checked")
+	})
+}
+
+// Review of #502: with no --key, a pinned retired key that signed nothing
+// here vouches for nothing: not the commit's own note, not a lent proof.
+// It guards the path where the empty --key is no longer refused up front.
+func TestVerifyTree_OnlyAnUnrelatedRetiredKeyPinned(t *testing.T) {
+	_, _, unrelated := otherKey(t)
+	for _, tc := range []struct {
+		name    string
+		ownNote bool
+	}{
+		{"a lent proof", false},
+		{"the commit's own note", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTreeFixture(t, treeConfig)
+			if tc.ownNote {
+				f.proveAt(t, f.c, "main", nil)
+			} else {
+				f.prove(t, "main", nil)
+			}
+			f.keys = nil
+			f.opts.RetiredKeys = []domain.RetiredKey{{Key: unrelated, LastSigned: f.c}}
+			res := f.verify(t)
+			if res.Validated || res.Trusted {
+				t.Fatalf("validated %v trusted %v through %q with only an unrelated retired key pinned", res.Validated, res.Trusted, res.ProvenCommit)
+			}
+		})
 	}
-	wantRefused(t, res, "cannot be checked")
 }
