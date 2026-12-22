@@ -385,7 +385,7 @@ func axiRunTrigger(f facade, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	return emitTOON(stdout, stderr, map[string]any{
+	fields := map[string]any{
 		"outcome":        summary.Outcome,
 		"hook":           summary.Hook,
 		"message":        summary.Message,
@@ -404,7 +404,15 @@ func axiRunTrigger(f facade, args []string, stdout, stderr io.Writer) int {
 		"findings":  findingMaps(summary.Findings),
 		"blocker":   summary.Blocker,
 		"retryable": summary.Retryable,
-	})
+	}
+	if st := summary.Status; st != nil {
+		status := map[string]any{"state": st.State}
+		if st.Reason != "" {
+			status["reason"] = st.Reason
+		}
+		fields["status"] = status
+	}
+	return emitTOON(stdout, stderr, fields)
 }
 
 // findingMaps renders findings as the uniform map shape TOON encodes, using the

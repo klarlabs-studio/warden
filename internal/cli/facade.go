@@ -65,6 +65,12 @@ func (f facade) runTrigger(ctx context.Context, hook domain.Hook, onStep func(mc
 	if err != nil {
 		return mcpserver.RunSummary{}, err
 	}
+	return runSummary(res), nil
+}
+
+// runSummary projects a run result onto the delivery-neutral shape the agent
+// surfaces return.
+func runSummary(res application.RunResult) mcpserver.RunSummary {
 	summary := mcpserver.RunSummary{
 		Outcome:      string(res.Outcome),
 		Hook:         string(res.Hook),
@@ -81,10 +87,13 @@ func (f facade) runTrigger(ctx context.Context, hook domain.Hook, onStep func(mc
 		PushPerformed: res.PushPerformed,
 		Warnings:      res.Warnings,
 	}
+	if res.Status != nil {
+		summary.Status = &mcpserver.GateStatus{State: res.Status.State, Reason: string(res.Status.Reason)}
+	}
 	if res.Record != nil {
 		summary.RunID = res.Record.RunID
 	}
-	return summary, nil
+	return summary
 }
 
 // Verify adapts the service's verify result onto the delivery-neutral shape.

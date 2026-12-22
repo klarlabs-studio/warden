@@ -70,6 +70,9 @@ func TestRunner_GatesTheNamedCommit(t *testing.T) {
 	if forge.called || len(forge.statuses) != 0 {
 		t.Errorf("a status or PR was posted for a commit no forge builds: %+v", forge.statuses)
 	}
+	if res.Status != nil {
+		t.Errorf("no status is meant for a named commit, yet the result reports %+v", *res.Status)
+	}
 }
 
 // A step that rewrote the tree checked a commit that is not the named one:

@@ -85,6 +85,11 @@ type RunResult struct {
 	// verdict, and out of the application layer's own stdout so delivery
 	// keeps owning I/O.
 	Warnings []string
+	// Status is what became of the warden/gate commit status of a passing
+	// run (ADR 0015 §1): posted (success or pending) or not published, with
+	// a fixed reason. Nil when no status was meant to be posted: status
+	// publishing off, a named commit, or a run that did not pass.
+	Status *StatusPublication
 	// Provenance records the observed note publication state, independently of
 	// the validation verdict. Empty means publication was not attempted.
 	Provenance string
@@ -890,25 +895,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// A named commit (a merge result) is on no branch and is not the commit
 	// the forge will build: a status or a PR comment for it would describe
 	// something nobody looks at, so neither is posted.
-	if provenance == "published" && r.Settings.Commit == "" && cfg.Status.IsEnabled() && r.Forge != nil && r.Forge.Available() && finalSHA != "" {
-		// The forge refuses a status for a commit it has never seen, and when
-		// git is completing the push the branch has not reached it yet. Put the
-		// commit there under its anchor ref first — explicitly, and checked,
-		// rather than relying on the bulk anchor push that rides along with the
-		// notes and is silent about failing.
-		if err := r.Git.PushAnchor(r.Settings.Remote, finalSHA); err != nil {
-			res.Warnings = append(res.Warnings,
-				"gate passed but its commit status was NOT published: the commit could not be made reachable on "+
-					r.Settings.Remote+" ("+err.Error()+"). This commit will read as ungated to branch protection until it is.")
-		} else {
-			state, desc := gateStatus(run, record)
-			if err := r.Forge.PublishStatus(ctx, finalSHA, state, cfg.Status.StatusContext(), desc); err != nil {
-				res.Warnings = append(res.Warnings,
-					"gate passed but its commit status was NOT published: "+err.Error()+
-						". This commit will read as ungated to branch protection until it is.")
-			} else if state == statusPending {
-				res.Warnings = append(res.Warnings, partialStatusWarning(cfg.Status.StatusContext()))
-			}
+	if r.Settings.Commit == "" && cfg.Status.IsEnabled() {
+		var warn string
+		res.Status, warn = r.publishGateStatus(ctx, cfg.Status, provenance, finalSHA, run, record)
+		if warn != "" {
+			res.Warnings = append(res.Warnings, warn)
 		}
 	}
 	// PR creation is best-effort and post-push: a forge failure never unwinds a

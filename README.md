@@ -1814,6 +1814,11 @@ is reported as `provenance=published`; signature trust remains a separate
 verification check. The axi and MCP run summaries expose these fields and
 warnings as structured data.
 
+With `status.enabled`, a passing run whose `warden/gate` status was not posted
+also prints `warden: status=not-published reason=<reason>` and does **not**
+change the exit code; see
+[status-without-ci.md](docs/status-without-ci.md#reading-it-from-a-program).
+
 These codes are what `warden run` returns. **Git does not propagate a hook's exit
 status** — it only distinguishes zero from non-zero, then reports its own failure
 as `1` and prints `error: failed to push some refs`. So the distinct codes are for
