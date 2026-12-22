@@ -47,6 +47,20 @@ All notable changes to warden are documented here. The format follows
     the flag serves reads it as before. A test pins that opening. Older
     wardens reject the flag on the commit key and `attest`.
 
+### Changed
+
+- **Behaviour change for repositories with both `status.enabled: true` and
+  `workspaces.select: affected`: a partial check posts `warden/gate` as
+  `pending`, not `success` (#520).** A pre-push run that checked only the
+  affected workspaces used to post `success`, as a full gate does, with
+  "partial check" only in the description. Branch protection reads the
+  state, so a partial check satisfied a required `warden/gate`, while
+  `verify`, `attest --predicate vsa` and `doctor` all refuse the same note.
+  It now posts `pending`, and the run warns that the pull request will wait.
+  A full-scope run of the same commit (`warden run pre-push --attest-only`,
+  or CI) posts `success` over it. Full-scope runs, and every run under
+  `select: all`, post `success` as before. See `docs/monorepo.md`.
+
 ## [0.49.0] - 2026-12-22
 
 v0.49.0 makes doctor judge who signed, not only that a note was signed, and

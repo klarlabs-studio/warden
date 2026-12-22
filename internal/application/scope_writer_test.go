@@ -150,7 +150,7 @@ func TestScopeWriter_AffectedRunRecordsItsScope(t *testing.T) {
 	if !strings.Contains(res.Message, "scope affected: test[2/3 workspaces]") {
 		t.Errorf("message %q", res.Message)
 	}
-	if len(f.forge.statuses) != 1 || !strings.HasPrefix(f.forge.statuses[0].description, "warden gate passed, affected scope: 2 of 3 workspaces (partial check)") {
+	if len(f.forge.statuses) != 1 || f.forge.statuses[0].state != "pending" || !strings.HasPrefix(f.forge.statuses[0].description, "partial check: 2 of 3 workspaces") {
 		t.Errorf("status %+v", f.forge.statuses)
 	}
 	for _, want := range []string{"**Scope:** affected", "**2 of 3**", "`apps/web`", "`packages/ui`", "`anc1`", "refuses an affected-scope note by default"} {
@@ -392,5 +392,83 @@ func TestScopeComment_FullAndLong(t *testing.T) {
 	run := domain.NewRun("run_x", domain.PrePush, domain.ResolvedPolicy{Steps: []domain.StepName{"test"}}, "main")
 	if got := statusDescription(run, full); got != "warden gate passed, full scope (test)" {
 		t.Errorf("status %q", got)
+	}
+}
+
+// #520: a partial check must not satisfy a required warden/gate. An affected
+// run posts the context as pending, with a description that says it was
+// partial and what turns it green, and the run says so in its output.
+func TestScopeWriter_APartialGateIsPendingNotSuccess(t *testing.T) {
+	f := newScopeFixture(t)
+	f.git.ancestors = []AnchorCandidate{f.anchor(t, "anc1", f.signer, nil)}
+	res, _, err := f.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != domain.OutcomePassed || f.git.note.FullScope() {
+		t.Fatalf("fixture: want a passing affected run, got %s (full %v)", res.Outcome, f.git.note.FullScope())
+	}
+	if len(f.forge.statuses) != 1 {
+		t.Fatalf("statuses %+v", f.forge.statuses)
+	}
+	st := f.forge.statuses[0]
+	if st.state != "pending" || st.context != domain.DefaultStatusContext || st.sha != "head1" {
+		t.Fatalf("a partial gate posted %q under %q for %q; want pending under %q", st.state, st.context, st.sha, domain.DefaultStatusContext)
+	}
+	if !strings.HasPrefix(st.description, "partial check: 2 of 3 workspaces") || !strings.Contains(st.description, "full-scope run") {
+		t.Errorf("description %q must say it is partial, first, and what turns it green", st.description)
+	}
+	if len(st.description) > 140 {
+		t.Errorf("description is %d bytes; GitHub keeps 140", len(st.description))
+	}
+	said := strings.Join(res.Warnings, "\n")
+	if !strings.Contains(said, "pending") || !strings.Contains(said, "--attest-only") {
+		t.Errorf("the run must say the status is pending and how to complete it: %q", said)
+	}
+}
+
+// A full-scope run under select: affected (here: no anchor, so every
+// workspace ran) is a full gate and posts success.
+func TestScopeWriter_AFullScopeRunPostsSuccess(t *testing.T) {
+	f := newScopeFixture(t)
+	res, _, err := f.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.git.note.FullScope() {
+		t.Fatal("fixture: with no anchor the run must record a full scope")
+	}
+	if len(f.forge.statuses) != 1 || f.forge.statuses[0].state != "success" {
+		t.Fatalf("a full-scope run must post success: %+v", f.forge.statuses)
+	}
+	if strings.Contains(strings.Join(res.Warnings, "\n"), "pending") {
+		t.Errorf("a full run must not say its status is pending: %q", res.Warnings)
+	}
+}
+
+// A full run of the same commit after a partial one (CI's or the author's
+// --attest-only run, which always checks every workspace) ends as success.
+func TestScopeWriter_AFullRunAfterAPartialOneEndsAsSuccess(t *testing.T) {
+	f := newScopeFixture(t)
+	f.git.ancestors = []AnchorCandidate{f.anchor(t, "anc1", f.signer, nil)}
+	if _, _, err := f.run(t); err != nil {
+		t.Fatal(err)
+	}
+	f.attest = true
+	if _, _, err := f.run(t); err != nil {
+		t.Fatal(err)
+	}
+	if !f.git.note.FullScope() {
+		t.Fatal("fixture: an --attest-only run must record a full scope")
+	}
+	var states []string
+	for _, s := range f.forge.statuses {
+		if s.sha != "head1" || s.context != domain.DefaultStatusContext {
+			t.Fatalf("status for %q under %q", s.sha, s.context)
+		}
+		states = append(states, s.state)
+	}
+	if want := []string{"pending", "success"}; !reflect.DeepEqual(states, want) {
+		t.Fatalf("statuses %v, want %v: the last one posted for the commit is the one the forge keeps", states, want)
 	}
 }

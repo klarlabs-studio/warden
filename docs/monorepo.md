@@ -186,9 +186,24 @@ checks ran on must be the pushed commit's tree, and the note must be signed
 (whatever `signing.required` says). Nothing is pushed when either fails.
 
 The run says its scope: `warden run pre-push` ends with
-`scope affected: test[2/7 workspaces]`, the commit status published to the
-forge starts `warden gate passed, affected scope: 2 of 7 workspaces (partial
-check)`, and the PR comment lists the workspaces checked and the anchor.
+`scope affected: test[2/7 workspaces]`, and the PR comment lists the
+workspaces checked and the anchor.
+
+**The commit status of a partial check is `pending`, not `success`** (with
+`status.enabled`, #520). Branch protection reads only the
+state, so a `success` would let a partial check satisfy a required
+`warden/gate`, while `verify`, `attest --predicate vsa` and `doctor` all
+refuse the same note. The status reads `partial check: 2 of 7 workspaces; a
+full-scope run of this commit (warden run pre-push --attest-only, or CI)
+turns it green`, and the run warns that the pull request will wait.
+
+To complete it, run a full-scope gate on the same commit:
+`warden run pre-push --attest-only` always checks every workspace, publishes
+its note and posts `success` over the `pending` (the forge keeps the latest
+status for a context). A CI job or a Kiln box that gates the commit does the
+same. A full-scope run under `select: affected` (no anchor, a selection
+rule, `--attest-only`) and every run under `select: all` post `success` as
+before.
 
 A note records a scope only under `select: affected`, and only when a
 per-workspace step ran. With `select: all`, notes stay exactly as before.
