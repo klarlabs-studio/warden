@@ -144,7 +144,7 @@ func (s *Service) signerRefusal(sha string, note *domain.RunRecord, anchor domai
 		return ""
 	}
 	if note.ReattestedFrom != "" && note.CarriedOriginal != nil &&
-		s.carriedOriginalHolds(sha, note, s.keysFor(note.ReattestedFrom, note.CarriedOriginal, anchor)) {
+		s.carriedOriginalHolds(sha, note, s.anchorJudge(anchor)) {
 		return ""
 	}
 	if !note.Signed() {
@@ -162,9 +162,16 @@ func (s *Service) recheckObstaclesFor(sha string, note *domain.RunRecord, anchor
 	if !anchor.Judges() {
 		return s.recheckObstacles(sha, note, nil, nil)
 	}
-	return s.recheckObstaclesBy(sha, note, nil, func(declAnchor) (signerJudge, error) {
-		return func(r *domain.RunRecord, at string) bool { return keyTrusted(r, s.keysFor(at, r, anchor)) }, nil
-	})
+	judge := s.anchorJudge(anchor)
+	return s.recheckObstaclesBy(sha, note, nil, func(declAnchor) (signerJudge, error) { return judge, nil })
+}
+
+// anchorJudge judges a signer at its own commit under anchor: every trusted
+// key, plus a retired key only for its last_signed and that commit's
+// ancestors (ADR 0014 §3). doctor, verify and verify --range share it, so
+// they cannot disagree about one commit (#497).
+func (s *Service) anchorJudge(anchor domain.TrustAnchor) signerJudge {
+	return func(r *domain.RunRecord, at string) bool { return keyTrusted(r, s.keysFor(at, r, anchor)) }
 }
 
 // keysFor is the anchor's keys that may vouch for commit sha (ADR 0014 §3):

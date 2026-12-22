@@ -19,6 +19,10 @@ type RangeVerifyOptions struct {
 	// When set it wins outright. When empty and UseRoster is true, VerifyRange
 	// reads the roster from the BASE ref itself (see below).
 	TrustedKeys []string
+	// retired are the base ref's retired_keys (ADR 0014 §3, #497), read only
+	// with the roster from the base: never from the head under gate, and
+	// never alongside pinned keys, which replace the roster entirely.
+	retired []domain.RetiredKey
 	// UseRoster asks VerifyRange to resolve the trusted-signer roster from the
 	// range's BASE ref — the trusted side — when no explicit TrustedKeys are
 	// pinned. This invariant ("a range gate never reads trust from the head it is
@@ -125,12 +129,13 @@ func (s *Service) VerifyRange(base, head string, opts RangeVerifyOptions) (Range
 	// fail-closed — we refuse rather than silently drop to a weaker depth.
 	rosterFromBase := false
 	if len(opts.TrustedKeys) == 0 && opts.UseRoster {
-		roster, rerr := s.TrustedKeysAt(baseSHA)
+		roster, retired, rerr := s.RosterAt(baseSHA)
 		if rerr != nil {
 			return RangeVerifyResult{}, fmt.Errorf("read trusted roster at base %s: %w", base, rerr)
 		}
-		if len(roster) > 0 {
+		if len(roster) > 0 || len(retired) > 0 {
 			opts.TrustedKeys = roster
+			opts.retired = retired
 			rosterFromBase = true
 		}
 	}
@@ -168,6 +173,18 @@ func (s *Service) VerifyRange(base, head string, opts RangeVerifyOptions) (Range
 	}
 	s.applySpanCoverage(&res, shas, opts, profiles)
 	return res, nil
+}
+
+// judgesSigners reports whether the range judges who signed: pinned keys, or
+// a roster (trusted or retired keys) read from the base.
+func (o RangeVerifyOptions) judgesSigners() bool {
+	return len(o.TrustedKeys) > 0 || len(o.retired) > 0
+}
+
+// rangeJudge judges a signer at its own commit under the range's keys: the
+// pins, or the base's roster with its retired keys, each within its bound.
+func (s *Service) rangeJudge(o RangeVerifyOptions) signerJudge {
+	return s.anchorJudge(domain.TrustAnchor{Keys: o.TrustedKeys, Retired: o.retired})
 }
 
 // rangeProfiles combines the base ref's profile with the explicit minimums,
@@ -212,7 +229,8 @@ func (s *Service) gateVerdict(sha string, opts RangeVerifyOptions, profiles []Ra
 		v.ProfileUnchecked = true
 		return v
 	}
-	if fails := rangeConformance(rec, opts.TrustedKeys, profiles); len(fails) > 0 {
+	trusted := opts.judgesSigners() && rec.VerifySignature() && s.rangeJudge(opts)(rec, sha)
+	if fails := rangeConformance(rec, trusted, opts.judgesSigners(), profiles); len(fails) > 0 {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonProfile, ProfileFailures: fails}
 	}
 	return v
@@ -223,18 +241,18 @@ func (s *Service) gateVerdict(sha string, opts RangeVerifyOptions, profiles []Ra
 // "profile <name@version>: <clause>: <reason>". Trusted means what it means
 // for the rest of the range gate: the signature verifies and its signer is in
 // the effective key set, pinned or read from the base roster.
-func rangeConformance(rec *domain.RunRecord, keys []string, profiles []RangeProfile) []string {
+func rangeConformance(rec *domain.RunRecord, trusted, judged bool, profiles []RangeProfile) []string {
 	res := VerifyResult{
 		SHA:       rec.CommitSHA,
 		Validated: true,
 		Record:    rec,
 		External:  rec.IsExternal(),
-		Trusted:   len(keys) > 0 && rec.VerifySignature() && keyTrusted(rec, keys),
+		Trusted:   trusted,
 	}
 	var out []string
 	for _, p := range profiles {
 		rep := Conformance(p.Profile, res)
-		if !rep.OK() && len(keys) == 0 {
+		if !rep.OK() && !judged {
 			rep.Failures = []string{clauseTrusted + ": " + noRangeKeys}
 		}
 		for _, f := range rep.Failures {
@@ -363,18 +381,23 @@ func (s *Service) verdictFor(sha string, opts RangeVerifyOptions) (domain.Commit
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonExternal}, rec
 	}
 	// A trusted-key requirement implies the signature must first verify.
-	if opts.RequireSigned || len(opts.TrustedKeys) > 0 {
+	if opts.RequireSigned || opts.judgesSigners() {
 		if !rec.VerifySignature() {
 			return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonUnsigned}, rec
 		}
 	}
-	if len(opts.TrustedKeys) > 0 && !keyTrusted(rec, opts.TrustedKeys) {
+	if opts.judgesSigners() && !s.rangeJudge(opts)(rec, sha) {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonUntrusted}, rec
 	}
 	// A rechecked note is judged on its own terms (ADR 0013), against the
 	// gate's own anchor and keys.
 	if !rec.IsPlainReattest() {
-		if why := s.recheckObstacles(sha, rec, opts.TrustedKeys, opts.declAnchor); len(why) > 0 {
+		why := s.recheckObstacles(sha, rec, opts.TrustedKeys, opts.declAnchor)
+		if len(opts.retired) > 0 {
+			judge := s.rangeJudge(opts)
+			why = s.recheckObstaclesBy(sha, rec, opts.declAnchor, func(declAnchor) (signerJudge, error) { return judge, nil })
+		}
+		if len(why) > 0 {
 			return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonRecheckRefused, NotRecheckedWhy: why}, rec
 		}
 	} else if steps, why := s.notRecheckedWhy(sha, rec, opts.declAnchor); len(steps) > 0 {

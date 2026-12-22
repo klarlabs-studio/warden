@@ -371,7 +371,7 @@ func TestReattest_PreservesAffectedScope(t *testing.T) {
 
 	stripped := *rec
 	stripped.Scope = nil
-	if svc.carriedOriginalHolds(b, &stripped, svc.reattestTrustSet()) {
+	if svc.carriedOriginalHolds(b, &stripped, judgeKeys(svc.reattestTrustSet())) {
 		t.Error("a re-attestation with its scope stripped must not hold")
 	}
 	if stripped.FullScope() {

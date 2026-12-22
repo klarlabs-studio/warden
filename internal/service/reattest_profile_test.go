@@ -74,7 +74,7 @@ func TestService_ReattestCarriesProfileObservationsByteForByte(t *testing.T) {
 		t.Errorf("carried original lost the observations:\n got %s\nwant %s", got, want)
 	}
 	trust := svc.reattestTrustSet()
-	if !svc.carriedOriginalHolds(b, rec, trust) {
+	if !svc.carriedOriginalHolds(b, rec, judgeKeys(trust)) {
 		t.Fatal("an unaltered re-attestation of a profiled note must hold")
 	}
 
@@ -97,7 +97,7 @@ func TestService_ReattestCarriesProfileObservationsByteForByte(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			edited := *rec
 			edit(&edited)
-			if svc.carriedOriginalHolds(b, &edited, trust) {
+			if svc.carriedOriginalHolds(b, &edited, judgeKeys(trust)) {
 				t.Errorf("a re-attestation with the %s must not hold", name)
 			}
 		})

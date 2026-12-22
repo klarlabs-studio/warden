@@ -179,14 +179,17 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 		SignatureValid: rec.VerifySignature(),
 		Signer:         rec.SignerFingerprint(),
 	}
-	if len(trustedKeys) > 0 {
+	anchor := domain.TrustAnchor{Keys: trustedKeys, Retired: s.retired}
+	judge := s.anchorJudge(anchor)
+	if len(trustedKeys) > 0 || len(s.retired) > 0 {
 		// A pinned run must attest this commit, signature-verify, and be signed by a
-		// trusted key — otherwise it is not validated for provenance-skip.
-		res.Trusted = res.SignatureValid && keyTrusted(rec, trustedKeys)
+		// trusted key — otherwise it is not validated for provenance-skip. A
+		// retired key counts only within its bound (#497).
+		res.Trusted = res.SignatureValid && judge(rec, sha)
 		// …unless it is a re-attestation carrying the original. Then the trust
 		// comes from the carried record and the trees, not from whoever relocated
 		// it, so an untrusted (or absent) local signature is not disqualifying.
-		if !res.Trusted && s.carriedOriginalHolds(sha, rec, trustedKeys) {
+		if !res.Trusted && s.carriedOriginalHolds(sha, rec, judge) {
 			res.Trusted = true
 			res.CarriedTrust = true
 		}
@@ -234,7 +237,13 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 	// A rechecked note (ADR 0013) is judged on its own terms: everything
 	// it carries and re-ran is recomputed, and it must hold all of it.
 	if !rec.IsPlainReattest() {
-		if why := s.recheckObstacles(sha, rec, trustedKeys, nil); len(why) > 0 {
+		why := s.recheckObstacles(sha, rec, trustedKeys, nil)
+		if len(s.retired) > 0 {
+			// Each signer at its own commit: the note here, a carried
+			// original at the commit it attests.
+			why = s.recheckObstaclesBy(sha, rec, nil, func(declAnchor) (signerJudge, error) { return judge, nil })
+		}
+		if len(why) > 0 {
 			res.RecheckWhy = why
 			res.RecheckRefused = res.Validated
 			res.Validated = false
@@ -283,7 +292,7 @@ func keyTrusted(rec *domain.RunRecord, trustedKeys []string) bool {
 // Both commits must still exist for (2) — which is why attested commits are
 // anchored (#212 §3). A pruned source is not a verification failure to paper
 // over: without the tree comparison there is nothing here but a claim.
-func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, trustedKeys []string) bool {
+func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, trusted signerJudge) bool {
 	// A rechecked note (ADR 0013) vouches for its own run of repository
 	// code: who signed it matters, so it earns no trust from its original.
 	if rec == nil || rec.ReattestedFrom == "" || rec.CarriedOriginal == nil || !rec.IsPlainReattest() {
@@ -319,7 +328,7 @@ func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, tru
 	// The carried record must be the real thing: bound to the source commit,
 	// chain intact, signature valid, signer on the roster. Anything less and this
 	// is just a note claiming to quote one.
-	if orig.IsExternal() || !orig.Attests(rec.ReattestedFrom) || !orig.VerifySignature() || !keyTrusted(orig, trustedKeys) {
+	if orig.IsExternal() || !orig.Attests(rec.ReattestedFrom) || !orig.VerifySignature() || !trusted(orig, rec.ReattestedFrom) {
 		return false
 	}
 	// And the content must actually be the same content. This is the step that
@@ -333,4 +342,10 @@ func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, tru
 		return false
 	}
 	return true
+}
+
+// judgeKeys judges every signer against one key set, wherever it signed:
+// pinned keys, which have no retired bound.
+func judgeKeys(keys []string) signerJudge {
+	return func(r *domain.RunRecord, _ string) bool { return keyTrusted(r, keys) }
 }

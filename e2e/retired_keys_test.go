@@ -77,4 +77,20 @@ func TestGoldenFleet_ARetiredKeyVouchesUpToLastSigned(t *testing.T) {
 	if !strings.Contains(out, "(1 trusted, 1 retired)") {
 		t.Errorf("the anchor line must count the retired key:\n%s", out)
 	}
+
+	// verify agrees with doctor about both commits (#497), and pinned keys
+	// replace the roster, retired keys included.
+	for _, tc := range []struct {
+		args []string
+		ok   bool
+		why  string
+	}{
+		{[]string{"verify", "--commit", firstTip}, true, "within the bound, as doctor says"},
+		{[]string{"verify", "--commit", secondTip}, false, "past the bound, as doctor says"},
+		{[]string{"verify", "--key", newFP, "--commit", firstTip}, false, "a pinned --key ignores retired_keys"},
+	} {
+		if out, code := g.wardenEnv(env, tc.args...); (code == 0) != tc.ok {
+			t.Errorf("%v exited %d (%s):\n%s", tc.args, code, tc.why, out)
+		}
+	}
 }

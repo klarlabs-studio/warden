@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 
 	"go.klarlabs.de/warden/internal/application"
@@ -50,6 +51,22 @@ type Service struct {
 	// hookPin, when set, is the release a shim Init or SetHook installs
 	// pins (#468); otherwise the running version.
 	hookPin string
+	// retired are the retired keys single-commit verification accepts within
+	// their bound, set only by WithRetiredKeys for a roster-mode verify
+	// (#497). verify --range never reads them: it takes its own from the
+	// base ref.
+	retired []domain.RetiredKey
+}
+
+// WithRetiredKeys returns a Service whose single-commit verification also
+// accepts each retired key, for its last_signed and that commit's ancestors
+// only (ADR 0014 §3, #497). It is for the committed roster's retired_keys:
+// a caller that pins keys with --key does not use it, since pins replace the
+// roster, retired keys included. VerifyRange ignores it.
+func (s *Service) WithRetiredKeys(retired []domain.RetiredKey) *Service {
+	c := *s
+	c.retired = slices.Clone(retired)
+	return &c
 }
 
 // New opens the repository containing startDir and wires the full pipeline.

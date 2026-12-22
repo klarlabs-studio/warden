@@ -88,3 +88,12 @@ re-gating cost above.
 `.warden.yaml` is read with strict field matching. Commit it only after every
 machine and CI job that reads the repository's configuration runs a warden
 that knows the field. Until then, a rotation is the revocation row above.
+
+## Which commands apply retired keys
+
+`doctor`, `audit`, `evidence`, `fleet`, `reattest`, `verify` and
+`verify --range` all apply the same rule: a retired key vouches only for its
+`last_signed` and that commit's ancestors. `verify --range` reads
+`retired_keys` from the base ref, as it does `trusted_keys`, so a branch
+cannot retire a key for its own commits. A pinned `--key` replaces the roster,
+retired keys included.

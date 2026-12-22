@@ -351,7 +351,7 @@ func (s *Service) noteHoldsUnderRoster(rec *domain.RunRecord) bool {
 	// merge-time runner produces (#212 §7). Without this, every sweep would find
 	// those notes untrusted and rewrite them forever, and --dry-run would report
 	// work that never finishes.
-	return rec.CommitSHA != "" && s.carriedOriginalHolds(rec.CommitSHA, rec, s.reattestTrustSet())
+	return rec.CommitSHA != "" && s.carriedOriginalHolds(rec.CommitSHA, rec, judgeKeys(s.reattestTrustSet()))
 }
 
 // reattestTrustSet is the set of signers a re-attestation may carry provenance
