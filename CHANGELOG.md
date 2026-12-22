@@ -398,6 +398,22 @@ Also expect:
 
 ### Fixed
 
+- **The signing key is created once, whole (#506, #507).** Two warden
+  processes starting together on a machine with no key yet (hooks or
+  watchers in two worktrees, parallel jobs sharing a config directory) could
+  both create it. One could read the key half-written and run with no key:
+  a watcher exited with "staged watch needs a local signing key", or a gate
+  wrote an unsigned note ("no signing key is available on this machine") or,
+  under `signing.required`, refused. Or the later write replaced the
+  earlier, and the first process signed notes with a key that exists nowhere.
+  Such a note's signer is not the key `warden key show` prints, so no roster
+  holds it and the note reads as unverified for good. To tell, compare the
+  `signer` that `warden verify --commit <sha> --json` reports for the note
+  with the fingerprint `warden key show` prints on the machine that wrote
+  it: if they differ, the note was signed by a lost key. The key file now
+  appears atomically with its full content, and a process that loses the
+  race loads the winner's key. Every release before this one has the race.
+
 - **`verify --range` reads a merge tip's span (#491).** With merges
   skipped (the default, and the `warden-gate` action's setting), a merge
   commit's note was never read as a span cover. So when a published branch
