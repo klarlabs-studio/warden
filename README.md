@@ -521,6 +521,12 @@ Four distinctions do the work here:
   it. The commits in its push span are counted as **untrusted**: the push
   record claims they were gated, but its proof fails, so nothing shows they
   were.
+- **A repository without a trust anchor is named, not failed.** fleet reports
+  each repository's `trust_anchor` (`roster` or `none`). It lists the adopted
+  ones with none: without a `trusted_keys` roster, their signers are not
+  judged at all. That is an opt-out, so it never fails the rollup. But a
+  green line from such a repository is not a trust check, and the rollup
+  says so.
 - **A branch that was never pushed cannot have bypassed a *push* gate.** With no
   remote-tracking ref, nothing ever reached pre-push, which is what writes the
   note. Those commits are reported as **unpushed**, not as bypasses. On the same

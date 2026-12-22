@@ -192,6 +192,8 @@ type fleetCounts struct {
 	Unpushed       int  `json:"unpushed"`
 	Defective      int  `json:"defective"`
 	Untrusted      int  `json:"untrusted"`
+	// TrustAnchor is what fleet judged the repository's signers against.
+	TrustAnchor string `json:"trust_anchor"`
 }
 
 // A multi-commit push: warden validates ONE tree — the tip's — and vouches for
