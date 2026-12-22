@@ -144,6 +144,13 @@ func watcherProcess(t *testing.T, dir, keyDir string) (*exec.Cmd, *syncBuffer) {
 			_ = cmd.Process.Kill()
 			_ = cmd.Wait()
 		}
+		// A watcher that gives up says why on its own output, which a timeout
+		// waiting for its document cannot show: print it with the failure.
+		// "signal: killed" means it was still running; anything else is how
+		// it exited on its own.
+		if t.Failed() {
+			t.Logf("watcher in %s: %v; its output:\n%s", dir, cmd.ProcessState, out.String())
+		}
 	})
 	return cmd, out
 }
