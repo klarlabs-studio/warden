@@ -28,3 +28,7 @@
 # Python bytecode from running the .github/scripts tests locally.
 __pycache__/
 *.pyc
+
+# Vee keeps its local reviews here; only the reviewer instructions are shared.
+.vee/*
+!.vee/reviewers/
