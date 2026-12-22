@@ -1,22 +1,22 @@
 # ADR 0015 — `warden status publish`: post the gate status for an existing note
 
-- Status: **Accepted as "not yet"** (2026-12-22, by the owner on #519): the
-  first step in §1 is built now; §2 is kept as the design to use if the count
-  justifies it
+- Status: **Accepted** (2026-12-22, by the owner on #519): the command in §2 is
+  built now, together with the visibility step in §1
 - Date: 2026-12-22
 - Issue: #517. Kiln side: klarlabs-studio/kiln#200 (follow-up to kiln#188).
 
-**Recommendation, in plain words: do not build this yet.** The command would
-not give anyone a power they lack today, so it is safe enough if built the way
-§2 below says. But nobody can yet say how often it would be used. A failed
-status post is invisible: warden exits 0 with a warning, and Kiln's ledger
-records the run as a success. Over the last 281 runs of six Kiln boxes, no run
-failed on publication and none could be seen failing on the status. So the
-first step is to make a missing `warden/gate` status visible: have the run say
-so in its output and in Kiln's ledger. Count it for a few weeks, and build this
-command (as §2 specifies) only if the count shows the reruns it would save
-are worth a second way of producing a required status. If the owner prefers
-to build it now, §2 is the design to build.
+**Decision, in plain words: build the command now, as §2 specifies, and
+build the visibility step in §1 with it.** The command gives no one a power
+they lack today (§2.1), and built the way §2 says it posts only what a note on
+the remote proves. How often it will save a gate rerun is not known: a failed
+status post is invisible today, because warden exits 0 with a warning and
+Kiln's ledger records the run as a success. Over the last 281 runs of six Kiln
+boxes, no run failed on publication and none could be seen failing on the
+status. The visibility step makes a missing `warden/gate` status show in
+warden's output and JSON result and in Kiln's ledger, so the command's use can
+be counted from the start. (The proposal recommended building only the
+visibility step first and the command after a count; the decision record
+keeps that as history.)
 
 ## Context
 
@@ -65,8 +65,8 @@ So the price of not adding the command is an unmeasured number of reruns at
 notices. The silent wait is the larger problem, and it does not need this
 command: it needs the missing status to be reported.
 
-**First step, built now (the decision):** make the case visible, without
-changing the run's exit code.
+**The visibility step, built together with the command:** make the case
+visible, without changing the run's exit code.
 
 - **Not through the exit code.** In the pre-push hook, warden's status post
   happens while git is still waiting to complete the push. A non-zero exit
@@ -86,10 +86,10 @@ changing the run's exit code.
   records the run under its own ledger cause. Kiln's token can already read
   statuses, so this needs no new credential.
 
-That costs little, breaks no push, and it turns this ADR's open question into
-a number.
+That costs little, breaks no push, and it shows how often the command is
+needed.
 
-## 2. The design, if it is built
+## 2. The design
 
 ### 2.1 What a stolen or over-scoped forge token gains
 
@@ -239,14 +239,13 @@ A caller that retries needs the exit code, not a warning.
 
 ## Consequences
 
-- **Accepted as "not yet":** the next change is the visibility step in §1,
-  on both sides (warden's output and JSON result, Kiln's ledger). This ADR is
-  revisited with its numbers.
-- **If built later:** Kiln's republish (kiln#200) can serve repositories with
-  `status:`. A missing status then costs one verify, a `git ls-remote`, a
-  fetch and one API call, instead of a 2 to 13 minute gate. `warden/gate` has
-  a second producer; its trust still rests on the credential (§2.1), as
-  before.
+- **Built now:** the visibility step in §1, on both sides (warden's output
+  and JSON result, Kiln's ledger), and the command in §2.
+- Kiln's republish (kiln#200) can serve repositories with `status:`. A
+  missing status then costs one verify, a `git ls-remote`, a fetch and one
+  API call, instead of a 2 to 13 minute gate.
+- `warden/gate` has a second producer; its trust still rests on the
+  credential (§2.1), as before.
 - The visibility step in §1 leaves warden's exit code unchanged on purpose: a
   non-zero exit from the pre-push hook after a passing gate would abort the
   user's push.
@@ -269,6 +268,7 @@ A caller that retries needs the exit code, not a warning.
 ## Decision record
 
 - 2026-12-22: Proposed.
-- 2026-12-22: Accepted as "not yet" by the owner. The visibility step in §1
-  is built now; the command in §2 is not. §2 stays as the design to build if
-  the count of missing statuses justifies it. #517 stays open.
+- 2026-12-22: Accepted as "not yet" by the owner (visibility step only,
+  command after a count); superseded the same day.
+- 2026-12-22: Accepted by the owner: the command in §2 is built now, together
+  with the visibility step in §1, without waiting for a count.
