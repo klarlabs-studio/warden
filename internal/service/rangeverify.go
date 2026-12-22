@@ -166,7 +166,19 @@ func (s *Service) VerifyRange(base, head string, opts RangeVerifyOptions) (Range
 	for _, sha := range shas {
 		res.Commits = append(res.Commits, s.gateVerdict(sha, opts, profiles))
 	}
-	s.applySpanCoverage(&res, shas, opts, profiles)
+	// Covers come from every commit in the range, merges included (#491).
+	// --skip-merges means "do not require a note on a merge", not "ignore
+	// the note it has": when a push's tip is a merge of the base, the
+	// documented way to update a published branch, its note's span is what
+	// vouches for the commits below it. A merge cover clears the same bar
+	// as any other (applySpanCoverage), and the merge itself stays unjudged.
+	covers := shas
+	if opts.SkipMerges {
+		if covers, err = s.repo.CommitsInRange(baseSHA, headSHA, false); err != nil {
+			return RangeVerifyResult{}, fmt.Errorf("walk %s..%s for span covers: %w", base, head, err)
+		}
+	}
+	s.applySpanCoverage(&res, covers, opts, profiles)
 	return res, nil
 }
 
@@ -260,7 +272,10 @@ func rangeConformance(rec *domain.RunRecord, keys []string, profiles []RangeProf
 // by real git history (`rev-list base..tip`) rather than by anything the note
 // claims about reachability. A commit outside every trusted span keeps its
 // original verdict.
-func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts RangeVerifyOptions, profiles []RangeProfile) {
+//
+// covers are the commits whose notes may cover a span: every commit in the
+// range, merges included even under --skip-merges (#491).
+func (s *Service) applySpanCoverage(res *RangeVerifyResult, covers []string, opts RangeVerifyOptions, profiles []RangeProfile) {
 	gaps := map[string]int{} // sha → index into res.Commits
 	for i := range res.Commits {
 		c := &res.Commits[i]
@@ -279,7 +294,7 @@ func (s *Service) applySpanCoverage(res *RangeVerifyResult, shas []string, opts 
 	if len(gaps) == 0 {
 		return
 	}
-	for _, sha := range shas {
+	for _, sha := range covers {
 		if _, isGap := gaps[sha]; isGap {
 			continue // a commit with no note cannot vouch for anything
 		}
