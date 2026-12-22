@@ -126,7 +126,11 @@ seconds.
 
 A watcher that stops cleanly (Ctrl+C, SIGTERM, or the end of `--once`) sets
 `state` to `stopped`. Its results still describe the snapshot, so the reader
-can report them as `current` until the worktree changes.
+can report them as `current` until the worktree changes, or until a watcher
+starts again: a new watcher replaces the document with its own `starting`
+document as soon as it holds the lock, so the stopped watcher's results are
+gone from that moment, not from the new watcher's first check (see
+[before the first snapshot](#before-the-first-snapshot)).
 
 `warden feedback status` exits 1 when no watcher has written a document for
 the worktree, when the document is not a valid `warden.feedback/v1` or `v2`,
@@ -420,7 +424,8 @@ is a new schema version.
 ### Before the first snapshot
 
 A watcher writes its document as soon as it holds the worktree's lock, before
-it has checked anything, and rewrites it on every heartbeat. Until its first
+it has checked anything, and rewrites it on every heartbeat. That replaces
+whatever document an earlier watcher left, results included. Until its first
 snapshot the document is `warden.feedback/v2`:
 
 ```json
