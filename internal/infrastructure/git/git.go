@@ -566,6 +566,37 @@ func (r *Repo) VerifiedMergeBaseOf(a, b string) (base string, err error) {
 	return base, err
 }
 
+// VerifiedIsAncestor reports whether a is b or one of b's ancestors, over
+// verified objects only (#501): a retired key's bound, judged for a lent
+// proof, is read from the same hash-verified history the proof is. A commit
+// this clone does not have is an error, never false, so a caller cannot
+// mistake a bound it could not check for one that does not reach.
+func (r *Repo) VerifiedIsAncestor(a, b string) (within bool, err error) {
+	err = r.inVerifiedView(func(v *verifiedView) error {
+		ao, found, err := v.commitTip(a)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("git: %s is not a commit in this repository", a)
+		}
+		bo, found, err := v.commitTip(b)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fmt.Errorf("git: %s is not a commit in this repository", b)
+		}
+		base, err := mergeBaseIn(v, ao, bo)
+		if err != nil {
+			return err
+		}
+		within = base == ao
+		return nil
+	})
+	return within, err
+}
+
 func mergeBaseIn(v *verifiedView, a, b string) (string, error) {
 	ao, found, err := v.commitTip(a)
 	if err != nil || !found {

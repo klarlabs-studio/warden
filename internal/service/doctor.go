@@ -188,7 +188,7 @@ func (s *Service) keysFor(sha string, rec *domain.RunRecord, anchor domain.Trust
 	if sha != r.LastSigned {
 		// An error (a bound this clone does not have) leaves the key out:
 		// a bound warden cannot check vouches for nothing.
-		if within, err := s.repo.IsAncestor(sha, r.LastSigned); err != nil || !within {
+		if within, err := s.isAncestor(sha, r.LastSigned); err != nil || !within {
 			return anchor.Keys
 		}
 	}
@@ -200,7 +200,7 @@ func (s *Service) keysFor(sha string, rec *domain.RunRecord, anchor domain.Trust
 // not last_signed or one of its ancestors: a later commit, but equally a pull
 // request head or a side branch, so "after" would be wrong.
 func (s *Service) retiredRefusal(sha, fp string, r domain.RetiredKey) string {
-	if _, err := s.repo.IsAncestor(sha, r.LastSigned); err != nil {
+	if _, err := s.isAncestor(sha, r.LastSigned); err != nil {
 		return fmt.Sprintf("signed by retired key %s, whose last_signed %s is not in this clone, so its bound cannot be checked (fetch the full history)",
 			fp, shortSHA(r.LastSigned))
 	}

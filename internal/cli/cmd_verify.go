@@ -46,6 +46,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	trustedAnchor := fs.String("trusted-anchor", "", "with --proof-key tree or equivalent: the full id of the reviewed commit reuse is judged against (#460), in place of <remote>/HEAD, /main or /master, which warden reads as the repository has them and cannot verify; read hash-verified. --json reports trusted_anchor with its source: caller, or the ref read")
 	pushBase := fs.String("push-base", "", "with --proof-key tree: the full id of the commit the push diff is measured from (#460), in place of the remote branch refs, which warden cannot verify; it must be an ancestor of the commit. --json reports push_base with its source: caller, the ref read, or empty tree")
 	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, and --json reports proven_note_hash_verified: true, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
+	var retiredPins retiredKeyPins
+	fs.Var(&retiredPins, "retired-key", "with --proof-key tree or equivalent, repeatable: a retired signer pinned as <fingerprint>@<full commit id of its last_signed> (ADR 0014 §3, #501); a proof it signed is lent only from its last_signed or an ancestor of it, read hash-verified. Send the retired_keys of the roster at the reviewed base you take --key from: like --key, it is never read from the checkout")
 	exclude := fs.String("exclude", "", "with --proof-key tree or equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller (kiln#216); the next candidate is tried. Each is resolved like --commit, read hash-verified, and must name a commit, or the verify fails. With --note-object the only candidate is the commit the pinned note attests: excluding it lends nothing, it never falls through to another note")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -102,7 +104,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	treeReq := treeVerifyRequest{key: proofKey, branch: *treeBranch, runner: *treeRunner, exclude: splitList(*exclude), noteObject: *noteObject, trustedAnchor: *trustedAnchor, pushBase: *pushBase}
+	treeReq := treeVerifyRequest{key: proofKey, branch: *treeBranch, runner: *treeRunner, exclude: splitList(*exclude), noteObject: *noteObject, trustedAnchor: *trustedAnchor, pushBase: *pushBase, retired: retiredPins}
 	if msg := treeReq.refuse(*keys, *rangeSpec, requirementsSet || containerStepsSet || len(mins) > 0, *allowExternal || *requireExternal); msg != "" {
 		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
 		return 2
@@ -126,6 +128,12 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	// An explicit --key wins; otherwise fall back to the committed .warden.yaml
 	// roster, so a repo enforces trusted provenance without passing fingerprints.
 	trusted, fromRoster := resolveTrustedKeys(svc, *keys)
+	if proofKey == domain.ProofKeyTree || proofKey == domain.ProofKeyEquivalent {
+		// Reuse trusts only what the caller pins (#501): never the roster
+		// in the checkout under test, even when --key is empty and only
+		// --retired-key was given.
+		trusted, fromRoster = splitList(*keys), false
+	}
 	retired := 0
 	if fromRoster {
 		svc, retired = withRosterRetired(svc)
@@ -133,9 +141,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	var res service.VerifyResult
 	switch {
 	case proofKey == domain.ProofKeyTree:
-		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner, Exclude: treeReq.exclude, NoteObject: *noteObject, TrustedAnchor: *trustedAnchor, PushBase: *pushBase}, trusted...)
+		res, err = svc.VerifyTreeKeyed(*commit, service.TreeProofOptions{Branch: *treeBranch, Runner: *treeRunner, Exclude: treeReq.exclude, NoteObject: *noteObject, TrustedAnchor: *trustedAnchor, PushBase: *pushBase, RetiredKeys: retiredPins}, trusted...)
 	case proofKey == domain.ProofKeyEquivalent:
-		res, err = svc.VerifyEquivalent(*commit, service.EquivalentOptions{Exclude: treeReq.exclude, NoteObject: *noteObject, TrustedAnchor: *trustedAnchor}, trusted...)
+		res, err = svc.VerifyEquivalent(*commit, service.EquivalentOptions{Exclude: treeReq.exclude, NoteObject: *noteObject, TrustedAnchor: *trustedAnchor, RetiredKeys: retiredPins}, trusted...)
 	case requirementsSet:
 		res, err = svc.VerifyRequirementsWithProfiles(*commit, policy, requirements, mins, trusted...)
 	case len(mins) > 0:
@@ -814,7 +822,10 @@ type verifyExport struct {
 	// each came from (#460): "caller" when pinned, otherwise the ref read,
 	// which nothing verifies, or "empty tree" for the gate's no-base case.
 	TrustedAnchor *refInput `json:"trusted_anchor,omitempty"`
-	PushBase      *refInput `json:"push_base,omitempty"`
+	// RetiredKeys are the retired signers the caller pinned (#501), each
+	// with the last_signed bound it vouches within.
+	RetiredKeys []retiredKeyExport `json:"retired_keys,omitempty"`
+	PushBase    *refInput          `json:"push_base,omitempty"`
 	// TreeRefusals are the tree-identical proofs that were refused, with
 	// every reason, so "refused" reads apart from "no proof". Under the
 	// equivalent key these are the same-tree candidates too.
@@ -864,6 +875,9 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	out.ProofKey, out.ProvenCommit, out.ProvenNote = string(res.ProofKey), res.ProvenCommit, res.ProvenNote
 	out.ProvenNoteHashVerified = res.ProvenNote != "" && res.ProvenNoteHashVerified
 	out.TrustedAnchor = refInputOf(res.AnchorCommit, res.AnchorSource)
+	for _, r := range res.RetiredKeys {
+		out.RetiredKeys = append(out.RetiredKeys, retiredKeyExport{Key: r.Key, LastSigned: r.LastSigned})
+	}
 	out.PushBase = refInputOf(res.PushBaseCommit, res.PushBaseSource)
 	for _, c := range res.TreeCandidates {
 		out.TreeRefusals = append(out.TreeRefusals, treeRefusalExport{Commit: c.Commit, Reasons: c.Refusals})

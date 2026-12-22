@@ -21,6 +21,8 @@ type EquivalentOptions struct {
 	// (kiln#239), as for the tree key: the commit its record names is the
 	// only candidate, and no notes ref is read.
 	NoteObject string
+	// RetiredKeys: see TreeProofOptions.RetiredKeys (#501).
+	RetiredKeys []domain.RetiredKey
 	// TrustedAnchor, when set, is the full id of the reviewed commit the base
 	// parent must be on the first-parent line of (#460), in place of the
 	// remote's default branch ref, which nothing here can verify.
@@ -48,8 +50,15 @@ type EquivalentOptions struct {
 // There is no fingerprint and no runner identity: the trust is the commit
 // key's. It is read-only.
 func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, trustedKeys ...string) (VerifyResult, error) {
+	res, err := s.verifyEquivalent(commitish, opts, trustedKeys)
+	res.RetiredKeys = slices.Clone(opts.RetiredKeys)
+	return res, err
+}
+
+func (s *Service) verifyEquivalent(commitish string, opts EquivalentOptions, trustedKeys []string) (VerifyResult, error) {
 	// Every verified walk of this verify shares one view (#459).
 	defer s.repo.VerifiedSession()()
+	s = s.withPinnedRetiredKeys(opts.RetiredKeys)
 	res, pin, err := s.equivalentStart(commitish, opts.NoteObject, trustedKeys)
 	if err != nil || res.Validated || res.TreeRefusal != "" {
 		return res, err
@@ -122,7 +131,7 @@ func (s *Service) VerifyEquivalent(commitish string, opts EquivalentOptions, tru
 func (s *Service) equivalentStart(commitish, noteObject string, trustedKeys []string) (VerifyResult, *judgedNote, error) {
 	if noteObject != "" {
 		res, pin, err := s.pinnedStart(commitish, noteObject)
-		if err == nil && len(trustedKeys) == 0 {
+		if err == nil && len(trustedKeys) == 0 && len(s.retired) == 0 {
 			res.TreeRefusal = equivNeedsKey
 		}
 		return res, pin, err
@@ -134,7 +143,7 @@ func (s *Service) equivalentStart(commitish, noteObject string, trustedKeys []st
 	switch {
 	case res.Validated:
 		res.ProofKey, res.ProvenCommit = domain.ProofKeyCommit, res.SHA
-	case len(trustedKeys) == 0:
+	case len(trustedKeys) == 0 && len(s.retired) == 0:
 		res.TreeRefusal = equivNeedsKey
 	case res.Signed && !res.SignatureValid:
 		res.TreeRefusal = ownNoteTampered
@@ -203,8 +212,8 @@ func (s *Service) equivalenceRefusals(p string, pin *judgedNote, cParents []stri
 	}
 	if !rec.VerifySignature() {
 		out = append(out, "the record's signature does not verify")
-	} else if !keyTrusted(rec, trustedKeys) {
-		out = append(out, "not signed by a pinned key (signer "+rec.SignerFingerprint()+")")
+	} else if why := s.pinnedSignerRefusal(rec, p, trustedKeys); why != "" {
+		out = append(out, why)
 	}
 	if rec.IsExternal() {
 		out = append(out, "an external-run attestation: warden did not run the checks")
