@@ -108,6 +108,10 @@ type Git interface {
 	// that fails or would discard a local note changes nothing. Notes that
 	// cannot be read are skipped, never accepted.
 	FullScopeAnchor(remote, rev string, limit int, accept func(AnchorCandidate) bool) (AnchorCandidate, bool, error)
+	// NotedCommit reads the note on sha itself, as FullScopeAnchor reads each
+	// candidate (hash-verified, with the commit's tree from git). found is
+	// false when sha has no note or its note cannot be read.
+	NotedCommit(sha string) (AnchorCandidate, bool, error)
 	// AnchorAttested keeps an attested commit reachable so gc cannot prune the
 	// object out from under its own note (#212 §3).
 	AnchorAttested(sha string) error

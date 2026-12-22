@@ -14,24 +14,53 @@ import (
 // the steps, because "passed" without them invites the reader to assume a gate
 // ran checks it was never configured to run.
 //
-// A recorded scope comes first, ahead of the step list: the forge clips a long
-// description from the end, and "affected" is the one qualifier that must not
-// be what gets clipped.
+// It describes a success, so a full gate only: a partial check posts pending
+// with its own description (gateStatus, #520). A recorded full scope says so
+// ahead of the step list, which the forge clips from the end.
 func statusDescription(run *domain.Run, rec *domain.RunRecord) string {
 	head := "warden gate passed"
-	if rec != nil && rec.Scope != nil {
-		if rec.FullScope() {
-			head += ", full scope"
-		} else {
-			n, m := rec.Scope.Proportion()
-			head += fmt.Sprintf(", affected scope: %d of %d workspaces (partial check)", n, m)
-		}
+	if rec != nil && rec.Scope != nil && rec.FullScope() {
+		head += ", full scope"
 	}
 	steps := run.Policy().Steps
 	if len(steps) == 0 {
 		return head
 	}
 	return head + " (" + domain.DescribeSteps(steps, run.StepNotes()) + ")"
+}
+
+const (
+	statusSuccess = "success"
+	statusPending = "pending"
+)
+
+// gateStatus is the commit status a passing, published run posts (#520).
+//
+// Branch protection reads the state, never the description, so a partial
+// check must not post success under the context a repository requires:
+// that would make an affected-scope run satisfy the rule exactly like a
+// full gate, while every warden reader (verify, attest --predicate vsa,
+// doctor) refuses the same note. A partial check posts pending instead: the
+// pull request waits, visibly, until a full-scope run of the same commit
+// posts success over it (the forge keeps the latest status per context).
+//
+// Not failure: nothing failed, and failure reads as a broken change.
+// Not success under a second context: a repository that requires only
+// warden/gate would then still have nothing waiting on the partial run, and
+// one that required the second context would accept partial checks again.
+func gateStatus(run *domain.Run, rec *domain.RunRecord) (state, description string) {
+	if rec == nil || rec.Scope == nil || rec.FullScope() {
+		return statusSuccess, statusDescription(run, rec)
+	}
+	n, m := rec.Scope.Proportion()
+	return statusPending, fmt.Sprintf("partial check: %d of %d workspaces; a full-scope run of this commit (warden run pre-push --attest-only, or CI) turns it green", n, m)
+}
+
+// partialStatusWarning tells the author why their pull request will wait.
+func partialStatusWarning(context string) string {
+	return "the gate passed on an affected scope (a partial check), so " + context +
+		" was posted as pending, not success: branch protection will wait. A full-scope run of this commit " +
+		"completes it: `warden run pre-push --attest-only` here, or the repository's CI."
 }
 
 // attachScope records the run's workspace scope on record, when it has one to

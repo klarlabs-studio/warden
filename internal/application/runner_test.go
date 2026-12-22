@@ -114,7 +114,9 @@ type fakeGit struct {
 	trees          map[string]string
 	ancestors      []AnchorCandidate
 	anchorSearches []string
-	anchorErr2     error
+	// self scripts the note already on the checked commit (NotedCommit).
+	self       *AnchorCandidate
+	anchorErr2 error
 	// seededAt records the revision each pre-push worktree was seeded at;
 	// mergeBasesOf and diffsBetween record the commit-relative questions a
 	// run of Settings.Commit asks, as "commit ref" and "base..commit".
@@ -261,6 +263,14 @@ func (g *fakeGit) FullScopeAnchor(remote, rev string, limit int, accept func(Anc
 		if accept(c) {
 			return c, true, nil
 		}
+	}
+	return AnchorCandidate{}, false, nil
+}
+
+// NotedCommit answers from self, the note scripted on the checked commit.
+func (g *fakeGit) NotedCommit(sha string) (AnchorCandidate, bool, error) {
+	if g.self != nil && g.self.SHA == sha {
+		return *g.self, true, nil
 	}
 	return AnchorCandidate{}, false, nil
 }

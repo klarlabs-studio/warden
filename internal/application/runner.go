@@ -900,11 +900,15 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			res.Warnings = append(res.Warnings,
 				"gate passed but its commit status was NOT published: the commit could not be made reachable on "+
 					r.Settings.Remote+" ("+err.Error()+"). This commit will read as ungated to branch protection until it is.")
-		} else if err := r.Forge.PublishStatus(ctx, finalSHA, "success",
-			cfg.Status.StatusContext(), statusDescription(run, record)); err != nil {
-			res.Warnings = append(res.Warnings,
-				"gate passed but its commit status was NOT published: "+err.Error()+
-					". This commit will read as ungated to branch protection until it is.")
+		} else {
+			state, desc := gateStatus(run, record)
+			if err := r.Forge.PublishStatus(ctx, finalSHA, state, cfg.Status.StatusContext(), desc); err != nil {
+				res.Warnings = append(res.Warnings,
+					"gate passed but its commit status was NOT published: "+err.Error()+
+						". This commit will read as ungated to branch protection until it is.")
+			} else if state == statusPending {
+				res.Warnings = append(res.Warnings, partialStatusWarning(cfg.Status.StatusContext()))
+			}
 		}
 	}
 	// PR creation is best-effort and post-push: a forge failure never unwinds a

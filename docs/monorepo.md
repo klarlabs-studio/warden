@@ -174,6 +174,7 @@ workspace instead, and its note records a full scope naming the rule, when:
 | `no-anchor` | no ancestor qualifies as an anchor |
 | `no-signer` | no signing key is available. An unsigned affected note could not be told apart from a hand-edited one, so it would prove nothing |
 | `attest-only` | the run is `--attest-only`. CI is where anchors come from |
+| `already-full` | the commit being pushed already carries a full-scope note that would qualify as an anchor (the same tests as above, applied to the commit itself; a re-attested note does not count). An affected run would replace a full gate with a partial one |
 | `writer-order` | a step whose writes are kept runs at or after the first per-workspace step |
 | any [selection rule](#selecting-affected-workspaces) | a lockfile, root manifest, `.warden.yaml`, global or unowned path changed since the anchor |
 
@@ -186,9 +187,33 @@ checks ran on must be the pushed commit's tree, and the note must be signed
 (whatever `signing.required` says). Nothing is pushed when either fails.
 
 The run says its scope: `warden run pre-push` ends with
-`scope affected: test[2/7 workspaces]`, the commit status published to the
-forge starts `warden gate passed, affected scope: 2 of 7 workspaces (partial
-check)`, and the PR comment lists the workspaces checked and the anchor.
+`scope affected: test[2/7 workspaces]`, and the PR comment lists the
+workspaces checked and the anchor.
+
+**The commit status of a partial check is `pending`, not `success`** (with
+`status.enabled`, #520). Branch protection reads only the
+state, so a `success` would let a partial check satisfy a required
+`warden/gate`, while `verify`, `attest --predicate vsa` and `doctor` all
+refuse the same note. The status reads `partial check: 2 of 7 workspaces; a
+full-scope run of this commit (warden run pre-push --attest-only, or CI)
+turns it green`, and the run warns that the pull request will wait.
+
+To complete it, run a full-scope gate on the same commit:
+`warden run pre-push --attest-only` always checks every workspace, publishes
+its note and posts `success` over the `pending` (the forge keeps the latest
+status for a context). A CI job or a Kiln box that gates the commit does the
+same. A full-scope run under `select: affected` (no anchor, a selection
+rule, `--attest-only`) and every run under `select: all` post `success` as
+before.
+
+A later partial run does not undo it. If the commit already carries a
+full-scope note this machine trusts (for example, the author ran
+`--attest-only` and then `git push`, or pushes the gated commit to a second
+branch), the run checks every workspace again under `already-full`, so its
+note stays full and its status stays `success`. A full note from a signer
+this machine does not trust, an unsigned or re-attested one, or one for
+another configuration vouches for nothing here: the run is partial and
+posts `pending`.
 
 A note records a scope only under `select: affected`, and only when a
 per-workspace step ran. With `select: all`, notes stay exactly as before.

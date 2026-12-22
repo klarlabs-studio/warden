@@ -107,6 +107,10 @@ func (a *Adapter) FullScopeAnchor(remote, rev string, limit int, accept func(app
 	})
 	return application.AnchorCandidate(c), found, err
 }
+func (a *Adapter) NotedCommit(sha string) (application.AnchorCandidate, bool, error) {
+	c, found, err := a.repo.NotedCommit(sha)
+	return application.AnchorCandidate(c), found, err
+}
 func (a *Adapter) PushNotes(remote string) error { return a.repo.PushNotes(remote) }
 func (a *Adapter) PushAnchor(remote, sha string) error {
 	return a.repo.PushAnchor(remote, sha)
