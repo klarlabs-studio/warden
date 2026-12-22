@@ -19,7 +19,7 @@ Never: weaken provenance verify to accept records not bound to the gated SHA —
 Never: `git add -A` when untracked scratch dirs may exist (`.claude/`, agent worktree leftovers) — stage specific paths.
 Never: make warden assert something it did not observe. Every over-claim shipped so far had this shape; see Known Failure Modes.
 Always: before pushing a `v*` release tag, run `GOOS=windows GOARCH=amd64 go build ./...` (and arm64) — CI cross-compiles both architectures on Ubuntu to catch missing platform implementations before goreleaser.
-Always: run `gofmt -l .` + `golangci-lint run ./...` + `go test -race ./...` before pushing. `make e2e` needs `WARDEN_E2E=1` — without it the suite SKIPS and reports ok.
+Always: run `gofmt -l .` + `golangci-lint run ./...` + `go test -race ./...` before pushing. `make e2e` needs `WARDEN_E2E=1` — without it the suite runs nothing and reports `ok … [no tests to run]` (#514); the gate's `test` step sets it.
 
 ## The recurring defect: claiming more than the evidence supports
 Every provenance bug this project has shipped is one defect wearing different
