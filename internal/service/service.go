@@ -56,9 +56,10 @@ type Service struct {
 	// (#497). verify --range never reads them: it takes its own from the
 	// base ref.
 	retired []domain.RetiredKey
-	// verifiedAncestry, set only by withPinnedRetiredKeys for a proof-key
-	// verify (#501), checks a retired key's bound over hash-verified objects,
-	// the same history the lent proof is read from.
+	// verifiedAncestry, set only by WithPinnedRetiredKeys (#501, #503),
+	// checks a pinned retired key's bound over hash-verified objects: the
+	// caller's pin is judged on history warden has verified, not on grafts
+	// or replace refs in the clone.
 	verifiedAncestry bool
 }
 
@@ -71,12 +72,13 @@ func (s *Service) isAncestor(a, b string) (bool, error) {
 	return s.repo.IsAncestor(a, b)
 }
 
-// withPinnedRetiredKeys returns a Service for one proof-key verify that also
-// accepts each retired key the caller pinned with --retired-key, for its
-// last_signed and that commit's ancestors only (#501), the bound read over
-// verified objects. The retired keys come from the caller, as --key does,
-// never from the checkout. None pinned returns s unchanged.
-func (s *Service) withPinnedRetiredKeys(retired []domain.RetiredKey) *Service {
+// WithPinnedRetiredKeys returns a Service for one verify that also accepts
+// each retired key the caller pinned with --retired-key, for its last_signed
+// and that commit's ancestors only, the bound read over verified objects: for
+// the proof keys (#501), the commit key and attest (#503). The retired keys
+// come from the caller, as --key does, never from the checkout. None pinned
+// returns s unchanged.
+func (s *Service) WithPinnedRetiredKeys(retired []domain.RetiredKey) *Service {
 	if len(retired) == 0 {
 		return s
 	}

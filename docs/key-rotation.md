@@ -101,11 +101,15 @@ retired keys included.
 key's bound, so a sweep after the rotation, from any machine, rewrites only
 what doctor reports as broken.
 
-The `tree` and `equivalent` proof keys trust only what their caller pins,
-never the roster, so a caller such as Kiln passes each retired key itself:
-`--retired-key <fingerprint>@<last_signed>`, from the same trusted source as
-its `--key` (for Kiln, operator configuration). Without it, a proof the
-retired key signed is refused and the work is proven again. A pinned
-`verify --key` without a proof key, and `attest --key`, do not take
-`--retired-key` yet: they refuse the retired key's notes
-(#503).
+A caller that pins its signers passes each retired key itself:
+`--retired-key <fingerprint>@<last_signed>`, repeatable, from the same
+trusted source as its `--key` (for Kiln, operator configuration). The `tree`
+and `equivalent` proof keys always need such pins, because they never read
+the roster (#501). `verify --commit` (the commit key), `verify --range` and
+`attest` take `--retired-key` as well (#503): it is a pin like `--key`, so
+with either one the checkout's roster (for a range, the base's) is not read.
+A note the retired key signed is trusted, or a proof it signed lent, only on
+its `last_signed` or an ancestor of it, read over hash-verified objects, and
+a retired key that signed nothing here vouches for nothing on its own.
+Without the pin, a caller's `--key` refuses the retired key's notes, and a
+reuse is proven again.
