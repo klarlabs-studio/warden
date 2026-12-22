@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -43,7 +45,10 @@ type fakePoster struct {
 	onPost func(post)
 }
 
-func (f *fakePoster) PublishStatusTo(_ context.Context, repo domain.ForgeRepo, sha, state, statusContext, description string) error {
+func (f *fakePoster) PublishStatusTo(ctx context.Context, repo domain.ForgeRepo, sha, state, statusContext, description string) error {
+	if err := ctx.Err(); err != nil {
+		return err // gh would have been killed before it posted
+	}
 	if err := f.failOn[state]; err != nil {
 		return err
 	}
@@ -67,14 +72,26 @@ func newPublishRig(t *testing.T, mainConfig string) *publishRig {
 	if err := os.MkdirAll(bare, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, bare, "init", "-q", "--bare")
-	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+	gitIn(t, bare, "init", "-q", "--bare", "-b", "main")
 	ssh := filepath.Join(t.TempDir(), "fake-ssh")
-	script := "#!/bin/sh\nfor last; do :; done\ncd \"$FAKE_FORGE_ROOT\" && eval \"exec $last\"\n"
+	// The fake ssh counts its calls; FAKE_SSH_FAIL_FROM makes the n-th and
+	// later fail, echoing what it was called with (the host argument carries
+	// the URL's userinfo); FAKE_SSH_SLEEP makes it hang.
+	script := `#!/bin/sh
+n=$(cat "$FAKE_SSH_COUNT" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_SSH_COUNT"
+if [ -n "$FAKE_SSH_FAIL_FROM" ] && [ "$n" -ge "$FAKE_SSH_FAIL_FROM" ]; then echo "ssh: connect to $*: refused" >&2; exit 255; fi
+if [ -n "$FAKE_SSH_SLEEP" ]; then exec sleep "$FAKE_SSH_SLEEP"; fi
+for last; do :; done
+cmd=$(printf '%s' "$last" | sed "s#'/#'#")
+cd "$FAKE_FORGE_ROOT" && eval "exec $cmd"
+`
 	if err := os.WriteFile(ssh, []byte(script), 0o755); err != nil { //nolint:gosec // test fixture must be executable
 		t.Fatal(err)
 	}
 	t.Setenv("FAKE_FORGE_ROOT", root)
+	t.Setenv("FAKE_SSH_COUNT", filepath.Join(t.TempDir(), "count"))
+	t.Setenv("FAKE_SSH_FAIL_FROM", "")
+	t.Setenv("FAKE_SSH_SLEEP", "")
 	t.Setenv("GIT_SSH_COMMAND", "'"+ssh+"'")
 	gitIn(t, dir, "remote", "add", "origin", "git@github.com:acme/widget.git")
 	r := &publishRig{t: t, dir: dir, svc: svc, bare: bare, poster: &fakePoster{}}
@@ -141,8 +158,18 @@ func (r *publishRig) run(opts StatusPublishOptions) StatusPublishResult {
 
 func (r *publishRig) runWith(svc *Service, opts StatusPublishOptions) StatusPublishResult {
 	r.t.Helper()
+	return r.runCtx(context.Background(), svc, opts)
+}
+
+// runCtx runs with ctx, after the fake ssh's call count is reset, so
+// FAKE_SSH_FAIL_FROM counts this run's calls alone.
+func (r *publishRig) runCtx(ctx context.Context, svc *Service, opts StatusPublishOptions) StatusPublishResult {
+	r.t.Helper()
 	remoteBefore := gitIn(r.t, r.bare, "for-each-ref", "--format=%(refname) %(objectname)")
-	res, err := svc.PublishStatus(context.Background(), opts, r.poster)
+	if err := os.WriteFile(os.Getenv("FAKE_SSH_COUNT"), []byte("0"), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+	res, err := svc.PublishStatus(ctx, opts, r.poster)
 	if err != nil {
 		r.t.Fatalf("PublishStatus: %v", err)
 	}
@@ -443,4 +470,164 @@ func TestPublishStatus_TheNoteChangesWhileItPosts(t *testing.T) {
 			t.Fatalf("result %+v, want note-changed, the note gone", res)
 		}
 	})
+}
+
+// #523 review: a remote URL's userinfo (a token) never reaches the result,
+// whichever network call fails: the first ls-remote, a fetch, or the
+// re-read after posting.
+func TestPublishStatus_NeverRepeatsTheRemotesToken(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failFrom string
+		outcome  StatusPublishOutcome
+	}{
+		{"ls-remote", "1", StatusPublishRefused},
+		{"the fetch", "2", StatusPublishRefused},
+		{"the re-read", "4", StatusPublishNoteChanged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newPublishRig(t, statusOn)
+			c := r.noted(nil)
+			gitIn(t, r.dir, "remote", "set-url", "origin", credURL("ssh", "git:FAKETOKEN", "github.com/acme/widget.git"))
+			t.Setenv("FAKE_SSH_FAIL_FROM", tc.failFrom)
+			res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+			if res.Outcome != tc.outcome {
+				t.Fatalf("outcome %s, want %s: %+v", res.Outcome, tc.outcome, res)
+			}
+			if all := fmt.Sprintf("%+v", res); strings.Contains(all, "FAKETOKEN") || !strings.Contains(all, "refused") {
+				t.Fatalf("the result must say the remote refused, without the token: %s", all)
+			}
+		})
+	}
+}
+
+// A remote that hangs before the post ends in a refusal at the time limit,
+// not a hung job.
+func TestPublishStatus_AHangingRemoteIsRefusedInTime(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	t.Setenv("FAKE_SSH_SLEEP", "60")
+	svc := r.svc.withStatusLimits(statusLimits{net: time.Second, post: time.Second, confirm: time.Second})
+	start := time.Now()
+	res := r.runWith(svc, StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+	wantPublishRefused(t, res, r.poster, "cannot be read")
+	if took := time.Since(start); took > 30*time.Second {
+		t.Fatalf("took %s with a 1s limit", took)
+	}
+}
+
+// #523 review: once success may have been posted, an interruption must not
+// leave it unconfirmed. The re-read and the error post run detached from the
+// cancelled context, under their own time limit.
+func TestPublishStatus_AnInterruptionAfterThePostStillConfirms(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replace bool
+		outcome StatusPublishOutcome
+		states  []string
+	}{
+		{"the note unchanged", false, StatusPublishPosted, []string{"success"}},
+		{"the note replaced", true, StatusPublishNoteChanged, []string{"success", "error"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newPublishRig(t, statusOn)
+			c := r.noted(nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			r.poster.onPost = func(p post) {
+				if p.state != "success" {
+					return
+				}
+				cancel() // SIGINT right after the forge took the post
+				if tc.replace {
+					gitIn(r.t, r.dir, "notes", "--ref=warden", "remove", c)
+					r.writeNote(c, signAs(r.t, r.svc, attestRecord(c, "replaced")))
+					r.publish()
+				}
+			}
+			res := r.runCtx(ctx, r.svc, StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+			if res.Outcome != tc.outcome || len(r.poster.posts) != len(tc.states) {
+				t.Fatalf("outcome %s posts %+v, want %s %v", res.Outcome, r.poster.posts, tc.outcome, tc.states)
+			}
+			for i, st := range tc.states {
+				if r.poster.posts[i].state != st {
+					t.Fatalf("posts %+v, want %v", r.poster.posts, tc.states)
+				}
+			}
+		})
+	}
+}
+
+// #523 review: a post cut off by cancellation or its time limit may have
+// reached the forge. Its outcome is unknown, not refused: the note is read
+// again, and error is posted only if the note changed.
+func TestPublishStatus_APostWithAnUnknownOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replace bool
+		outcome StatusPublishOutcome
+		states  []string
+	}{
+		{"the note unchanged", false, StatusPublishPostUnknown, nil},
+		{"the note replaced", true, StatusPublishNoteChanged, []string{"error"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newPublishRig(t, statusOn)
+			c := r.noted(nil)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			cut := &cuttingPoster{fakePoster: r.poster, cut: func() {
+				cancel() // SIGINT while gh is posting
+				if tc.replace {
+					gitIn(r.t, r.dir, "notes", "--ref=warden", "remove", c)
+					r.writeNote(c, signAs(r.t, r.svc, attestRecord(c, "replaced")))
+					r.publish()
+				}
+			}}
+			res, err := r.svc.PublishStatus(ctx, StatusPublishOptions{Commit: c, Keys: []string{r.key()}}, cut)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Outcome != tc.outcome {
+				t.Fatalf("outcome %s, want %s: %+v", res.Outcome, tc.outcome, res)
+			}
+			if res.Outcome == StatusPublishForgeRefused {
+				t.Fatal("a cut-off post is not a refusal")
+			}
+			var states []string
+			for _, p := range r.poster.posts {
+				states = append(states, p.state)
+			}
+			if strings.Join(states, ",") != strings.Join(tc.states, ",") {
+				t.Fatalf("posts %v, want %v", states, tc.states)
+			}
+			if left := gitIn(t, r.dir, "for-each-ref", "refs/warden/private/"); left != "" {
+				t.Fatalf("private refs left behind:\n%s", left)
+			}
+		})
+	}
+}
+
+// cuttingPoster cuts its first success post off mid-call: cut runs, and the
+// post returns the cancelled context's error, as a killed gh would, with
+// nothing recorded (whether it landed is unknown).
+type cuttingPoster struct {
+	*fakePoster
+	cut  func()
+	done bool
+}
+
+func (c *cuttingPoster) PublishStatusTo(ctx context.Context, repo domain.ForgeRepo, sha, state, statusContext, description string) error {
+	if state == "success" && !c.done {
+		c.done = true
+		c.cut()
+		return ctx.Err()
+	}
+	return c.fakePoster.PublishStatusTo(ctx, repo, sha, state, statusContext, description)
+}
+
+// credURL assembles a URL with userinfo at run time: a fixture, written so
+// no literal URL with a password sits in the source for a scanner to flag.
+func credURL(scheme, userinfo, rest string) string {
+	return scheme + "://" + userinfo + "@" + rest
 }

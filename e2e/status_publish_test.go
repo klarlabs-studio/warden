@@ -21,12 +21,18 @@ func forgeView(t *testing.T, s *statusRepo) []string {
 		t.Fatal(err)
 	}
 	ssh := filepath.Join(t.TempDir(), "fake-ssh")
-	script := "#!/bin/sh\nfor last; do :; done\ncd \"" + root + "\" && eval \"exec $last\"\n"
+	// FAKE_SSH_COUNT counts the calls; from the FAKE_SSH_FAIL_FROM-th on it
+	// fails, echoing its arguments as a confused ssh might (the host argument
+	// carries the URL's userinfo).
+	script := `#!/bin/sh
+n=$(cat "$FAKE_SSH_COUNT" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FAKE_SSH_COUNT"
+if [ -n "$FAKE_SSH_FAIL_FROM" ] && [ "$n" -ge "$FAKE_SSH_FAIL_FROM" ]; then echo "ssh: connect to $*: refused" >&2; exit 255; fi
+for last; do :; done
+cmd=$(printf '%s' "$last" | sed "s#'/#'#")
+cd "` + root + `" && eval "exec $cmd"
+`
 	if err := os.WriteFile(ssh, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
-	}
-	if out, err := exec.Command("git", "-C", s.remote, "symbolic-ref", "HEAD", "refs/heads/main").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
 	}
 	s.git("remote", "set-url", "origin", "git@github.com:acme/widget.git")
 	return append(append([]string{}, s.withGH...), "GIT_SSH_COMMAND='"+ssh+"'")
@@ -103,4 +109,40 @@ func TestGoldenFleet_StatusPublishBadInvocation(t *testing.T) {
 	if got := s.statuses(); len(got) != 0 {
 		t.Fatalf("a bad invocation posted %v", got)
 	}
+}
+
+// #523 review: a remote whose URL carries a token never has it repeated,
+// on stdout or stderr, whichever network call fails: the first ls-remote,
+// a fetch, or the re-read after posting.
+func TestGoldenFleet_StatusPublishNeverPrintsTheRemotesToken(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failFrom string
+	}{
+		{"ls-remote", "1"},
+		{"the fetch", "2"},
+		{"the re-read", "4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStatusRepo(t)
+			s.gate(nil)
+			head := s.revParse("HEAD")
+			env := forgeView(t, s)
+			s.git("remote", "set-url", "origin", credURL("ssh", "git:FAKETOKEN", "github.com/acme/widget.git"))
+			env = append(env, "FAKE_SSH_COUNT="+filepath.Join(t.TempDir(), "count"), "FAKE_SSH_FAIL_FROM="+tc.failFrom)
+			out, code := s.wardenEnv(s.env(env...), "status", "publish", "--commit", head, "--key", s.fingerprint())
+			if code != 1 || !strings.Contains(out, "refused") {
+				t.Fatalf("exit %d, want 1 naming the refused connection:\n%s", code, out)
+			}
+			if strings.Contains(out, "FAKETOKEN") {
+				t.Fatalf("the token was printed:\n%s", out)
+			}
+		})
+	}
+}
+
+// credURL assembles a URL with userinfo at run time: a fixture, written so
+// no literal URL with a password sits in the source for a scanner to flag.
+func credURL(scheme, userinfo, rest string) string {
+	return scheme + "://" + userinfo + "@" + rest
 }

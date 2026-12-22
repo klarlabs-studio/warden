@@ -97,6 +97,13 @@ func reportStatusPublish(res service.StatusPublishResult, stdout, stderr io.Writ
 	case service.StatusPublishNoteChanged:
 		_, _ = fmt.Fprintf(stderr, "warden: the warden note for %s changed while %s was posted (%s); posted error over the success. Gate the commit again.\n",
 			short(res.Commit), res.Context, res.NoteNow)
+		if res.Detail != "" {
+			_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Detail)
+		}
+	case service.StatusPublishPostUnknown:
+		_, _ = fmt.Fprintf(stderr, "warden: the post of %s success for %s in %s ended without an answer: %s. "+
+			"The note was read again and is unchanged, so a success that landed is right; run the command again to be sure it is there.\n",
+			res.Context, short(res.Commit), where, res.Detail)
 	case service.StatusPublishStale:
 		_, _ = fmt.Fprintf(stderr, "warden: STALE STATUS: %s success on %s in %s stays, but the note it mirrored changed (%s), and posting error over it failed: %s. "+
 			"Overwrite it by hand or with a gate run of the commit; it is not retried.\n",

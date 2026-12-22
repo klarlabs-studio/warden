@@ -191,10 +191,23 @@ too, the `success` stays: the command says so, naming the commit, the status
 name and the note's new state, and never retries. Overwrite it by hand or with
 a gate run.
 
+Once the `success` post has started, an interruption (Ctrl-C, SIGTERM) no
+longer stops the run: the post may already be on the forge, so the re-read
+and any `error` post still happen, each under its own 30-second limit. A post
+cut off before the forge answered is reported as **unknown**, not refused:
+the note is read again, `error` is posted only if it changed, and otherwise
+the command exits 1 saying a success that landed is right. Every network call
+before the post has a time limit too (two minutes each), so a remote that
+hangs cannot hang a CI job.
+
+A remote URL can carry a token (`https://user:<token>@host/…`). The command
+never repeats it: not the URL, and not git's or ssh's own words about it,
+which are scrubbed of the URL's credentials before they reach a message.
+
 | Exit | Meaning |
 |---|---|
 | `0` | posted, and the remote note was unchanged after posting |
-| `1` | a check refused (nothing posted); the forge refused; or the note changed after posting |
+| `1` | a check refused (nothing posted); the forge refused; the note changed after posting; or the post's outcome is unknown |
 | `2` | bad invocation |
 
 The status still trusts the credential that posts it: anyone who can post a

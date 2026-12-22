@@ -72,6 +72,9 @@ func TestStatusPublish_ReportsEachOutcome(t *testing.T) {
 		{"note changed", with(func(r *service.StatusPublishResult) {
 			r.Outcome, r.NoteNow = service.StatusPublishNoteChanged, "replaced by note dddd"
 		}), 1, []string{"changed", "error", "replaced by note dddd"}, nil},
+		{"post unknown", with(func(r *service.StatusPublishResult) {
+			r.Outcome, r.Detail = service.StatusPublishPostUnknown, "the success post was cut off (context canceled); whether it reached the forge is unknown"
+		}), 1, []string{"unknown", "unchanged", "context canceled"}, []string{"refused"}},
 		{"stale", with(func(r *service.StatusPublishResult) {
 			r.Outcome, r.NoteNow, r.Detail = service.StatusPublishStale, "gone: the remote holds no warden notes", "HTTP 401"
 		}), 1, []string{"STALE", sha, "warden/gate", "gone", "HTTP 401", "not retried"}, nil},

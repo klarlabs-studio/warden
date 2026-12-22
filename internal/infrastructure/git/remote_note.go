@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -40,7 +42,7 @@ func (r *Repo) RemoteFetchURL(remote string) (string, error) {
 // not have is absent from the map. It writes nothing.
 func (r *Repo) LsRemote(ctx context.Context, url string, refs ...string) (map[string]string, error) {
 	if err := refuseOption(url); err != nil {
-		return nil, err
+		return nil, redactErr(err, url)
 	}
 	args := append([]string{"ls-remote", "--", url}, refs...)
 	out, err := r.runCtx(ctx, args...)
@@ -72,7 +74,7 @@ func (r *Repo) FetchPrivate(ctx context.Context, url, oid string) (ref string, r
 		return "", nil, fmt.Errorf("git: fetch %q: not a full object id", oid)
 	}
 	if err := refuseOption(url); err != nil {
-		return "", nil, err
+		return "", nil, redactErr(err, url)
 	}
 	ref, err = privateRefName()
 	if err != nil {
@@ -126,7 +128,10 @@ func privateRefName() (string, error) {
 	return fmt.Sprintf("%s%d-%s", PrivateRefPrefix, os.Getpid(), hex.EncodeToString(b[:])), nil
 }
 
-// runCtx is run, stopped when ctx is done.
+// runCtx is run, stopped when ctx is done. Its error never carries the
+// userinfo of a URL among args: git's error names its arguments, and git's
+// or ssh's stderr can name the URL, and an https remote can carry a token in
+// it (#523 review).
 func (r *Repo) runCtx(ctx context.Context, args ...string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -134,9 +139,60 @@ func (r *Repo) runCtx(ctx context.Context, args ...string) (string, error) {
 	cmd := gitCmd(r.Dir, args...)
 	c := exec.CommandContext(ctx, cmd.Path, cmd.Args[1:]...)
 	c.Dir, c.Env = cmd.Dir, cmd.Env
+	// A killed git can leave a child (ssh, a credential helper) holding its
+	// pipes; stop waiting for them soon after.
+	c.WaitDelay = 5 * time.Second
 	out, err := runCmd(c, args)
-	if ctxErr := ctx.Err(); ctxErr != nil && err != nil {
-		return "", errors.Join(ctxErr, err)
+	if err != nil {
+		err = redactErr(err, args...)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			err = errors.Join(ctxErr, err)
+		}
+		return "", err
 	}
-	return strings.TrimSpace(out), err
+	return strings.TrimSpace(out), nil
+}
+
+// schemeUserinfo matches the userinfo of any scheme://userinfo@ in a text.
+var schemeUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^/\s@'"]+@`)
+
+// redactErr is err with the userinfo of every URL in args removed from its
+// text, wherever it appears (git's own argument list, or ssh naming the
+// host as user:password@host), and any other scheme://userinfo@ masked.
+// The error chain is not kept: an unwrapped cause would still carry it.
+func redactErr(err error, args ...string) error {
+	if err == nil {
+		return nil
+	}
+	return errors.New(Redact(err.Error(), args...))
+}
+
+// Redact removes from s the userinfo of every URL in urls, and masks any
+// other scheme://userinfo@ it finds.
+func Redact(s string, urls ...string) string {
+	for _, u := range urls {
+		scheme, rest, ok := strings.Cut(u, "://")
+		if !ok {
+			continue // scp-like user@host:path carries a user name, never a secret
+		}
+		host, _, _ := strings.Cut(rest, "/")
+		at := strings.LastIndex(host, "@")
+		if at <= 0 {
+			continue
+		}
+		userinfo := host[:at]
+		_, pass, hasPass := strings.Cut(userinfo, ":")
+		// A bare user is a secret only over http(s), where a token can sit
+		// there; ssh://git@host names a user, and masking "git" everywhere
+		// would only garble the message.
+		web := strings.EqualFold(scheme, "https") || strings.EqualFold(scheme, "http")
+		if !hasPass && !web {
+			continue
+		}
+		s = strings.ReplaceAll(s, userinfo, "<redacted>")
+		if hasPass && pass != "" {
+			s = strings.ReplaceAll(s, pass, "<redacted>")
+		}
+	}
+	return schemeUserinfo.ReplaceAllString(s, "${1}<redacted>@")
 }

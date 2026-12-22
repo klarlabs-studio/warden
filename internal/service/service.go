@@ -61,6 +61,9 @@ type Service struct {
 	// caller's pin is judged on history warden has verified, not on grafts
 	// or replace refs in the clone.
 	verifiedAncestry bool
+	// statusLimits, when set, replaces the time limits of status publish's
+	// network calls: a test seam, nil in production.
+	statusLimits *statusLimits
 }
 
 // isAncestor reports whether a is b or an ancestor of b: over verified

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/infrastructure/git"
@@ -51,6 +52,10 @@ const (
 	// StatusPublishStale: the note changed, and posting error failed too:
 	// the success stays, and is stale.
 	StatusPublishStale StatusPublishOutcome = "note-changed-success-stale"
+	// StatusPublishPostUnknown: the success post was cut off (cancelled, or
+	// past its time limit), so whether it reached the forge is unknown; the
+	// note was unchanged when read again, so a success that landed is right.
+	StatusPublishPostUnknown StatusPublishOutcome = "post-unknown"
 )
 
 // StatusPublishResult says what a status publish did, and why.
@@ -111,7 +116,11 @@ func (s *Service) PublishStatus(ctx context.Context, opts StatusPublishOptions, 
 	if err != nil {
 		return StatusPublishResult{}, err
 	}
-	p := &statusPublish{s: s, ctx: ctx, res: StatusPublishResult{Commit: sha}}
+	lim := defaultStatusLimits
+	if s.statusLimits != nil {
+		lim = *s.statusLimits
+	}
+	p := &statusPublish{s: s, ctx: ctx, lim: lim, res: StatusPublishResult{Commit: sha}}
 	defer p.releaseAll()
 	return p.run(remote, opts, poster)
 }
@@ -121,6 +130,7 @@ func (s *Service) PublishStatus(ctx context.Context, opts StatusPublishOptions, 
 type statusPublish struct {
 	s        *Service
 	ctx      context.Context
+	lim      statusLimits
 	res      StatusPublishResult
 	url      string
 	releases []func()
@@ -138,9 +148,43 @@ func (p *statusPublish) refuse(why ...string) (StatusPublishResult, error) {
 	return p.res, nil
 }
 
+// statusLimits bound each network call, so a remote or forge that hangs
+// cannot hang the caller (a CI job). net is each ls-remote and fetch before
+// the post; post is the success post; confirm is the re-read after it, and
+// again the error post, each on its own.
+type statusLimits struct {
+	net, post, confirm time.Duration
+}
+
+var defaultStatusLimits = statusLimits{net: 2 * time.Minute, post: 30 * time.Second, confirm: 30 * time.Second}
+
+// withStatusLimits is s with other limits, for tests.
+func (s *Service) withStatusLimits(l statusLimits) *Service {
+	c := *s
+	c.statusLimits = &l
+	return &c
+}
+
+// netCtx is the context of one network call before the post.
+func (p *statusPublish) netCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(p.ctx, p.lim.net)
+}
+
+// detachedCtx is the context of one call after a post was attempted: the
+// success may be on the forge, so it must be confirmed even when the run
+// was interrupted. It is not cancelled with the run, only by its own limit.
+func (p *statusPublish) detachedCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(p.ctx), p.lim.confirm)
+}
+
+// lsRemote is LsRemote under ctx.
+func (p *statusPublish) lsRemote(ctx context.Context, refs ...string) (map[string]string, error) {
+	return p.s.repo.LsRemote(ctx, p.url, refs...)
+}
+
 // fetch fetches oid from the remote into a private ref released at the end.
-func (p *statusPublish) fetch(oid string) error {
-	_, release, err := p.s.repo.FetchPrivate(p.ctx, p.url, oid)
+func (p *statusPublish) fetch(ctx context.Context, oid string) error {
+	_, release, err := p.s.repo.FetchPrivate(ctx, p.url, oid)
 	if err != nil {
 		return err
 	}
@@ -164,7 +208,9 @@ func (p *statusPublish) run(remote string, opts StatusPublishOptions, poster Sta
 	// One ls-remote for everything this run reads from the remote, so the
 	// tip, the notes and the merge ref are one moment's answer.
 	mergeRef := git.MergeRefPrefix + sha
-	refs, err := p.s.repo.LsRemote(p.ctx, url, "HEAD", git.NotesRef, mergeRef)
+	ctx, cancel := p.netCtx()
+	refs, err := p.lsRemote(ctx, "HEAD", git.NotesRef, mergeRef)
+	cancel()
 	if err != nil {
 		return p.refuse(fmt.Sprintf("the remote %s cannot be read: %v", repo.Slug(), err))
 	}
@@ -184,7 +230,10 @@ func (p *statusPublish) run(remote string, opts StatusPublishOptions, poster Sta
 	if notes == "" {
 		return p.refuse("the remote holds no warden notes (" + git.NotesRef + ")")
 	}
-	if err := p.fetch(notes); err != nil {
+	ctx, cancel = p.netCtx()
+	err = p.fetch(ctx, notes)
+	cancel()
+	if err != nil {
 		return p.refuse(fmt.Sprintf("the remote's notes %s cannot be fetched: %v", shortSHA(notes), err))
 	}
 	obj, blob, err := p.s.repo.ReadNoteAt(notes, sha)
@@ -199,11 +248,22 @@ func (p *statusPublish) run(remote string, opts StatusPublishOptions, poster Sta
 		return p.refuse(why...)
 	}
 
-	if err := poster.PublishStatusTo(p.ctx, repo, sha, "success", p.res.Context, statusPublishDescription(obj.Record, blob)); err != nil {
+	// From here on the success may be on the forge.
+	postCtx, cancelPost := context.WithTimeout(p.ctx, p.lim.post)
+	err = poster.PublishStatusTo(postCtx, repo, sha, "success", p.res.Context, statusPublishDescription(obj.Record, blob))
+	cut := postCtx.Err() != nil
+	cancelPost()
+	switch {
+	case err != nil && !cut:
 		p.res.Outcome, p.res.Detail = StatusPublishForgeRefused, err.Error()
 		return p.res, nil
+	case err != nil:
+		// Cancelled or past its limit: the forge may have taken it. Not a
+		// refusal; confirm it like a post that answered.
+		p.res.Detail = "the success post was cut off (" + err.Error() + "); whether it reached the forge is unknown"
+		return p.confirm(poster, notes, blob, true)
 	}
-	return p.confirm(poster, notes, blob)
+	return p.confirm(poster, notes, blob, false)
 }
 
 // readStatusConfig reads status: from the trusted base (§2.6): the commit
@@ -219,7 +279,10 @@ func (p *statusPublish) readStatusConfig(pinned, tip string) string {
 		base, source = tip, "remote HEAD"
 	}
 	if _, found, err := p.s.repo.CommitAt(base); err != nil || !found || pinned == "" {
-		if err := p.fetch(base); err != nil {
+		ctx, cancel := p.netCtx()
+		err := p.fetch(ctx, base)
+		cancel()
+		if err != nil {
 			return fmt.Sprintf("the trusted base %s cannot be fetched from the remote: %v", shortSHA(base), err)
 		}
 	}
@@ -281,14 +344,25 @@ func (p *statusPublish) judge(rec *domain.RunRecord, opts StatusPublishOptions) 
 // confirm is §2.3: read the remote note again. Unchanged, the success
 // stands. Changed or gone, post error under the same context; if that fails
 // too, the success stays and the result says it is stale.
-func (p *statusPublish) confirm(poster StatusPoster, notes, blob string) (StatusPublishResult, error) {
-	now, changed := p.noteNow(notes, blob)
+//
+// unknown says the success post was cut off: unchanged, the outcome is then
+// StatusPublishPostUnknown, not posted. Both calls run detached from the
+// run's context, each under its own limit.
+func (p *statusPublish) confirm(poster StatusPoster, notes, blob string, unknown bool) (StatusPublishResult, error) {
+	readCtx, cancelRead := p.detachedCtx()
+	now, changed := p.noteNow(readCtx, notes, blob)
+	cancelRead()
 	if !changed {
 		p.res.Outcome = StatusPublishPosted
+		if unknown {
+			p.res.Outcome = StatusPublishPostUnknown
+		}
 		return p.res, nil
 	}
 	p.res.NoteNow = now
-	if err := poster.PublishStatusTo(p.ctx, p.res.Repo, p.res.Commit, "error", p.res.Context, StatusChangedDescription); err != nil {
+	errCtx, cancelErr := p.detachedCtx()
+	defer cancelErr()
+	if err := poster.PublishStatusTo(errCtx, p.res.Repo, p.res.Commit, "error", p.res.Context, StatusChangedDescription); err != nil {
 		p.res.Outcome, p.res.Detail = StatusPublishStale, err.Error()
 		return p.res, nil
 	}
@@ -300,8 +374,8 @@ func (p *statusPublish) confirm(poster StatusPoster, notes, blob string) (Status
 // is still blob. A note that cannot be read again is not known to be
 // unchanged, so it counts as changed: the status must never stand on a
 // check that could not be repeated.
-func (p *statusPublish) noteNow(notes, blob string) (now string, changed bool) {
-	refs, err := p.s.repo.LsRemote(p.ctx, p.url, git.NotesRef)
+func (p *statusPublish) noteNow(ctx context.Context, notes, blob string) (now string, changed bool) {
+	refs, err := p.lsRemote(ctx, git.NotesRef)
 	if err != nil {
 		return "could not be read again: " + err.Error(), true
 	}
@@ -312,7 +386,7 @@ func (p *statusPublish) noteNow(notes, blob string) (now string, changed bool) {
 	case notes:
 		return "", false
 	}
-	if err := p.fetch(current); err != nil {
+	if err := p.fetch(ctx, current); err != nil {
 		return "could not be fetched again: " + err.Error(), true
 	}
 	obj, again, err := p.s.repo.ReadNoteAt(current, p.res.Commit)

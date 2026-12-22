@@ -32,8 +32,11 @@ All notable changes to warden are documented here. The format follows
   remote default branch's current tip (or `--trusted-anchor`), never from
   the commit. It writes nothing to the remote. After posting it reads the
   note again and posts `error` over the success if the note changed or
-  cannot be read again. Exit 0 posted, 1 refused or not confirmed, 2 bad
-  invocation.
+  cannot be read again; an interruption after the post has started does
+  not stop that, and a post cut off before the forge answered is reported
+  as unknown, not refused. Every network call has a time limit, and a
+  token in the remote's URL is never printed. Exit 0 posted, 1 refused or
+  not confirmed, 2 bad invocation.
 
 - **A watcher says what it is doing before its first snapshot (#508).**
   `warden watch --staged` (and live container watching) held the worktree's

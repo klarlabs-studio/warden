@@ -257,6 +257,7 @@ never posts under a name only the commit asked for.
 | 1 | the forge refused the status |
 | 1 | the note changed after posting (`error` was posted) |
 | 1 | the note changed and posting `error` failed too: the `success` stays, and the message says so (§2.3) |
+| 1 | the `success` post was cut off (interrupted, or past its time limit), so whether it landed is unknown; the note was read again and is unchanged (added in review, #523) |
 | 2 | bad invocation |
 
 A caller that retries needs the exit code, not a warning.

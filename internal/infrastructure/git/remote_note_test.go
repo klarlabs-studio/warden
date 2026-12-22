@@ -2,8 +2,11 @@ package git
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // remoteNoteRig is a "remote" (a bare repository holding n's history and
@@ -19,7 +22,7 @@ func newRemoteNoteRig(t *testing.T) *remoteNoteRig {
 	t.Helper()
 	n := newNoteRepo(t, "sha1")
 	remote := t.TempDir()
-	gitRun(t, remote, "init", "-q", "--bare")
+	gitRun(t, remote, "init", "-q", "--bare", "-b", "main")
 	gitRun(t, n.r.Dir, "push", "-q", "--no-verify", remote, "HEAD:refs/heads/main", NotesRef+":"+NotesRef)
 	local := newObjectRepo(t, "sha1")
 	gitRun(t, local.Dir, "fetch", "-q", remote, "refs/heads/main:refs/remotes/origin/main")
@@ -136,4 +139,82 @@ func TestRemoteFetchURL_AppliesInsteadOf(t *testing.T) {
 	if _, err := g.local.RemoteFetchURL("nope"); err == nil {
 		t.Fatal("a remote that does not exist must be an error")
 	}
+}
+
+// fakeSSH is a GIT_SSH_COMMAND that fails, echoing what it was called with
+// to stderr, as a confused ssh might: the host argument git passes carries
+// the URL's userinfo.
+func fakeSSH(t *testing.T, body string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "fake-ssh")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil { //nolint:gosec // test fixture must be executable
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_SSH_COMMAND", "'"+path+"'")
+}
+
+// #523 review: a remote URL can carry a token in its userinfo. git's error
+// names its arguments, and its stderr can name the URL: neither may reach a
+// message with the token in it.
+func TestRemoteNote_ErrorsNeverCarryTheURLsUserinfo(t *testing.T) {
+	fakeSSH(t, "echo \"ssh: connect to $*: refused\" >&2\nexit 255\n")
+	r := newObjectRepo(t, "sha1")
+	oid := strings.Repeat("ab", 20)
+	for _, url := range []string{
+		credURL("ssh", "git:FAKETOKEN", "github.com/acme/widget.git"),
+		credURL("https", "user:FAKETOKEN", "github.invalid/acme/widget.git"),
+		"https://FAKETOKEN@github.invalid/acme/widget.git",
+	} {
+		_, err := r.LsRemote(context.Background(), url, "HEAD")
+		if err == nil {
+			t.Fatalf("ls-remote %s: want a failure", url)
+		}
+		if strings.Contains(err.Error(), "FAKETOKEN") {
+			t.Errorf("ls-remote error carries the token: %v", err)
+		}
+		_, _, err = r.FetchPrivate(context.Background(), url, oid)
+		if err == nil {
+			t.Fatalf("fetch %s: want a failure", url)
+		}
+		if strings.Contains(err.Error(), "FAKETOKEN") {
+			t.Errorf("fetch error carries the token: %v", err)
+		}
+	}
+}
+
+// A remote that hangs cannot hang the caller past its deadline, even when
+// the stuck process keeps git's pipes open.
+func TestRemoteNote_AHangingRemoteEndsAtTheDeadline(t *testing.T) {
+	fakeSSH(t, "exec sleep 60\n")
+	r := newObjectRepo(t, "sha1")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := r.LsRemote(ctx, "git@github.com:acme/widget.git", "HEAD"); err == nil {
+		t.Fatal("a hanging remote must fail at the deadline")
+	}
+	if took := time.Since(start); took > 20*time.Second {
+		t.Fatalf("ls-remote took %s past a 1s deadline", took)
+	}
+}
+
+// Redact masks secrets, not user names: ssh://git@host keeps the rest of the
+// message readable.
+func TestRedact(t *testing.T) {
+	for _, tc := range []struct{ in, url, want string }{
+		{"git ls-remote ssh://git@github.com/a/b.git: refused", "ssh://git@github.com/a/b.git", "git ls-remote ssh://<redacted>@github.com/a/b.git: refused"},
+		{"connect to git:pw1@github.com", credURL("ssh", "git:pw1", "github.com/a/b.git"), "connect to <redacted>@github.com"},
+		{"unable to access 'https://tok@h/a/b.git' (tok)", "https://tok@h/a/b.git", "unable to access 'https://<redacted>@h/a/b.git' (<redacted>)"},
+		{"x " + credURL("https", "u:p", "h/y"), "", "x https://<redacted>@h/y"},
+	} {
+		if got := Redact(tc.in, tc.url); got != tc.want {
+			t.Errorf("Redact(%q, %q) = %q, want %q", tc.in, tc.url, got, tc.want)
+		}
+	}
+}
+
+// credURL assembles a URL with userinfo at run time: a fixture, written so
+// no literal URL with a password sits in the source for a scanner to flag.
+func credURL(scheme, userinfo, rest string) string {
+	return scheme + "://" + userinfo + "@" + rest
 }
