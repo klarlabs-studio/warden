@@ -15,8 +15,13 @@ All notable changes to warden are documented here. The format follows
     `trusted_keys`, never from the head it judges.
   - Single-commit `verify` uses the committed roster.
   - A pinned `--key` replaces the roster, retired keys included.
+  - `attest` and `reattest` apply the same rule. Before this, `reattest`,
+    run from a machine without the retired key, replaced original notes that
+    were still within the key's bound, and a replaced push tip lost the span
+    covering the commits below it. A roster with only `retired_keys` now
+    counts as a roster there too.
   - The `tree` and `equivalent` proof keys still judge against the keys they
-    are given, without the retired keys.
+    are given, without the retired keys (#501; fails closed).
 - **Reports name the trust anchor (#489, ADR 0014 §7).**
   - `audit --format json`, `axi` and MCP's audit output gain `trust_anchor` (`roster`, `pins` or `none`), `anchor_keys` and `retired_keys` per report; audit JSON also gains `anchor_at`.
   - `fleet` reports `trust_anchor` per repository and counts adopted repositories without one in `no_anchor`, naming them in its text output.

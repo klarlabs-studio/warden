@@ -128,12 +128,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	trusted, fromRoster := resolveTrustedKeys(svc, *keys)
 	retired := 0
 	if fromRoster {
-		// The roster's retired keys vouch within their bound (#497); pinned
-		// keys replace the roster, retired keys included.
-		if cfg, cerr := svc.Config(); cerr == nil && len(cfg.RetiredKeys) > 0 {
-			retired = len(cfg.RetiredKeys)
-			svc = svc.WithRetiredKeys(cfg.RetiredKeys)
-		}
+		svc, retired = withRosterRetired(svc)
 	}
 	var res service.VerifyResult
 	switch {
@@ -262,6 +257,17 @@ func resolveTrustedKeys(svc *service.Service, keyFlag string) (keys []string, fr
 		return nil, false
 	}
 	return cfg.TrustedKeys, true
+}
+
+// withRosterRetired returns svc judging the committed roster's retired keys
+// within their bound (ADR 0014 §3, #497), and how many there are. Only for a
+// roster-mode verify: pinned keys replace the roster, retired keys included.
+func withRosterRetired(svc *service.Service) (judged *service.Service, retired int) {
+	cfg, err := svc.Config()
+	if err != nil || len(cfg.RetiredKeys) == 0 {
+		return svc, 0
+	}
+	return svc.WithRetiredKeys(cfg.RetiredKeys), len(cfg.RetiredKeys)
 }
 
 // runVerifyRange gates a BASE..HEAD range: it exits 0 only when every commit

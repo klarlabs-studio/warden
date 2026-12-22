@@ -93,4 +93,15 @@ func TestGoldenFleet_ARetiredKeyVouchesUpToLastSigned(t *testing.T) {
 			t.Errorf("%v exited %d (%s):\n%s", tc.args, code, tc.why, out)
 		}
 	}
+	// attest's statement says what verify says (#500): within the bound the
+	// signer is trusted, past it not.
+	for sha, want := range map[string]bool{firstTip: true, secondTip: false} {
+		out, code := g.wardenEnv(env, "attest", "--commit", sha)
+		if code != 0 {
+			t.Fatalf("attest %s exited %d:\n%s", sha[:12], code, out)
+		}
+		if got := regexp.MustCompile(`"trusted":\s*true`).MatchString(out); got != want {
+			t.Errorf("attest %s: trusted=%v, want %v:\n%s", sha[:12], got, want, out)
+		}
+	}
 }
