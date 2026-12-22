@@ -267,6 +267,9 @@ func axiAuditReport(report func(string) (domain.AuditReport, error), args []stri
 		"affected":      t.Affected,
 		"not_rechecked": t.NotRechecked,
 		"reattestable":  len(rep.Reattestable()),
+		"trust_anchor":  rep.Anchor.Name(),
+		"anchor_keys":   len(rep.Anchor.Keys),
+		"retired_keys":  len(rep.Anchor.Retired),
 		"commits":       commits,
 	})
 }

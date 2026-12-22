@@ -55,8 +55,15 @@ func cmdAudit(args []string, stdout, stderr io.Writer) int {
 // delivery-layer projection of AuditReport with snake_case field names an
 // auditor's tooling can consume, decoupled from the domain struct.
 type auditExport struct {
-	Branch      string        `json:"branch"`
-	Adoption    string        `json:"adoption"`
+	Branch   string `json:"branch"`
+	Adoption string `json:"adoption"`
+	// TrustAnchor is what signers were judged against (ADR 0014 §7):
+	// "roster", "pins" or "none"; AnchorKeys and RetiredKeys count it, and
+	// AnchorAt is the commit the roster was read at.
+	TrustAnchor string        `json:"trust_anchor"`
+	AnchorKeys  int           `json:"anchor_keys"`
+	RetiredKeys int           `json:"retired_keys,omitempty"`
+	AnchorAt    string        `json:"anchor_at,omitempty"`
 	GeneratedAt string        `json:"generated_at"`
 	Summary     auditSummary  `json:"summary"`
 	Commits     []auditCommit `json:"commits"`
@@ -130,6 +137,10 @@ func printAuditJSON(stdout, stderr io.Writer, r domain.AuditReport) int {
 	export := auditExport{
 		Branch:      r.Branch,
 		Adoption:    r.Adoption,
+		TrustAnchor: r.Anchor.Name(),
+		AnchorKeys:  len(r.Anchor.Keys),
+		RetiredKeys: len(r.Anchor.Retired),
+		AnchorAt:    r.Anchor.At,
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
 		Summary: auditSummary{
 			Verified: t.Verified, Defective: t.Defective, Unverified: t.Unverified,

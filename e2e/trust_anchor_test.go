@@ -72,6 +72,9 @@ func TestGoldenFleet_ARosterJudgesTheSigner(t *testing.T) {
 	}
 
 	got := g.classify()
+	if got.TrustAnchor != "roster" {
+		t.Errorf("fleet trust_anchor = %q, want roster: the repository commits one (ADR 0014 §7)", got.TrustAnchor)
+	}
 	if got.Untrusted < 2 || got.Bypassed != 0 {
 		t.Errorf("fleet: untrusted = %d, bypassed = %d; want the tip and its span untrusted, nothing bypassed (%+v)", got.Untrusted, got.Bypassed, got)
 	}
@@ -93,6 +96,12 @@ func TestGoldenFleet_DoctorFailsClosedOnTheAnchor(t *testing.T) {
 
 	if out, code := g.warden("doctor", "--ci"); code != 0 || !strings.Contains(out, "signers not judged: no trusted_keys roster and no --key") {
 		t.Errorf("without an anchor doctor runs and says it did not judge signers (exit %d):\n%s", code, out)
+	}
+	if got := g.classify(); got.TrustAnchor != "none" {
+		t.Errorf("fleet trust_anchor = %q, want none: flagged, not failed (ADR 0014 §7)", got.TrustAnchor)
+	}
+	if out, code := g.warden("fleet", "status", g.dir); code != 0 || !strings.Contains(out, "1 without a trust anchor (signers not judged): ") {
+		t.Errorf("fleet must name the repository without an anchor and still exit 0 (exit %d):\n%s", code, out)
 	}
 	if out, code := g.warden("doctor", "--ci", "--require-anchor"); code != 1 || !strings.Contains(out, "no trust anchor") {
 		t.Errorf("--require-anchor with no anchor: exit %d, want 1 (could not run)\n%s", code, out)

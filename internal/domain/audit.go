@@ -288,6 +288,15 @@ func (a TrustAnchor) Judges() bool {
 	return a.Source != AnchorNone && a.Source != "" && (len(a.Keys) > 0 || len(a.Retired) > 0)
 }
 
+// Name is the anchor as reports name it (ADR 0014 §7): "roster", "pins" or
+// "none". An anchor that judges nobody is "none", whatever its source says.
+func (a TrustAnchor) Name() string {
+	if !a.Judges() {
+		return string(AnchorNone)
+	}
+	return string(a.Source)
+}
+
 // Noun names the anchor in a refusal: "roster" or "pinned keys".
 func (a TrustAnchor) Noun() string {
 	if a.Source == AnchorPins {

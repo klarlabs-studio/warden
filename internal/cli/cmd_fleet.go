@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/service"
@@ -76,6 +77,10 @@ type fleetReport struct {
 	// Stalled counts repos carrying a .warden.yaml that were never adopted — the
 	// actionable subset of Skipped, since someone already intended to gate them.
 	Stalled int `json:"stalled"`
+	// NoAnchor counts adopted repositories with no trust anchor: no
+	// trusted_keys roster at the audited tip, so their signers are not judged
+	// (ADR 0014 §7). Flagged, never failed: having no roster is an opt-out.
+	NoAnchor int `json:"no_anchor"`
 	// Commits is the total examined since adoption across adopted repos.
 	Commits int `json:"commits"`
 	// Verified carries a note; Bypassed has none and none is recoverable;
@@ -163,6 +168,9 @@ type fleetRepo struct {
 	Defective int `json:"defective"`
 	// Untrusted: see fleetReport.Untrusted.
 	Untrusted int `json:"untrusted"`
+	// TrustAnchor is what this repository's signers were judged against:
+	// "roster" (its own, at the tip) or "none". fleet takes no pins.
+	TrustAnchor string `json:"trust_anchor,omitempty"`
 	// NeverPushed reports that the repo itself has no remote-tracking ref, which
 	// is why Unpushed is non-zero.
 	NeverPushed bool `json:"never_pushed,omitempty"`
@@ -234,6 +242,9 @@ func surveyFleet(paths []string, branch string) fleetReport {
 			continue
 		}
 		rep.Adopted++
+		if r.TrustAnchor == string(domain.AnchorNone) {
+			rep.NoAnchor++
+		}
 		rep.Commits += r.Commits
 		rep.Verified += r.Verified
 		rep.Covered += r.Covered
@@ -274,6 +285,7 @@ func surveyRepo(path, branch string) fleetRepo {
 		return r
 	}
 	r.Adopted = true
+	r.TrustAnchor = report.Anchor.Name()
 	r.Branch = report.Branch
 	r.NeverPushed = report.NeverPushed
 	r.Commits = len(report.Commits)
@@ -325,6 +337,12 @@ func printFleet(w io.Writer, rep fleetReport) {
 		_, _ = fmt.Fprintf(w, " (%d configured but never adopted)", rep.Stalled)
 	}
 	_, _ = fmt.Fprintln(w)
+	if rep.NoAnchor > 0 {
+		// Flagged, not failed (ADR 0014 §7): a repository without a roster
+		// opted out of judging signers, and saying which ones keeps a green
+		// rollup from reading as a trust check it never made.
+		_, _ = fmt.Fprintf(w, "%d without a trust anchor (signers not judged): %s\n", rep.NoAnchor, strings.Join(noAnchorNames(rep), ", "))
+	}
 	if rep.Commits > 0 {
 		_, _ = fmt.Fprintf(w, "%d commits since adoption: %d verified", rep.Commits, rep.Verified)
 		if rep.Covered > 0 {
@@ -348,7 +366,7 @@ func printFleet(w io.Writer, rep fleetReport) {
 			_, _ = fmt.Fprintf(w, ", %d with a defective note", rep.Defective)
 		}
 		if rep.Untrusted > 0 {
-			_, _ = fmt.Fprintf(w, ", %d untrusted (pushed under a note that fails)", rep.Untrusted)
+			_, _ = fmt.Fprintf(w, ", %d untrusted (gated, but no signer the trust anchor names proves it)", rep.Untrusted)
 		}
 		_, _ = fmt.Fprint(w, "\n\n")
 	} else {
@@ -403,6 +421,18 @@ func printFleet(w io.Writer, rep fleetReport) {
 		_, _ = fmt.Fprintln(w, "\nReattestable commits were gated under a different commit id (a squash-merge")
 		_, _ = fmt.Fprintln(w, "unbound the note). They are NOT bypasses; `warden reattest --all` rebinds them.")
 	}
+}
+
+// noAnchorNames lists the adopted repositories with no trust anchor, by name.
+func noAnchorNames(rep fleetReport) []string {
+	var names []string
+	for i := range rep.Repos {
+		if rep.Repos[i].Adopted && rep.Repos[i].TrustAnchor == string(domain.AnchorNone) {
+			names = append(names, filepath.Base(rep.Repos[i].Path))
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 // round1 rounds to one decimal place, so a rate reads as 12.5 rather than

@@ -36,3 +36,14 @@ func TestSignatureDefectReachesMCPOutputs(t *testing.T) {
 		t.Errorf("counts = %+v", a)
 	}
 }
+
+// ADR 0014 §7: the MCP audit output names the trust anchor per report.
+func TestTrustAnchorReachesMCPOutputs(t *testing.T) {
+	a := newAuditOutput(domain.AuditReport{Anchor: domain.TrustAnchor{Source: domain.AnchorPins, Keys: []string{"k"}}})
+	if a.TrustAnchor != "pins" || a.AnchorKeys != 1 {
+		t.Errorf("trust anchor = %q/%d, want pins/1", a.TrustAnchor, a.AnchorKeys)
+	}
+	if b := newAuditOutput(domain.AuditReport{}); b.TrustAnchor != "none" {
+		t.Errorf("no anchor = %q, want none", b.TrustAnchor)
+	}
+}
