@@ -32,7 +32,8 @@ type FeedbackStatusOutput struct {
 	// says why not, or what to bear in mind (an expired prediction).
 	Diagnostics   bool   `json:"diagnostics"`
 	FreshnessNote string `json:"freshness_note,omitempty"`
-	// Document is the warden.feedback/v1 document with freshness filled in.
+	// Document is the feedback document with freshness filled in:
+	// warden.feedback/v1, or v2 while the watcher has no snapshot yet (#508).
 	Document *domain.FeedbackDocument `json:"document,omitempty"`
 }
 
