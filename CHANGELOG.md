@@ -8,6 +8,25 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **A watcher says what it is doing before its first snapshot (#508).**
+  `warden watch --staged` (and live container watching) held the worktree's
+  lock but wrote no feedback document until it had checked a snapshot. A
+  watcher that could not read the worktree (a corrupt index, a configuration
+  that does not parse) kept running, said so once on stderr, and
+  `feedback status` reported no background feedback at all. The watcher now
+  writes its document as soon as it holds the lock: `starting`, then
+  `blocked` with the reason when the worktree or its snapshot cannot be
+  read, refreshed on every heartbeat. The reader reports such a document as
+  `no_snapshot` and judges it without computing a snapshot itself, so the
+  watcher's reason is what you see. Diagnostics are withheld, as for any
+  document that does not describe the worktree.
+  - This document is `warden.feedback/v2`, written only while there is no
+    snapshot; every document with a snapshot is `warden.feedback/v1`,
+    unchanged. warden 0.49.0 and earlier read every v1 document as before
+    and refuse a v2 one by its schema (`feedback status` exits 1), where
+    they used to say there was no feedback. See
+    [before the first snapshot](docs/background-feedback.md#before-the-first-snapshot).
+
 - **`--retired-key` for the commit key, `verify --range` and `attest`
   (#503).** A caller that pins its signers could pass a retired key only to
   the `tree` and `equivalent` proof keys (#501). With a pinned `--key`, the

@@ -27,6 +27,14 @@ import (
 // FeedbackSchema identifies version 1 of the document.
 const FeedbackSchema = "warden.feedback/v1"
 
+// FeedbackSchemaV2 identifies version 2, a superset of version 1 that adds
+// the document a producer writes before it has taken a snapshot (#508): no
+// snapshot, no steps, a state of starting, pending, blocked or stopped, and
+// the reason in message. A producer writes version 1 whenever the document
+// has a snapshot, so a version 1 reader still reads every document it could
+// before, and refuses only the new one, by its schema.
+const FeedbackSchemaV2 = "warden.feedback/v2"
+
 // FeedbackHeartbeatInterval is how often a running producer refreshes
 // producer.heartbeat_at. A reader treats a heartbeat older than
 // FeedbackProducerTimeout as a producer that is gone.
@@ -66,6 +74,9 @@ const (
 	// FeedbackStopped: the producer exited cleanly. Steps keep what it last
 	// observed for the snapshot; none is still running.
 	FeedbackStopped FeedbackState = "stopped"
+	// FeedbackStarting: the producer is running but has not taken its first
+	// snapshot yet. Version 2 only.
+	FeedbackStarting FeedbackState = "starting"
 )
 
 // FeedbackStepStatus is one step's status within the snapshot.
@@ -102,6 +113,10 @@ const (
 	FreshnessProducerGone FeedbackFreshness = "producer_gone"
 	// FreshnessExpired: a passing step's staged prediction is past its TTL.
 	FreshnessExpired FeedbackFreshness = "expired"
+	// FreshnessNoSnapshot: the producer is alive (or stopped cleanly) but has
+	// observed no snapshot, so the document carries no results at all; its
+	// state and message say why. Version 2 only.
+	FreshnessNoSnapshot FeedbackFreshness = "no_snapshot"
 )
 
 // FeedbackFindingSource says where a finding came from.
@@ -213,22 +228,31 @@ func NewFeedbackSnapshot(tree, base, branch, configurationDigest, environmentDig
 	}
 }
 
-// ErrInvalidFeedback marks a document that is not a valid warden.feedback/v1.
+// HasSnapshot reports whether the document names a snapshot. Only a version
+// 2 document may name none.
+func (d FeedbackDocument) HasSnapshot() bool { return d.Snapshot != (FeedbackSnapshot{}) }
+
+// ErrInvalidFeedback marks a document that is not a valid warden.feedback/v1
+// or v2.
 var ErrInvalidFeedback = errors.New("invalid feedback document")
 
-// Validate checks the document against the v1 contract.
+// Validate checks the document against its schema's contract: version 1,
+// which always names a snapshot, or version 2's document before a snapshot.
 func (d FeedbackDocument) Validate() error {
 	invalid := func(format string, args ...any) error {
 		return fmt.Errorf("%w: %s", ErrInvalidFeedback, fmt.Sprintf(format, args...))
 	}
-	if d.Schema != FeedbackSchema {
-		return invalid("schema %q, want %q", d.Schema, FeedbackSchema)
+	if d.Schema != FeedbackSchema && d.Schema != FeedbackSchemaV2 {
+		return invalid("schema %q, want %q or %q", d.Schema, FeedbackSchema, FeedbackSchemaV2)
 	}
 	if d.Mode != FeedbackModeStaged && d.Mode != FeedbackModeLive {
 		return invalid("unknown mode %q", d.Mode)
 	}
 	if d.Producer.PID <= 0 || d.Producer.StartedAt.IsZero() || d.Producer.HeartbeatAt.IsZero() {
 		return invalid("producer must name a pid, a start time and a heartbeat")
+	}
+	if d.Schema == FeedbackSchemaV2 {
+		return d.validateBeforeSnapshot(invalid)
 	}
 	switch d.State {
 	case FeedbackIdle, FeedbackPending, FeedbackRunning, FeedbackComplete, FeedbackBlocked, FeedbackStopped:
@@ -255,6 +279,23 @@ func (d FeedbackDocument) Validate() error {
 			return invalid("step %q listed twice", step.Step)
 		}
 		seen[step.Step] = true
+	}
+	return nil
+}
+
+// validateBeforeSnapshot checks a version 2 document: the producer has taken
+// no snapshot, so it may say only what it is doing and why, never a result.
+func (d FeedbackDocument) validateBeforeSnapshot(invalid func(string, ...any) error) error {
+	switch d.State {
+	case FeedbackStarting, FeedbackPending, FeedbackBlocked, FeedbackStopped:
+	default:
+		return invalid("state %q needs a snapshot", d.State)
+	}
+	if d.State == FeedbackBlocked && strings.TrimSpace(d.Message) == "" {
+		return invalid("a blocked producer must say why")
+	}
+	if d.HasSnapshot() || len(d.Steps) > 0 || d.EvaluatedAt != nil || d.Freshness != "" {
+		return invalid("%s names no snapshot, so it carries no snapshot part, step, evaluation or freshness", FeedbackSchemaV2)
 	}
 	return nil
 }
@@ -298,11 +339,22 @@ type FeedbackObservation struct {
 //  3. stale_environment: the producer saw the environment change.
 //  4. expired: a passing step's staged prediction is past its expiry.
 //  5. current.
+//
+// A document with no snapshot (version 2) carries no results: it is
+// producer_gone under rule 2, and otherwise no_snapshot.
 func (d FeedbackDocument) ComputeFreshness(obs FeedbackObservation) FeedbackFreshness {
+	producerGone := d.State != FeedbackStopped && (!obs.ProducerAlive || obs.Now.Sub(d.Producer.HeartbeatAt) > FeedbackProducerTimeout)
+	if !d.HasSnapshot() {
+		// It claimed no snapshot, so no snapshot can have moved under it.
+		if producerGone {
+			return FreshnessProducerGone
+		}
+		return FreshnessNoSnapshot
+	}
 	if obs.CurrentSnapshotID != d.Snapshot.ID {
 		return FreshnessStaleSnapshot
 	}
-	if d.State != FeedbackStopped && (!obs.ProducerAlive || obs.Now.Sub(d.Producer.HeartbeatAt) > FeedbackProducerTimeout) {
+	if producerGone {
 		return FreshnessProducerGone
 	}
 	if d.Freshness == FreshnessStaleEnvironment {

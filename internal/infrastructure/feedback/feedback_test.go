@@ -377,14 +377,51 @@ func (f recorderFixture) read(t *testing.T) domain.FeedbackDocument {
 	return doc
 }
 
-func TestRecorderWritesNothingBeforeASnapshot(t *testing.T) {
+// Before its first snapshot a watcher says what it is doing (#508): a
+// warden.feedback/v2 document with no snapshot, which an older reader refuses
+// by its schema. From the first snapshot on, the document is v1 again.
+func TestRecorderSaysWhatItIsDoingBeforeASnapshot(t *testing.T) {
 	f := newRecorderFixture(t)
-	f.rec.Paused("waiting")
+	f.rec.Start()
+	expect := func(state domain.FeedbackState, message, schema string) domain.FeedbackDocument {
+		t.Helper()
+		doc := f.read(t)
+		if doc.State != state || doc.Message != message || doc.Schema != schema {
+			t.Fatalf("document: state %q, message %q, schema %q; want %q, %q, %q", doc.State, doc.Message, doc.Schema, state, message, schema)
+		}
+		return doc
+	}
+	expect(domain.FeedbackStarting, "", domain.FeedbackSchemaV2)
+
+	f.rec.Unrecorded("the snapshot could not be taken: index file corrupt")
+	expect(domain.FeedbackBlocked, "the snapshot could not be taken: index file corrupt", domain.FeedbackSchemaV2)
 	if err := f.rec.Heartbeat(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(f.path); !os.IsNotExist(err) {
-		t.Fatal("a document without a snapshot was written")
+	expect(domain.FeedbackBlocked, "the snapshot could not be taken: index file corrupt", domain.FeedbackSchemaV2)
+
+	f.rec.Paused("waiting")
+	expect(domain.FeedbackPending, "waiting", domain.FeedbackSchemaV2)
+
+	f.rec.Begin(context.Background(), f.snap, []domain.StepName{"test"})
+	doc := expect(domain.FeedbackRunning, "", domain.FeedbackSchema)
+	if doc.Snapshot != f.snap {
+		t.Fatalf("snapshot %+v", doc.Snapshot)
+	}
+	// Once a snapshot is known, a later failure to take one leaves the
+	// document describing the last one: the reader reports it stale.
+	f.rec.Unrecorded("the snapshot could not be taken: again")
+	expect(domain.FeedbackRunning, "", domain.FeedbackSchema)
+}
+
+func TestRecorderStopsBeforeASnapshot(t *testing.T) {
+	f := newRecorderFixture(t)
+	f.rec.Start()
+	if err := f.rec.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if doc := f.read(t); doc.State != domain.FeedbackStopped || doc.Schema != domain.FeedbackSchemaV2 {
+		t.Fatalf("state %q schema %q", doc.State, doc.Schema)
 	}
 }
 
