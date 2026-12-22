@@ -28,11 +28,7 @@ import (
 // branch.
 func (s *Service) recheckObstacles(target string, rec *domain.RunRecord, trustedKeys []string, anchor *declAnchor) []string {
 	return s.recheckObstaclesBy(target, rec, anchor, func(a declAnchor) (signerJudge, error) {
-		trusted, err := s.recheckTrust(trustedKeys, a)
-		if err != nil {
-			return nil, err
-		}
-		return func(r *domain.RunRecord, _ string) bool { return trusted(r) }, nil
+		return s.recheckTrust(trustedKeys, a)
 	})
 }
 
@@ -115,17 +111,21 @@ func (s *Service) anchorOrDefault(anchor *declAnchor) (declAnchor, error) {
 }
 
 // recheckTrust is who may sign a rechecked note and the original it
-// carries: the caller's pins, or else the roster committed at the anchor.
-func (s *Service) recheckTrust(trustedKeys []string, a declAnchor) (func(*domain.RunRecord) bool, error) {
-	keys := trustedKeys
-	if len(keys) == 0 {
-		roster, err := s.TrustedKeysAt(a.sha)
-		if err != nil {
-			return nil, fmt.Errorf("cannot read the roster at %s: %w", a.name, err)
-		}
-		keys = roster
+// carries: the caller's pins, or else the roster committed at the anchor,
+// whose retired keys vouch within their bound (ADR 0014 §3, #500), each
+// signer judged at its own commit.
+func (s *Service) recheckTrust(trustedKeys []string, a declAnchor) (signerJudge, error) {
+	if len(trustedKeys) > 0 {
+		return judgeKeys(trustedKeys), nil
 	}
-	return func(r *domain.RunRecord) bool { return len(keys) > 0 && keyTrusted(r, keys) }, nil
+	roster, retired, err := s.RosterAt(a.sha)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the roster at %s: %w", a.name, err)
+	}
+	if len(roster) == 0 && len(retired) == 0 {
+		return func(*domain.RunRecord, string) bool { return false }, nil
+	}
+	return s.anchorJudge(domain.TrustAnchor{Keys: roster, Retired: retired}), nil
 }
 
 // sourceObstacles checks the carried original against the note object it

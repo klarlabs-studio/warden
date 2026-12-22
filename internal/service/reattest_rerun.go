@@ -180,7 +180,7 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 	if err != nil || note == nil {
 		return ReattestResult{}, fmt.Errorf("the re-run passed but its note cannot be read back: %v", err)
 	}
-	if obstacles := s.recheckObstacles(target, note, s.reattestTrustSet(), nil); len(obstacles) > 0 {
+	if obstacles := s.reattestRecheckObstacles(target, note); len(obstacles) > 0 {
 		return ReattestResult{}, fmt.Errorf("the rechecked note written for %s does not hold: %v", shortSHA(target), obstacles)
 	}
 	return ReattestResult{Target: target, Source: source, Wrote: true, Rechecked: plan.steps}, nil

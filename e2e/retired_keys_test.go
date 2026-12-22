@@ -77,4 +77,31 @@ func TestGoldenFleet_ARetiredKeyVouchesUpToLastSigned(t *testing.T) {
 	if !strings.Contains(out, "(1 trusted, 1 retired)") {
 		t.Errorf("the anchor line must count the retired key:\n%s", out)
 	}
+
+	// verify agrees with doctor about both commits (#497), and pinned keys
+	// replace the roster, retired keys included.
+	for _, tc := range []struct {
+		args []string
+		ok   bool
+		why  string
+	}{
+		{[]string{"verify", "--commit", firstTip}, true, "within the bound, as doctor says"},
+		{[]string{"verify", "--commit", secondTip}, false, "past the bound, as doctor says"},
+		{[]string{"verify", "--key", newFP, "--commit", firstTip}, false, "a pinned --key ignores retired_keys"},
+	} {
+		if out, code := g.wardenEnv(env, tc.args...); (code == 0) != tc.ok {
+			t.Errorf("%v exited %d (%s):\n%s", tc.args, code, tc.why, out)
+		}
+	}
+	// attest's statement says what verify says (#500): within the bound the
+	// signer is trusted, past it not.
+	for sha, want := range map[string]bool{firstTip: true, secondTip: false} {
+		out, code := g.wardenEnv(env, "attest", "--commit", sha)
+		if code != 0 {
+			t.Fatalf("attest %s exited %d:\n%s", sha[:12], code, out)
+		}
+		if got := regexp.MustCompile(`"trusted":\s*true`).MatchString(out); got != want {
+			t.Errorf("attest %s: trusted=%v, want %v:\n%s", sha[:12], got, want, out)
+		}
+	}
 }

@@ -6,6 +6,22 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+- **`verify` and `verify --range` honour `retired_keys` (#497).** Before this,
+  they read `trusted_keys` only, so after a rotation they refused a commit
+  that doctor reported as verified. Both now judge each signer at its own
+  commit, with the same rule as doctor: a retired key vouches only for its
+  `last_signed` and that commit's ancestors.
+  - `verify --range` reads `retired_keys` from the BASE ref, like
+    `trusted_keys`, never from the head it judges.
+  - Single-commit `verify` uses the committed roster.
+  - A pinned `--key` replaces the roster, retired keys included.
+  - `attest` and `reattest` apply the same rule. Before this, `reattest`,
+    run from a machine without the retired key, replaced original notes that
+    were still within the key's bound, and a replaced push tip lost the span
+    covering the commits below it. A roster with only `retired_keys` now
+    counts as a roster there too.
+  - The `tree` and `equivalent` proof keys still judge against the keys they
+    are given, without the retired keys (#501; fails closed).
 - **`verify --range` reads a merge tip's span again (#491).** With merges
   skipped (the default, and the `warden-gate` action's setting), a merge
   commit's note was never read as a span cover. So when a published branch
@@ -28,7 +44,7 @@ All notable changes to warden are documented here. The format follows
   doctor, audit, evidence, fleet and reattest all apply it, judging each
   signer at its own commit (a re-attestation's carried original at the
   commit it attests). doctor's anchor line, `warden key list` and `status`
-  show retired keys. `verify` does not yet apply them (#497). Through `extends:`, retired keys union and
+  show retired keys. Through `extends:`, retired keys union and
   the base's bound wins. See `docs/key-rotation.md`, including the residual
   risk of retiring rather than revoking. **Upgrade note:** release first,
   config second: an older warden refuses the new field. **Squash merges:** a

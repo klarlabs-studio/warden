@@ -49,7 +49,11 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	trusted, _ := resolveTrustedKeys(svc, *keys)
+	trusted, fromRoster := resolveTrustedKeys(svc, *keys)
+	if fromRoster {
+		// The statement's `trusted` must say what verify says (#500).
+		svc, _ = withRosterRetired(svc)
+	}
 	res, err := svc.Verify(*commit, trusted...)
 	if err != nil {
 		return fail(stderr, err)

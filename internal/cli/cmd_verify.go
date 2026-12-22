@@ -126,6 +126,10 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	// An explicit --key wins; otherwise fall back to the committed .warden.yaml
 	// roster, so a repo enforces trusted provenance without passing fingerprints.
 	trusted, fromRoster := resolveTrustedKeys(svc, *keys)
+	retired := 0
+	if fromRoster {
+		svc, retired = withRosterRetired(svc)
+	}
 	var res service.VerifyResult
 	switch {
 	case proofKey == domain.ProofKeyTree:
@@ -163,7 +167,11 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		}
 	} else if !*quiet {
 		if fromRoster {
-			_, _ = fmt.Fprintf(stdout, "warden: requiring a trusted signer from .warden.yaml (%d key(s))\n", len(trusted))
+			if retired > 0 {
+				_, _ = fmt.Fprintf(stdout, "warden: requiring a trusted signer from .warden.yaml (%d key(s), %d retired, each only up to its last_signed)\n", len(trusted), retired)
+			} else {
+				_, _ = fmt.Fprintf(stdout, "warden: requiring a trusted signer from .warden.yaml (%d key(s))\n", len(trusted))
+			}
 		}
 		switch {
 		case len(res.RequirementFailures) > 0:
@@ -245,10 +253,21 @@ func resolveTrustedKeys(svc *service.Service, keyFlag string) (keys []string, fr
 		return splitList(keyFlag), false
 	}
 	cfg, err := svc.Config()
-	if err != nil || len(cfg.TrustedKeys) == 0 {
+	if err != nil || (len(cfg.TrustedKeys) == 0 && len(cfg.RetiredKeys) == 0) {
 		return nil, false
 	}
 	return cfg.TrustedKeys, true
+}
+
+// withRosterRetired returns svc judging the committed roster's retired keys
+// within their bound (ADR 0014 §3, #497), and how many there are. Only for a
+// roster-mode verify: pinned keys replace the roster, retired keys included.
+func withRosterRetired(svc *service.Service) (judged *service.Service, retired int) {
+	cfg, err := svc.Config()
+	if err != nil || len(cfg.RetiredKeys) == 0 {
+		return svc, 0
+	}
+	return svc.WithRetiredKeys(cfg.RetiredKeys), len(cfg.RetiredKeys)
 }
 
 // runVerifyRange gates a BASE..HEAD range: it exits 0 only when every commit

@@ -73,7 +73,7 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 		return ReattestResult{}, fmt.Errorf("resolve %q: %w", commitish, err)
 	}
 	if rec, _ := s.repo.ReadNote(target); rec != nil && rec.Attests(target) &&
-		s.noteHoldsUnderRoster(rec) {
+		s.noteHoldsUnderRoster(target, rec) {
 		// Already noted locally — but --push asks for the REMOTE to carry it, and
 		// a note written by an earlier push-less run is exactly the case that
 		// needs publishing. Returning here without pushing would report success
@@ -83,7 +83,7 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 			had.NotRechecked, had.RecheckWhy = s.notRecheckedWhy(target, rec, nil)
 		} else {
 			had.Rechecked = rec.Rechecked
-			had.RecheckRefused = s.recheckObstacles(target, rec, s.reattestTrustSet(), nil)
+			had.RecheckRefused = s.reattestRecheckObstacles(target, rec)
 		}
 		if push {
 			if err := s.repo.PushNotes(s.remote); err != nil {
@@ -296,7 +296,7 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 	for i := range gaps {
 		target := gaps[i].SHA
 		if rec, _ := s.repo.ReadNote(target); rec != nil && rec.Attests(target) &&
-			s.noteHoldsUnderRoster(rec) {
+			s.noteHoldsUnderRoster(target, rec) {
 			continue // already holds; the sweep would skip it too
 		}
 		tree, err := s.repo.TreeSHA(target)
@@ -329,8 +329,15 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 // warden was stricter about what it carried over than about what it defended.
 //
 // Whether the repository enforces at all is decided by the CONFIGURED roster:
-// a repository that has not pinned trusted_keys has not opted into judging
-// signers, and any attesting note holds there exactly as before.
+// a repository with neither trusted_keys nor retired_keys has not opted into
+// judging signers, and any attesting note holds there exactly as before.
+//
+// A note signed by a retired key holds within that key's bound, judged as
+// doctor judges it (ADR 0014 §3, #500): each signer at its own commit, the
+// note at target and a carried original at the commit it attests. Without
+// that, a sweep after a rotation, run from a machine without the old key,
+// replaced good original notes, and a push tip's replacement lost the span
+// that covered the commits below it.
 //
 // What counts as trusted, once it does enforce, is reattestTrustSet() — the
 // roster PLUS this machine's key. That second term is not laxity, it is
@@ -338,12 +345,12 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 // repository whose roster lists some other signer, judging against the roster
 // alone would find warden's own re-attestation untrusted and redo it on every
 // run, forever.
-func (s *Service) noteHoldsUnderRoster(rec *domain.RunRecord) bool {
-	cfg, err := s.Config()
-	if err != nil || len(cfg.TrustedKeys) == 0 {
+func (s *Service) noteHoldsUnderRoster(target string, rec *domain.RunRecord) bool {
+	judge, ok := s.reattestHoldJudge()
+	if !ok {
 		return true
 	}
-	if rec.VerifySignature() && keyTrusted(rec, s.reattestTrustSet()) {
+	if rec.VerifySignature() && judge(rec, target) {
 		return true
 	}
 	// A re-attestation whose carried original holds under the roster is already
@@ -351,7 +358,30 @@ func (s *Service) noteHoldsUnderRoster(rec *domain.RunRecord) bool {
 	// merge-time runner produces (#212 §7). Without this, every sweep would find
 	// those notes untrusted and rewrite them forever, and --dry-run would report
 	// work that never finishes.
-	return rec.CommitSHA != "" && s.carriedOriginalHolds(rec.CommitSHA, rec, s.reattestTrustSet())
+	return s.carriedOriginalHolds(target, rec, judge)
+}
+
+// reattestHoldJudge is how reattest judges a note it might replace, under a
+// roster: the roster's trusted keys plus this machine's key (reattestTrustSet,
+// for termination), and each retired key within its bound. ok is false when
+// there is no roster, or no readable one, so nothing is judged and nothing
+// replaced.
+func (s *Service) reattestHoldJudge() (signerJudge, bool) {
+	cfg, err := s.Config()
+	if err != nil || (len(cfg.TrustedKeys) == 0 && len(cfg.RetiredKeys) == 0) {
+		return nil, false
+	}
+	return s.anchorJudge(domain.TrustAnchor{Keys: s.reattestTrustSet(), Retired: cfg.RetiredKeys}), true
+}
+
+// reattestRecheckObstacles judges a rechecked note as reattest judges any
+// note it keeps: under the roster with retired keys in their bound when
+// there is one, otherwise against this machine's key as before.
+func (s *Service) reattestRecheckObstacles(target string, rec *domain.RunRecord) []string {
+	if judge, ok := s.reattestHoldJudge(); ok {
+		return s.recheckObstaclesBy(target, rec, nil, func(declAnchor) (signerJudge, error) { return judge, nil })
+	}
+	return s.recheckObstacles(target, rec, s.reattestTrustSet(), nil)
 }
 
 // reattestTrustSet is the set of signers a re-attestation may carry provenance
