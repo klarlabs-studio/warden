@@ -105,3 +105,55 @@ func TestVerifyRange_RetiredKeysComeFromTheBase(t *testing.T) {
 		}
 	})
 }
+
+// #500 with #499: a merge tip's note covers its span under --skip-merges, and
+// is judged like any cover, by the same per-commit judge: a merge tip signed
+// by a retired key covers its span within the key's bound and covers nothing
+// past it. The rotation lands on the trunk after the tip exists, so the base
+// can name the tip (or an earlier commit) as last_signed.
+func TestVerifyRange_ARetiredMergeTipCoversItsSpanWithinItsBound(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		boundAtTip bool
+	}{
+		{"within the bound: the span is covered", true},
+		{"past the bound: the span is not covered", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, svc := newRepoSvc(t)
+			oldPub, oldPriv, oldFP := otherKey(t)
+			_, _, newFP := otherKey(t)
+			base0 := commit(t, dir, svc, "base0")
+			trunk := gitIn(t, dir, "rev-parse", "--abbrev-ref", "HEAD")
+			gitIn(t, dir, "checkout", "-q", "-b", "feature")
+			a := commit(t, dir, svc, "A, never noted on its own")
+			gitIn(t, dir, "checkout", "-q", trunk)
+			m1 := commit(t, dir, svc, "main moves on")
+			gitIn(t, dir, "checkout", "-q", "feature")
+			gitIn(t, dir, "merge", "-q", "--no-ff", "--no-edit", trunk)
+			tip := gitIn(t, dir, "rev-parse", "HEAD")
+			if err := svc.Repo().WriteNote(tip, sign(t, spanRecord(base0, tip), oldPub, oldPriv)); err != nil {
+				t.Fatal(err)
+			}
+			gitIn(t, dir, "checkout", "-q", trunk)
+			bound := m1 // an ancestor of the tip: the tip is past it
+			if tc.boundAtTip {
+				bound = tip
+			}
+			commitRotation(t, dir, newFP, oldFP, bound)
+			rotation := gitIn(t, dir, "rev-parse", "HEAD")
+
+			res, err := svc.VerifyRange(rotation, tip, RangeVerifyOptions{UseRoster: true, SkipMerges: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := verdict(t, res, a)
+			if covered := v.CoveredBy == tip && v.OK(); covered != tc.boundAtTip {
+				t.Errorf("A: CoveredBy=%q reason=%q; want covered=%v", v.CoveredBy, v.Reason, tc.boundAtTip)
+			}
+			if res.OK() != tc.boundAtTip {
+				t.Errorf("range OK = %v, want %v: %+v", res.OK(), tc.boundAtTip, res.Failures())
+			}
+		})
+	}
+}
