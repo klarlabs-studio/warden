@@ -41,12 +41,16 @@ type ConfigAnchor struct {
 // Messages are cut to their first line: the full output is in the JSON.
 func RenderProblems(w io.Writer, doc domain.FeedbackDocument, anchors map[domain.StepName]ConfigAnchor) error {
 	bw := bufio.NewWriter(w)
-	branch := doc.Snapshot.Branch
-	if branch == "" {
-		branch = "(unborn)"
+	where := "no snapshot yet"
+	if doc.HasSnapshot() {
+		branch := doc.Snapshot.Branch
+		if branch == "" {
+			branch = "(unborn)"
+		}
+		where = "branch " + oneLine(branch)
 	}
-	_, _ = fmt.Fprintf(bw, "warden: feedback %s, %s (%s, branch %s): %s\n",
-		doc.State, freshnessLabel(doc), doc.Mode, oneLine(branch), statusCounts(doc.Steps))
+	_, _ = fmt.Fprintf(bw, "warden: feedback %s, %s (%s, %s): %s\n",
+		doc.State, freshnessLabel(doc), doc.Mode, where, statusCounts(doc.Steps))
 	show, why := Diagnosable(doc)
 	if why != "" {
 		_, _ = fmt.Fprintf(bw, "warden: %s: %s\n", freshnessLabel(doc), why)

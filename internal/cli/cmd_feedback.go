@@ -103,6 +103,16 @@ func readFeedback(svc *service.Service) (domain.FeedbackDocument, error) {
 	if err != nil {
 		return domain.FeedbackDocument{}, err
 	}
+	if !doc.HasSnapshot() {
+		// Nothing to compare: the watcher claimed no snapshot. Recomputing
+		// one here could fail for the very reason the watcher reports, and
+		// would then hide that reason behind the reader's own error.
+		doc.Freshness = doc.ComputeFreshness(domain.FeedbackObservation{
+			Now:           time.Now(),
+			ProducerAlive: proc.Alive(doc.Producer.PID),
+		})
+		return doc, nil
+	}
 	cfg, err := svc.Config()
 	if err != nil {
 		return domain.FeedbackDocument{}, fmt.Errorf("cannot determine the current snapshot: %w", err)

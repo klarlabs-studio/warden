@@ -111,8 +111,11 @@ describes the repository is a question about now, so the reader decides:
 | `stale_environment` | the watcher saw the container environment change (image rebuilt or retagged, runtime switched, engine stopped) after the snapshot was evaluated, and has not started evaluating it yet |
 | `expired` | a passing step's staged prediction is past its 10-minute expiry, so the gate would run the check again |
 | `current` | none of the above: the document describes the worktree as it is now |
+| `no_snapshot` | the watcher is running (or stopped cleanly) but has not checked a snapshot yet, so the document has no results; `state` and `message` say what it is doing and why (`warden.feedback/v2` only, see [before the first snapshot](#before-the-first-snapshot)) |
 
-The first row that applies wins. `stale_snapshot` comes first because results
+The first row that applies wins, except for `no_snapshot`, which applies only
+to a document without a snapshot: such a document is `producer_gone` or
+`no_snapshot`, never `stale_snapshot`. `stale_snapshot` comes first because results
 for another snapshot say nothing about this one, whoever produced them. The
 reader recomputes the snapshot from git and the configuration, using a
 private copy of the index so it never takes `index.lock`, and a temporary
@@ -126,8 +129,10 @@ A watcher that stops cleanly (Ctrl+C, SIGTERM, or the end of `--once`) sets
 can report them as `current` until the worktree changes.
 
 `warden feedback status` exits 1 when no watcher has written a document for
-the worktree, when the document is not a valid `warden.feedback/v1`, or when
-the current snapshot cannot be computed, whatever the format. It exits 2 for a
+the worktree, when the document is not a valid `warden.feedback/v1` or `v2`,
+or when the current snapshot cannot be computed, whatever the format. A
+document without a snapshot is judged without computing one, so a worktree
+the watcher cannot read is reported through the watcher's own reason. It exits 2 for a
 bad invocation.
 
 ## Diagnostics and freshness
@@ -139,7 +144,7 @@ they describe the worktree as it is now:
 |---|---|
 | `current` | shown |
 | `expired` | shown, with a note: only a passing step's prediction expired, and the failures still describe this snapshot |
-| `stale_snapshot`, `stale_environment`, `producer_gone` | withheld, with the reason |
+| `stale_snapshot`, `stale_environment`, `producer_gone`, `no_snapshot` | withheld, with the reason |
 
 An editor that re-reads the output therefore clears old diagnostics when the
 worktree moves, instead of pointing at lines that changed.
@@ -411,3 +416,37 @@ Any tool that reads `file:line: message` lines can consume the format: match
 
 Fields may be added within v1. A change to an existing field's name or meaning
 is a new schema version.
+
+### Before the first snapshot
+
+A watcher writes its document as soon as it holds the worktree's lock, before
+it has checked anything, and rewrites it on every heartbeat. Until its first
+snapshot the document is `warden.feedback/v2`:
+
+```json
+{
+  "schema": "warden.feedback/v2",
+  "producer": { "warden_version": "0.50.0", "pid": 4242, "started_at": "…", "heartbeat_at": "…" },
+  "mode": "staged",
+  "worktree": "/abs/checkout",
+  "state": "blocked",
+  "message": "the snapshot could not be taken: compute the snapshot tree: git write-tree: fatal: …/index: index file smaller than expected",
+  "snapshot": { "id": "", "tree": "", "base": "", "branch": "", "configuration_digest": "", "environment_digest": "" },
+  "evaluated_at": null,
+  "steps": []
+}
+```
+
+- `state`: `starting` (running, nothing observed yet), `pending` (paused, the
+  reason in `message`), `blocked` (the worktree or its snapshot could not be
+  read; `message` says why and is required), or `stopped`.
+- It carries no snapshot, no step, no evaluation time and no freshness: a
+  watcher that has observed nothing claims nothing.
+- From the first snapshot on, the watcher writes `warden.feedback/v1`,
+  unchanged. A document is version 2 only while it has no snapshot.
+
+Version 2 is a superset: a v2 reader reads v1 documents as before. A v1
+reader (warden 0.49.0 and earlier) reads every document it could before and
+refuses only this one, with `schema "warden.feedback/v2", want
+"warden.feedback/v1"`. Before version 2 a watcher in this phase wrote
+nothing, so the same reader said there was no background feedback.

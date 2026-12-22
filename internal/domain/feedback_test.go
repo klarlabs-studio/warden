@@ -131,7 +131,10 @@ func TestFeedbackSnapshotID(t *testing.T) {
 
 func TestFeedbackValidate(t *testing.T) {
 	cases := map[string]func(*FeedbackDocument){
-		"schema":            func(d *FeedbackDocument) { d.Schema = "warden.feedback/v2" },
+		"schema":            func(d *FeedbackDocument) { d.Schema = "warden.feedback/v3" },
+		"v1 starting":       func(d *FeedbackDocument) { d.State = FeedbackStarting },
+		"v1 no snapshot":    func(d *FeedbackDocument) { d.Snapshot, d.Steps = FeedbackSnapshot{}, nil },
+		"v2 with snapshot":  func(d *FeedbackDocument) { d.Schema = FeedbackSchemaV2 },
 		"mode":              func(d *FeedbackDocument) { d.Mode = "hook" },
 		"pid":               func(d *FeedbackDocument) { d.Producer.PID = 0 },
 		"heartbeat":         func(d *FeedbackDocument) { d.Producer.HeartbeatAt = time.Time{} },
@@ -160,6 +163,81 @@ func TestFeedbackValidate(t *testing.T) {
 	doc.Snapshot = NewFeedbackSnapshot(feedbackTree, "", "main", feedbackConfig, "")
 	if err := doc.Validate(); err != nil {
 		t.Fatalf("producer-written stale_environment on an unborn branch rejected: %v", err)
+	}
+}
+
+// beforeSnapshot is a producer's document before it has taken a snapshot.
+func beforeSnapshot(state FeedbackState, message string) FeedbackDocument {
+	return FeedbackDocument{
+		Schema:   FeedbackSchemaV2,
+		Producer: FeedbackProducer{WardenVersion: "0.50.0", PID: 4242, StartedAt: feedbackTime, HeartbeatAt: feedbackTime},
+		Mode:     FeedbackModeStaged,
+		Worktree: "/abs/checkout",
+		State:    state,
+		Message:  message,
+		Steps:    []FeedbackStep{},
+	}
+}
+
+// A watcher that has not taken a snapshot yet says what it is doing, and
+// nothing more: no snapshot, no steps, no evaluation, and never a verdict.
+func TestFeedbackValidateBeforeASnapshot(t *testing.T) {
+	for _, doc := range []FeedbackDocument{
+		beforeSnapshot(FeedbackStarting, ""),
+		beforeSnapshot(FeedbackPending, "a gate run is in progress; background checks paused"),
+		beforeSnapshot(FeedbackBlocked, "the snapshot could not be taken: index file corrupt"),
+		beforeSnapshot(FeedbackStopped, ""),
+	} {
+		if err := doc.Validate(); err != nil {
+			t.Errorf("%s: %v", doc.State, err)
+		}
+	}
+	at := feedbackTime
+	invalid := map[string]func(*FeedbackDocument){
+		"complete":           func(d *FeedbackDocument) { d.State = FeedbackComplete },
+		"running":            func(d *FeedbackDocument) { d.State = FeedbackRunning },
+		"idle":               func(d *FeedbackDocument) { d.State = FeedbackIdle },
+		"blocked, no reason": func(d *FeedbackDocument) { d.State, d.Message = FeedbackBlocked, " " },
+		"a step":             func(d *FeedbackDocument) { d.Steps = []FeedbackStep{{Step: "lint", Status: FeedbackStepPending}} },
+		"evaluated":          func(d *FeedbackDocument) { d.EvaluatedAt = &at },
+		"part of a snapshot": func(d *FeedbackDocument) { d.Snapshot.Branch = "main" },
+		"stale environment":  func(d *FeedbackDocument) { d.Freshness = FreshnessStaleEnvironment },
+		"no pid":             func(d *FeedbackDocument) { d.Producer.PID = 0 },
+		"mode":               func(d *FeedbackDocument) { d.Mode = "hook" },
+	}
+	for name, mutate := range invalid {
+		doc := beforeSnapshot(FeedbackStarting, "")
+		mutate(&doc)
+		if err := doc.Validate(); !errors.Is(err, ErrInvalidFeedback) {
+			t.Errorf("%s: Validate = %v", name, err)
+		}
+	}
+}
+
+func TestFeedbackFreshnessBeforeASnapshot(t *testing.T) {
+	now := feedbackTime.Add(time.Minute)
+	cases := []struct {
+		name  string
+		state FeedbackState
+		beat  time.Duration
+		alive bool
+		want  FeedbackFreshness
+	}{
+		{"running", FeedbackStarting, time.Second, true, FreshnessNoSnapshot},
+		{"blocked", FeedbackBlocked, time.Second, true, FreshnessNoSnapshot},
+		{"pid gone", FeedbackStarting, time.Second, false, FreshnessProducerGone},
+		{"heartbeat old", FeedbackBlocked, FeedbackProducerTimeout + time.Second, true, FreshnessProducerGone},
+		{"stopped cleanly", FeedbackStopped, time.Hour, false, FreshnessNoSnapshot},
+	}
+	for _, tc := range cases {
+		doc := beforeSnapshot(tc.state, "why")
+		doc.Producer.HeartbeatAt = now.Add(-tc.beat)
+		// Whatever the worktree's snapshot is now, a document without one is
+		// never "stale_snapshot": it never claimed one.
+		obs := FeedbackObservation{Now: now, ProducerAlive: tc.alive, CurrentSnapshotID: "sha256:anything"}
+		if got := doc.ComputeFreshness(obs); got != tc.want {
+			t.Errorf("%s: freshness %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }
 
