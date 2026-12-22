@@ -15,6 +15,11 @@ All notable changes to warden are documented here. The format follows
   "don't require a note on it". Its note still covers its span, under the
   same bar as any cover: it must attest itself, be signed by a trusted key,
   and not be an affected-scope run. The merge itself stays unjudged.
+- **Reports name the trust anchor (#489, ADR 0014 §7).**
+  - `audit --format json`, `axi` and MCP's audit output gain `trust_anchor` (`roster`, `pins` or `none`), `anchor_keys` and `retired_keys` per report; audit JSON also gains `anchor_at`.
+  - `fleet` reports `trust_anchor` per repository and counts adopted repositories without one in `no_anchor`, naming them in its text output.
+  - A repository without an anchor is flagged, never failed: having no roster is an opt-out, and fleet's exit code stays tied to bypasses.
+  - The `untrusted` column now reads "gated, but no signer the trust anchor names proves it", since it counts notes signed outside the roster as well as spans whose note fails.
 - **`retired_keys`: rotate a signing key without re-gating history (#489,
   ADR 0014 §3).** A roster entry `retired_keys: [{key, last_signed}]` keeps a
   retired key's notes verified on `last_signed` and its ancestors and refuses

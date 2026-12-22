@@ -151,6 +151,11 @@ type AuditOutput struct {
 	// commit can vouch for — the recoverable share of the gap (the squash-merge
 	// signature), as opposed to commits that were genuinely never gated.
 	Reattestable int `json:"reattestable"`
+	// TrustAnchor is what signers were judged against (ADR 0014 §7):
+	// "roster", "pins" or "none"; AnchorKeys and RetiredKeys count it.
+	TrustAnchor string `json:"trust_anchor"`
+	AnchorKeys  int    `json:"anchor_keys"`
+	RetiredKeys int    `json:"retired_keys,omitempty"`
 	// Commits is the per-commit detail. Present on audit; doctor reports the
 	// same shape so one schema serves both.
 	Commits []AuditCommit `json:"commits"`
@@ -331,6 +336,9 @@ func newAuditOutput(rep domain.AuditReport) AuditOutput {
 		Affected:     t.Affected,
 		NotRechecked: t.NotRechecked,
 		Reattestable: len(rep.Reattestable()),
+		TrustAnchor:  rep.Anchor.Name(),
+		AnchorKeys:   len(rep.Anchor.Keys),
+		RetiredKeys:  len(rep.Anchor.Retired),
 		Commits:      make([]AuditCommit, 0, len(rep.Commits)),
 	}
 	// Index rather than range-copy: CommitStatus is 128 bytes and an audit walks
