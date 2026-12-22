@@ -30,8 +30,11 @@ type treeVerifyRequest struct {
 // proof keys the flag serves, and sends the flag only to a warden that names
 // the key it verifies with (kiln internal/infrastructure/provenance, serves).
 // The commit-key use (#503) is described after that colon, so the opening
-// still names exactly tree and equivalent. TestRetiredKeyUsage_KilnReadsItsOpening
-// pins it.
+// still names exactly tree and equivalent. Since kiln#334, Kiln also reads
+// the exact words "applies to the commit key too" to decide whether it may
+// send the flag for the commit key (kiln provenance.go,
+// verifyTakesRetiredForCommit): rewording that sentence silently stops Kiln
+// sending it. TestRetiredKeyUsage_KilnReadsItsOpening pins both.
 const retiredKeyUsage = "with --proof-key tree or equivalent: a retired signer, repeatable, pinned as <fingerprint>@<full commit id of its last_signed> (ADR 0014 §3, #501). " +
 	"It applies to the commit key too, a single-commit verify and --range (#503). " +
 	"A note it signed is trusted, or a proof it signed lent, only on its last_signed or an ancestor of it, read hash-verified. " +
