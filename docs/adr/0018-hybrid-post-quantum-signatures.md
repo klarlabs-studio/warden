@@ -1,6 +1,7 @@
 # ADR 0018 — Hybrid Ed25519 + ML-DSA signatures for notes and attestations
 
-- Status: **Proposed**, for the owner's decision
+- Status: **Accepted (owner, 2026-12-23)**: option B, not now. Revisit at
+  the first of the triggers under the recommendation, 2027-06-30 at the latest.
 - Date: 2026-12-23
 - Issue: #481
 
@@ -91,3 +92,4 @@ written now. Revisit when any one of these happens:
 ## Decision record
 
 - 2026-12-23: Proposed, recommending B.
+- 2026-12-23: Accepted (owner, 2026-12-23): option B, not now.
