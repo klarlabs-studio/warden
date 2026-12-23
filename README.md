@@ -462,6 +462,14 @@ post a status saying anything; nobody without the signing key can produce a note
 the note as what you would audit. See
 [publishing the gate verdict where CI cannot run](docs/status-without-ci.md).
 
+When the note reached the remote but the status did not (the post failed, or a
+runner republished the note), `warden status publish --commit <sha> --key <fp>`
+posts it without rerunning the gate. It posts only for a trusted, full-scope
+note it reads from the remote itself, reads `status:` from the remote default
+branch's current tip, never from the commit, and writes nothing to the remote
+([ADR 0015](docs/adr/0015-status-publish-for-an-existing-note.md); details in
+[status-without-ci.md](docs/status-without-ci.md#posting-the-status-for-an-existing-note)).
+
 ### Measuring adoption across a fleet
 
 A gate that is routinely bypassed protects nothing **and** removes the signal

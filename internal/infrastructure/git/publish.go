@@ -395,6 +395,12 @@ func (r *Repo) ReadNoteOf(sha string) (obj *NoteObject, blob string, err error) 
 // noteContent is the bytes of sha's note in refs/notes/warden, verified, with
 // the note object's id and the repository's object format.
 func (r *Repo) noteContent(sha string) (content []byte, blob, format string, found bool, err error) {
+	return r.noteContentIn(NotesRef, sha)
+}
+
+// noteContentIn is noteContent for the notes commit notes names: a notes ref,
+// or a notes commit's full id.
+func (r *Repo) noteContentIn(notes, sha string) (content []byte, blob, format string, found bool, err error) {
 	oid, err := r.resolveObject(sha)
 	if exitedWithOne(err) {
 		return nil, "", "", false, nil // no such object, so no note on it
@@ -407,7 +413,7 @@ func (r *Repo) noteContent(sha string) (content []byte, blob, format string, fou
 		return nil, "", "", false, err
 	}
 	defer func() { _ = o.Close() }()
-	tree, found, err := r.notesTree(o)
+	tree, found, err := r.notesTreeAt(o, notes)
 	if err != nil || !found {
 		return nil, "", "", false, err
 	}
@@ -428,7 +434,12 @@ func (r *Repo) noteContent(sha string) (content []byte, blob, format string, fou
 // notesTree is the root tree of refs/notes/warden's commit, verified; found
 // is false when the ref does not exist.
 func (r *Repo) notesTree(o *objectReader) (tree string, found bool, err error) {
-	commit, err := r.resolveObject(NotesRef)
+	return r.notesTreeAt(o, NotesRef)
+}
+
+// notesTreeAt is notesTree for the notes commit notes names.
+func (r *Repo) notesTreeAt(o *objectReader, notes string) (tree string, found bool, err error) {
+	commit, err := r.resolveObject(notes)
 	if exitedWithOne(err) {
 		return "", false, nil
 	}

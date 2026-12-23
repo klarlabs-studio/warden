@@ -52,7 +52,9 @@ func newGoldenRepo(t *testing.T) *goldenRepo {
 	t.Helper()
 	dir := t.TempDir()
 	remote := t.TempDir()
-	if out, err := exec.Command("git", "init", "--bare", remote).CombinedOutput(); err != nil {
+	// main explicitly: without init.defaultBranch the bare remote's HEAD names
+	// master, and a reader of the remote's default branch finds none.
+	if out, err := exec.Command("git", "init", "--bare", "-b", "main", remote).CombinedOutput(); err != nil {
 		t.Fatalf("init bare: %v %s", err, out)
 	}
 	g := &goldenRepo{t: t, dir: dir, remote: remote}

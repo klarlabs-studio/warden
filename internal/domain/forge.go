@@ -1,5 +1,13 @@
 package domain
 
+import "errors"
+
+// ErrForgeRejected marks a forge call the forge definitely answered with a
+// refusal (an HTTP 4xx). Any other failure (a 5xx, a lost connection, a
+// killed client) leaves open whether the forge acted on it, so it is not a
+// rejection (#523 review).
+var ErrForgeRejected = errors.New("the forge rejected the request")
+
 // PRConfig enables and configures pull-request creation after a passing
 // pre-push run (§4.3 step 3). Off by default: warden pushes with provenance
 // regardless; opening a PR is an opt-in convenience.
