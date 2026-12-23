@@ -146,6 +146,10 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 		}
 	}
 
+	// Steps that share the canonical worktree are checked for writes (#535):
+	// one snapshot before the batch and one after it.
+	guard := newSharedWriteGuard(batch, wt, reg, iso)
+
 	for _, step := range batch {
 		r.notify(StepEvent{Step: step, Phase: StepStarted})
 	}
@@ -192,6 +196,13 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 		}
 		clock.settled(step, outcomes[i].Result)
 	}
+	var failedSteps []domain.StepName
+	for i := range outcomes {
+		if outcomes[i].Result.Status == domain.StepFail {
+			failedSteps = append(failedSteps, outcomes[i].Result.Step)
+		}
+	}
+	guard.check(run, failedSteps)
 	// Fold outcomes in declared order. A failing step terminates the run, so
 	// stop before recording into an already-terminal run — otherwise a second
 	// failing/any step in the same parallel batch surfaces the opaque

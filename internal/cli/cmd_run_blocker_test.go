@@ -182,3 +182,38 @@ func TestPreCommitExit_PrintsAdvisoriesWhenTheFixFails(t *testing.T) {
 		t.Errorf("advisory report lost on the patch path:\nstdout %q\nstderr %q", out.String(), errb.String())
 	}
 }
+
+// After #535 and #536 both reach runPreCommitExit: the advisory report and
+// the run's warnings are printed before every exit — beside a failure and
+// when re-applying the fixes fails.
+func TestPreCommitExit_AdvisoriesAndWarningsBeforeEveryExit(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		reporter preCommitReporter
+		outcome  domain.Outcome
+		patch    string
+	}{
+		{"a failing step", stubPreCommitReporter{}, domain.OutcomeFailed, ""},
+		{"the fixes do not apply", failingFixReporter{}, domain.OutcomePassed, "PATCH"},
+		{"a pass", stubPreCommitReporter{}, domain.OutcomePassed, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			res := application.RunResult{
+				Outcome:    tc.outcome,
+				Message:    "step lint failed",
+				FixPatch:   tc.patch,
+				Policy:     domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "review"}},
+				Advisories: map[domain.StepName]string{"review": "review: exit 1, advisory"},
+				Warnings:   []string{"steps lint, test ran in parallel in one worktree and changed a.go"},
+			}
+			runPreCommitExit(tc.reporter, res, &out, &errb)
+			all := out.String() + errb.String()
+			for _, want := range []string{"review: exit 1, advisory", "ran in parallel in one worktree"} {
+				if !strings.Contains(all, want) {
+					t.Errorf("%q not printed:\nstdout %q\nstderr %q", want, out.String(), errb.String())
+				}
+			}
+		})
+	}
+}

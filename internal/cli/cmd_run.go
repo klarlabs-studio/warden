@@ -462,6 +462,14 @@ func printWarnings(w io.Writer, res application.RunResult) {
 	}
 }
 
+// printRunWarnings prints the run's notices, for a hook that has no other
+// line for them (pre-commit; pre-push prints them in printWarnings).
+func printRunWarnings(w io.Writer, res application.RunResult) {
+	for _, warn := range res.Warnings {
+		_, _ = fmt.Fprintf(w, "warden: %s\n", warn)
+	}
+}
+
 // noteGitPushError, on a SUCCESSFUL pre-push that warden pushed ITSELF, prints
 // a heads-up that git is about to print "error: failed to push some refs".
 //
@@ -658,9 +666,12 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 	renderAdvisories(stdout, res)
 	if res.Outcome != domain.OutcomePassed {
 		_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Message)
+		// Beside the failure: a parallel write may be its cause (#535).
+		printRunWarnings(stderr, res)
 		renderTimings(stdout, res.Timings)
 		return exitForBlocker(res.Blocker)
 	}
+	printRunWarnings(stdout, res)
 	if res.FixPatch != "" {
 		if err := svc.ApplyFixPatch(res.FixPatch); err != nil {
 			return fail(stderr, fmt.Errorf("re-apply fixes: %w", err))

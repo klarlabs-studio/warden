@@ -32,6 +32,21 @@ type fakeWorktree struct {
 	// so a test can assert an unprofiled run never captures any.
 	index      string
 	treeStates int
+	// snapshots are handed out in order by ChangeSnapshot (the last one
+	// repeats); snapshotCalls counts them, so a test can assert none was taken.
+	snapshots     []domain.WorktreeSnapshot
+	snapshotCalls int
+}
+
+func (w *fakeWorktree) ChangeSnapshot() (domain.WorktreeSnapshot, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.snapshotCalls++
+	if len(w.snapshots) == 0 {
+		return domain.WorktreeSnapshot{Head: w.headSHA}, nil
+	}
+	i := min(w.snapshotCalls-1, len(w.snapshots)-1)
+	return w.snapshots[i], nil
 }
 
 func (w *fakeWorktree) Dir() string                 { return w.dir }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -52,6 +53,8 @@ type Run struct {
 	policy        ResolvedPolicy
 	branch        string
 	results       []StepResult
+	warnings      []string
+	trackedWrites []TrackedWrite
 	findings      []Finding
 	findingKeys   map[string]bool
 	needsApproval bool
@@ -321,6 +324,26 @@ func (r *Run) StepNotes() map[StepName]OutcomeNote {
 	}
 	return out
 }
+
+// TrackedWrite is a parallel batch whose shared steps changed tracked files.
+type TrackedWrite struct {
+	Batch []StepName
+	Paths []string
+}
+
+// NoteTrackedWrite records that steps sharing the worktree in a parallel
+// batch changed tracked files (#535), so the push's refusal to attest a dirty
+// tree can name the ones still dirty.
+func (r *Run) NoteTrackedWrite(w TrackedWrite) { r.trackedWrites = append(r.trackedWrites, w) }
+
+// TrackedWrites reports the batches recorded with NoteTrackedWrite.
+func (r *Run) TrackedWrites() []TrackedWrite { return slices.Clone(r.trackedWrites) }
+
+// Warn records a notice the developer must see whatever the outcome.
+func (r *Run) Warn(msg string) { r.warnings = append(r.warnings, msg) }
+
+// Warnings reports the notices recorded with Warn, in order.
+func (r *Run) Warnings() []string { return slices.Clone(r.warnings) }
 
 // Advisories reports each advisory step's summary (ADR 0017), for local
 // output only.

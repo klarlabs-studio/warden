@@ -149,6 +149,11 @@ type Worktree interface {
 	// TreeState captures HEAD, the index tree and the tracked files' unstaged
 	// changes, for the guard around agent steps under a compliance profile.
 	TreeState() (domain.TreeState, error)
+	// ChangeSnapshot lists the paths that differ from HEAD, tracked and
+	// untracked (not ignored), with each file's size, mode and modification
+	// time, so the runner can tell whether steps sharing this worktree wrote
+	// to it (#535).
+	ChangeSnapshot() (domain.WorktreeSnapshot, error)
 	Remove() error
 }
 

@@ -127,6 +127,10 @@ func (w worktreeAdapter) Remove() error               { return w.wt.Remove() }
 
 func (w worktreeAdapter) TreeState() (domain.TreeState, error) { return w.wt.TreeState() }
 
+func (w worktreeAdapter) ChangeSnapshot() (domain.WorktreeSnapshot, error) {
+	return w.wt.ChangeSnapshot()
+}
+
 func (w worktreeAdapter) Clone(materializeDeps bool) (application.Worktree, error) {
 	clone, err := w.wt.Clone(materializeDeps)
 	if err != nil {
