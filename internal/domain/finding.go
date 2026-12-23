@@ -184,6 +184,14 @@ type StepResult struct {
 	// observation, not the configured value: strict@3 signs it (see
 	// Run.StepDeadlines).
 	Deadline time.Duration
+	// ExitCode is the command's exit status when a command step failed with
+	// one; zero otherwise. Local output only (an advisory step's summary,
+	// ADR 0017), so it is kept off every wire format.
+	ExitCode int `json:"-"`
+	// Output is what a command step printed, stdout and stderr together.
+	// Local output only (an advisory step's summary, ADR 0017): it is kept
+	// off every wire format and never enters the note.
+	Output string `json:"-"`
 }
 
 // StepOutcome classifies whether a passing (or failing) step did its work. See
@@ -198,6 +206,10 @@ const (
 	// StepSkipped means nothing was configured to perform the step, so it
 	// passed without examining the change.
 	StepSkipped StepOutcome = "skipped"
+	// StepAdvisory means the step ran as an advisory step (Config.Advisory,
+	// ADR 0017): its result was shown and did not decide the gate, so it is
+	// never reported as passed and never satisfies a required step.
+	StepAdvisory StepOutcome = "advisory"
 )
 
 // ExecutionOutcome normalises Outcome for readers: an unset Outcome is

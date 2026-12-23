@@ -26,6 +26,9 @@ type ShellStep struct {
 	cmdKey string
 }
 
+// keptOutputLimit bounds the output a command step keeps on its result.
+const keptOutputLimit = 64 << 10
+
 // NewShellStep binds a step name to the command key it runs.
 func NewShellStep(name domain.StepName, cmdKey string) ShellStep {
 	return ShellStep{name: name, cmdKey: cmdKey}
@@ -68,6 +71,9 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 	out, observed, err, contended := s.runInObserved(ctx, sc, sc.WorktreeDir, command)
 	cleanupNote, err := splitCleanup(err)
 	res := s.resultFor(ctx, sc, out, err, contended)
+	// Kept for an advisory step's summary; bounded, since every command step
+	// carries it to the end of the run.
+	res.Output = keepEnds(string(out), keptOutputLimit)
 	s.addDiagnostics(sc, &res, stamp)
 	if cleanupNote != "" {
 		res.Summary += "; " + cleanupNote
@@ -124,6 +130,15 @@ func exitDescription(err error) string {
 		return strconv.Itoa(ee.ExitCode())
 	}
 	return "without a status"
+}
+
+// exitCode is err's exit status, or 0 when the command did not exit with one.
+func exitCode(err error) int {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && ee.ExitCode() > 0 {
+		return ee.ExitCode()
+	}
+	return 0
 }
 
 // silentFailureWhy explains a failure that printed nothing, from the one fact
@@ -281,8 +296,9 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 				Why:      why,
 				Fix:      fix,
 			}},
-			Summary: summary,
-			Blocker: blocker,
+			Summary:  summary,
+			Blocker:  blocker,
+			ExitCode: exitCode(err),
 		}
 	}
 	return domain.StepResult{

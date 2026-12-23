@@ -273,3 +273,15 @@ func TestCmdRun_TimingsJSONOnARealRepository(t *testing.T) {
 		}
 	}
 }
+
+// An advisory step's timing reads advisory, once, and never pass (ADR 0017).
+func TestRenderTimings_AdvisoryIsNeverAPass(t *testing.T) {
+	var out bytes.Buffer
+	renderTimings(&out, &domain.RunTimings{DurationMS: 10, Steps: []domain.StepTiming{
+		{Step: "review", Batch: 1, Status: domain.TimingAdvisory, Outcome: domain.StepAdvisory, DurationMS: i64(10)},
+	}})
+	got := out.String()
+	if !strings.Contains(got, "review  10ms  advisory\n") || strings.Contains(got, "pass") {
+		t.Errorf("advisory timing line:\n%s", got)
+	}
+}

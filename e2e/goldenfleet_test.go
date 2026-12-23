@@ -1027,3 +1027,75 @@ func TestGoldenFleet_AFreshCloneAuditsTheSameRangeAsTheAdopter(t *testing.T) {
 		t.Errorf("adopter: commits = %d, verified = %d; want 2 and 2", want.Commits, want.Verified)
 	}
 }
+
+// An advisory step (ADR 0017): a failing command and a missing program are
+// shown and the push goes on; the note records only that each was advisory,
+// never a pass, and none of their output; leaving a step out of advisory makes
+// the same command block.
+func TestGoldenFleet_AdvisoryStepsShowAndNeverBlock(t *testing.T) {
+	const marker, quiet = "REVIEWER-SAYS-a.go:3", "SMALLER-FINDING-b.go:7"
+	steps := "steps: { pre_push: [lint, review, audit, notes] }\ncommands:\n  lint: \"true\"\n" +
+		"  review: \"printf '" + marker + "\\\\n'; exit 1\"\n  audit: \"warden-e2e-no-such-program\"\n" +
+		"  notes: \"printf '" + quiet + "\\\\n'\"\n"
+
+	g := newGoldenRepo(t)
+	g.adopt()
+	cfg := "hooks: { pre_push: true }\n" + steps + "advisory: [review, audit, notes]\nrules: []\n"
+	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.git("add", ".warden.yaml")
+	g.git("commit", "--no-verify", "-m", "advisory review and audit")
+	out, code := g.warden("run", "pre-push", "--attest-only")
+	if code != 0 {
+		t.Fatalf("advisory steps stopped the gate: exit %d\n%s", code, out)
+	}
+	for _, want := range []string{"review: exit 1, advisory", marker, "audit: did not run (", "notes: exit 0, advisory", quiet} {
+		if !strings.Contains(out, want) {
+			t.Errorf("local output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if (strings.Contains(line, "review") || strings.Contains(line, "audit") || strings.Contains(line, "notes")) && strings.Contains(line, "pass") && !strings.Contains(line, "gate passed") {
+			t.Errorf("an advisory step is reported as passed: %q", line)
+		}
+	}
+	cmd := exec.Command("git", "notes", "--ref=warden", "show", "HEAD")
+	cmd.Dir = g.dir
+	data, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), marker) || strings.Contains(string(data), quiet) {
+		t.Errorf("the note carries the advisory command's output:\n%s", data)
+	}
+	var record domain.RunRecord
+	if err := json.Unmarshal(data, &record); err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]bool{}
+	for _, e := range record.Evidence {
+		kinds[e.Kind] = true
+	}
+	for _, s := range []string{"review", "audit", "notes"} {
+		if !kinds[s+".advisory"] || kinds[s+".pass"] || kinds[s+".fail"] || kinds[s+".finding"] {
+			t.Errorf("%s evidence is not advisory-only: %v", s, kinds)
+		}
+	}
+	if !kinds["lint.pass"] || !record.Attests(g.revParse("HEAD")) {
+		t.Fatalf("the note does not attest the commit: %v", kinds)
+	}
+	if _, ok := record.Contracts["review"]; ok {
+		t.Error("an advisory step recorded an execution contract, so it could count as a required step")
+	}
+
+	// The same command, not advisory, blocks.
+	cfg = "hooks: { pre_push: true }\n" + steps + "rules: []\n"
+	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.git("commit", "--no-verify", "-am", "review blocks again")
+	if out, code := g.warden("run", "pre-push", "--attest-only"); code == 0 {
+		t.Fatalf("a failing review that is not advisory passed:\n%s", out)
+	}
+}

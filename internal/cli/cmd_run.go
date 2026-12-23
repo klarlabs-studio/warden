@@ -671,8 +671,20 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 		prePush = nil
 	}
 	_, _ = fmt.Fprintln(stdout, passLine(res.Policy.Steps, prePush, res.StepNotes))
+	renderAdvisories(stdout, res)
 	renderTimings(stdout, res.Timings)
 	return 0
+}
+
+// renderAdvisories prints what each advisory step reported, in step order:
+// the gate passed without it deciding, so this is the only place its output
+// is shown (ADR 0017).
+func renderAdvisories(w io.Writer, res application.RunResult) {
+	for _, s := range res.Policy.Steps {
+		if sum, ok := res.Advisories[s]; ok {
+			_, _ = fmt.Fprintf(w, "warden: %s\n", sum)
+		}
+	}
 }
 
 // runPrePushExit reports the outcome and returns the hook's exit code. For
@@ -695,6 +707,7 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepNotes))
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
+	renderAdvisories(stdout, res)
 	renderTimings(stdout, res.Timings)
 	if res.TimingsUnsigned != "" {
 		_, _ = fmt.Fprintf(stdout, "warden: %s\n", res.TimingsUnsigned)

@@ -134,7 +134,7 @@ func renderTimings(w io.Writer, tm *domain.RunTimings) {
 			continue
 		}
 		state := string(s.Status)
-		if s.Outcome != "" && s.Outcome != domain.StepExecuted {
+		if s.Outcome != "" && s.Outcome != domain.StepExecuted && string(s.Outcome) != state {
 			state += ", " + string(s.Outcome)
 		}
 		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\n", s.Step, fmtMillis(*s.DurationMS), state)

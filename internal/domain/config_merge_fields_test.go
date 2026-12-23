@@ -28,6 +28,7 @@ var mergeDecisions = map[string]string{
 	"Writes":          "union",
 	"CommitScoped":    "union",
 	"TreeSafe":        "child replaces when set",
+	"Advisory":        "child replaces when set",
 	"AgentCommands":   "per key, child wins",
 	"Steps":           "per hook union",
 	"Parallel":        "child wins when set",

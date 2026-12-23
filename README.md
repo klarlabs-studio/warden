@@ -773,7 +773,15 @@ agent: claude   # default agent for intent/review/document — applied only unde
 commands:
   lint: "golangci-lint run ./..."
   test: "go test -race ./..."
-# Agent steps (intent/review/document) run the command configured for the
+  review: "./scripts/review.sh"   # optional — a command for an agent step (intent/review/document) replaces
+                                  # the agent: an ordinary command step, exit 0 passes (ADR 0017). Refused
+                                  # under a profile that governs agent steps (standard, strict)
+advisory: [review]   # optional — command steps that are shown and never stop the push: a failing exit, a
+                     # time-out or a missing program is printed ("review: exit 1, advisory") and the gate goes
+                     # on. Never reported as passed; the note records only that it was advisory, never its
+                     # output; never satisfies a required step. Refused for credentials, rebase and a step
+                     # the profile requires. Blocking is leaving it out. Requires a warden that knows the key
+# Without commands.<step>, agent steps (intent/review/document) run the command configured for the
 # resolved agent, expanding {prompt}/{step}/{repo}. claude and codex work out of
 # the box via bundled presets — you only need agent_commands to override those
 # or add another agent. No command (and no preset) → the step passes but is

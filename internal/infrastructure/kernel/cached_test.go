@@ -204,3 +204,16 @@ func TestStrictRequiredStepIgnoresHostCacheHit(t *testing.T) {
 		})
 	}
 }
+
+// An advisory step's evidence says advisory, never pass, and carries no
+// findings: the note is public (ADR 0017).
+func TestEvidenceFor_AdvisoryStepIsNeverAPass(t *testing.T) {
+	res := domain.StepResult{Step: domain.StepReview, Status: domain.StepPass, Outcome: domain.StepAdvisory}
+	got := evidenceFor(res)
+	if len(got) != 1 || got[0].Kind != "review.advisory" {
+		t.Fatalf("evidence = %+v, want one review.advisory record", got)
+	}
+	if v := got[0].Value.(map[string]any); v["status"] != "advisory" {
+		t.Errorf("status = %v, want advisory", v["status"])
+	}
+}
