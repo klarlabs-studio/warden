@@ -102,6 +102,13 @@ type GateStatus struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// ReusedGate names the passed gate a pre-push reused instead of running.
+type ReusedGate struct {
+	Commit   string `json:"commit"`
+	NoteBlob string `json:"note_blob"`
+	PassedAt string `json:"passed_at"`
+}
+
 // RunSummary is a delivery-neutral run result the MCP tool returns.
 type RunSummary struct {
 	Outcome string            `json:"outcome"` // passed|failed|rejected|aborted|needs_approval
@@ -121,6 +128,9 @@ type RunSummary struct {
 	// Status is what became of the warden/gate commit status of a passing
 	// run (ADR 0015 §1). Absent when no status was meant to be posted.
 	Status *GateStatus `json:"status,omitempty"`
+	// ReusedGate is set when the run ran no step and reused this machine's
+	// passed gate of the same push (ADR 0016); the note is that gate's.
+	ReusedGate *ReusedGate `json:"reused_gate,omitempty"`
 	// Blocker names the environmental obstacle that ended a failed run — a
 	// tool's lock, a missing toolchain — rather than the change itself; empty
 	// means the verdict is about the change. Retryable is the actionable half:

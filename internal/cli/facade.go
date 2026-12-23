@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"time"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
@@ -92,6 +93,9 @@ func runSummary(res application.RunResult) mcpserver.RunSummary {
 	}
 	if res.Record != nil {
 		summary.RunID = res.Record.RunID
+	}
+	if g := res.ReusedGate; g != nil {
+		summary.ReusedGate = &mcpserver.ReusedGate{Commit: g.Commit, NoteBlob: g.NoteBlob, PassedAt: g.PassedAt.UTC().Format(time.RFC3339)}
 	}
 	return summary
 }

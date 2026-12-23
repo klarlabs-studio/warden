@@ -1855,10 +1855,39 @@ warden: gate passed for 0123456789ab; git pushes it now. If that push fails (a d
 ```
 
 If git's push then fails, git's own message tells you why. After a dropped
-connection, run `git push` again; today that runs the gate again, it does not
-reuse the pass (#526). If the remote rejected the push (a protected branch, a
-non-fast-forward, a server-side hook), pushing again does not help: fix what
-the remote names.
+connection, run `git push` again. If the remote rejected the push (a
+protected branch, a non-fast-forward, a server-side hook), pushing again does
+not help: fix what the remote names.
+
+**Pushing again reuses the passed gate** (ADR 0016), when it is exactly the
+same push and within an hour of the pass:
+
+```
+warden: gate passed at 2026-12-23T06:00:00Z for 0123456789ab; reused, no steps run (note 89abcdef0123)
+```
+
+No step runs and no new note is written: the note on the commit stays the
+one the gate wrote. warden publishes the notes (and the status) again, in case
+they were lost with the connection, and git completes the push. The gate
+runs again instead if anything differs:
+
+- the commit, its tree, the branch, the remote or any URL git pushes to
+  for it, or the remote branch's value the gate measured from (someone
+  pushed in between);
+- the resolved policy (steps, commands, matched rules) or the warden binary;
+- the commit's note, which must still be the gate's own, full-scope note,
+  signed by this machine's key;
+- more than an hour has passed;
+- or warden itself would push (a step rewrote the branch, a force push, or
+  `pr.enabled`).
+
+The pass is a signed local record under `.git/warden/gate-passes/`. It is
+never published, and `verify`, doctor and CI never read it. It is signed with this
+machine's own key, never with a key the checkout's `.warden.yaml` selects.
+
+An approval given for the first push (a rule with `require_approval`) also
+counts for its retry within the hour: the same commit and the same push,
+so warden does not ask again.
 
 What helps with long gates:
 
@@ -1870,9 +1899,7 @@ What helps with long gates:
   push fails with it. To push on a fresh, unshared connection:
   `GIT_SSH_COMMAND='ssh -o ControlMaster=no -o ControlPath=none' git push`.
 - **Run the gate first, push after.** `warden run pre-push` runs the same
-  gate without git holding a connection open. Push once it has passed. The
-  push runs the gate again today, so this helps the connection, not the
-  time.
+  gate without git holding a connection open. Push once it has passed.
 
 ## Rebasing a gated branch (`push.force`)
 

@@ -116,6 +116,10 @@ type RunResult struct {
 	// lock, a missing toolchain) rather than the change itself. BlockerNone means
 	// the verdict is about the change. Delivery maps it to a distinct exit code.
 	Blocker domain.Blocker
+	// ReusedGate is set when this pre-push ran no step and reused this
+	// machine's passed gate of the same push (ADR 0016). The note on the
+	// commit is that gate's, unchanged.
+	ReusedGate *ReusedGate
 }
 
 // Runner is the application service that drives a hook invocation end to end:
@@ -138,6 +142,13 @@ type Runner struct {
 	// signed. A nil Signer (or a signing failure) leaves the note unsigned, and
 	// the run says so — see sign and Config.Signing.
 	Signer Signer
+	// GatePasses, ReadNoteOf and PushURLDigest let a pre-push reuse this
+	// machine's passed gate after git's push of the same commit failed (ADR
+	// 0016). Any of them nil
+	// disables reuse: the gate always runs.
+	GatePasses    GatePasses
+	ReadNoteOf    NoteReader
+	PushURLDigest PushURLReader
 	// Toolchain is optional: it observes the executables and platform a tree
 	// scope fingerprints. Without it a run asked for the tree proof key
 	// records no scope, and says so.
@@ -577,6 +588,12 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	if r.Settings.ExpectedPushTip != "" && seedTip != r.Settings.ExpectedPushTip {
 		return RunResult{}, fmt.Errorf("%w: tip changed since Git prepared the push", ErrBranchMoved)
 	}
+	// A second push of a commit whose gate passed here, after git's own push
+	// failed, reuses that pass when it is exactly this push (ADR 0016).
+	if reused, ok := r.reuseGate(ctx, resolved, branch, seedTip, cfg); ok {
+		provenance = reused.Provenance
+		return reused, nil
+	}
 	wt, err := r.seedWorktree(domain.PrePush, branch, resolved)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("seed worktree: %w", err)
@@ -595,6 +612,10 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	var spanBase string
 	// gitCompletes records that warden left the push to git — see delegateToGit.
 	var gitCompletes bool
+	// checked is the commit the push closure validated: the worktree's HEAD
+	// after every step. The note, and a gate pass, may only ever be bound to
+	// this commit, never to whatever HEAD is when the note is written.
+	var checked string
 	var pushForce domain.PushForce
 	// discardWarning carries a WARDEN_ALLOW_DISCARD override up to the caller so
 	// delivery can print which commits were force-pushed over.
@@ -620,6 +641,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		if err != nil {
 			return domain.StepResult{}, err
 		}
+		checked = finalSHA
 		// AttestOnly stops here: the checks have run against this tree and the
 		// note is written below, but the branch is already where it belongs. See
 		// Settings.AttestOnly — moving or pushing it from CI would race the next
@@ -699,6 +721,16 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// commit. The same SHA is the note key. If HEAD can't be read the record stays
 	// unbound and no note is written (best-effort provenance never fails the gate).
 	finalSHA, shaErr := r.tip()
+	// The branch may have moved after the push closure validated it (a
+	// commit made in the checkout while the gate finished). The note binds
+	// the commit it names, so it must be the commit that was checked:
+	// otherwise a commit that never ran the steps would get a signed note,
+	// and a gate pass, for checks it never had. Nothing is written or
+	// pushed, and git's push is stopped.
+	if shaErr == nil && checked != "" && finalSHA != checked {
+		return r.result(run, ""), fmt.Errorf("%w: HEAD moved to %s after the gate checked %s; no note was written, push again",
+			ErrBranchMoved, short12(finalSHA), short12(checked))
+	}
 	// Attach the SBOM before signing so the dependency digests are covered by the
 	// signature. It is read from finalSHA's tree — the commit the note attests —
 	// and not from the worktree, where a step may have generated or rewritten a
@@ -835,6 +867,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 				} else {
 					provenance = "published"
 				}
+			}
+			// The pass a retry of this push may reuse (ADR 0016): only for a
+			// push git completes, so no step rewrote the branch.
+			if gitCompletes {
+				r.recordGatePass(resolved, branch, finalSHA, spanBase, record)
 			}
 		}
 	}

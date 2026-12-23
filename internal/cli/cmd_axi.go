@@ -412,6 +412,9 @@ func axiRunTrigger(f facade, args []string, stdout, stderr io.Writer) int {
 		}
 		fields["status"] = status
 	}
+	if g := summary.ReusedGate; g != nil {
+		fields["reused_gate"] = map[string]any{"commit": g.Commit, "note_blob": g.NoteBlob, "passed_at": g.PassedAt}
+	}
 	return emitTOON(stdout, stderr, fields)
 }
 

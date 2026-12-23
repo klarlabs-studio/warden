@@ -139,6 +139,11 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 		runner.Signer = signer
 		if gitDir, err := repo.GitDir(); err == nil {
 			factory.WithPredictions(cache.OpenPredictions(gitDir, version, signer))
+			if passes := openGatePasses(gitDir, version); passes != nil {
+				runner.GatePasses = passes
+				runner.ReadNoteOf = readNoteOf(repo)
+				runner.PushURLDigest = repo.PushURLDigest
+			}
 		}
 	}
 	svc := &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}
@@ -730,4 +735,29 @@ func noxAvailable() bool {
 func (s *Service) SetPushTarget(branch, tip string) {
 	s.runner.Settings.ExpectedPushBranch = branch
 	s.runner.Settings.ExpectedPushTip = tip
+}
+
+// readNoteOf adapts the repository's hash-verified note read to the runner's
+// NoteReader: the record and the blob id it was read from.
+func readNoteOf(repo *git.Repo) application.NoteReader {
+	return func(sha string) (*domain.RunRecord, string, error) {
+		obj, blob, err := repo.ReadNoteOf(sha)
+		if err != nil || obj == nil {
+			return nil, "", err
+		}
+		return obj.Record, blob, nil
+	}
+}
+
+// openGatePasses opens the gate-pass store signed with this machine's own
+// per-user key (ADR 0016 §2), never the signer the checkout's configuration
+// selects: whoever can write the checkout can name their own SSH key there,
+// and must not be able to sign a pass with it. Without a per-user key there
+// is no store, and no reuse.
+func openGatePasses(gitDir, version string) *cache.GatePasses {
+	user := loadSigner()
+	if user == nil {
+		return nil
+	}
+	return cache.OpenGatePasses(gitDir, version, user)
 }

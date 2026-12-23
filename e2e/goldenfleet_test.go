@@ -668,7 +668,10 @@ func TestGoldenFleet_UncommittedValidationCannotAttest(t *testing.T) {
 		if stage {
 			lint += " && git add state.txt"
 		}
-		cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, test] }\ncommands:\n  lint: \"" + lint + "\"\n  test: \"grep -q good state.txt\"\nrules: []\n"
+		// lint writes state.txt and test reads it, so test must run after
+		// lint: in a parallel batch the order is not fixed, and under load
+		// test can finish first and fail for another reason.
+		cfg := "hooks: { pre_push: true }\nparallel: false\nsteps: { pre_push: [lint, test] }\ncommands:\n  lint: \"" + lint + "\"\n  test: \"grep -q good state.txt\"\nrules: []\n"
 		if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0600); err != nil {
 			t.Fatal(err)
 		}
