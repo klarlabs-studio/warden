@@ -1854,8 +1854,11 @@ When the gate passes and git completes the push, warden's last line says so:
 warden: gate passed for 0123456789ab; git pushes it now. If that push fails (a dropped SSH connection, for example), run git push again.
 ```
 
-If git's push then fails, only the transport failed: run `git push` again.
-Today that runs the gate again; it does not reuse the pass (#526).
+If git's push then fails, git's own message tells you why. After a dropped
+connection, run `git push` again; today that runs the gate again, it does not
+reuse the pass (#526). If the remote rejected the push (a protected branch, a
+non-fast-forward, a server-side hook), pushing again does not help: fix what
+the remote names.
 
 What helps with long gates:
 

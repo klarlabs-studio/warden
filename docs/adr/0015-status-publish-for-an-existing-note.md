@@ -1,7 +1,8 @@
 # ADR 0015 — `warden status publish`: post the gate status for an existing note
 
 - Status: **Accepted** (2026-12-22, by the owner on #519): the command in §2 is
-  built now, together with the visibility step in §1
+  built now, together with the visibility step in §1. The §2.3 and §2.7
+  wordings from #523's reviews: **Accepted (owner, 2026-12-23)**
 - Date: 2026-12-22
 - Issue: #517. Kiln side: klarlabs-studio/kiln#200 (follow-up to kiln#188).
 
@@ -152,10 +153,15 @@ same race after its own push. The command narrows it and reports what it
 cannot close:
 
 1. Check (§2.2, §2.4), then post `success`.
-2. Read the remote note again. If its blob id changed or the note is gone,
-   post `error` under the same context, with the description "the warden
-   note changed while the status was posted". The latest status per
-   context wins, so the branch is blocked again. The command exits non-zero.
+2. Read the remote note again, together with `refs/warden/merge/<sha>`, in
+   one `ls-remote`. If its blob id changed, the note is gone, the re-read
+   fails, or the remote now holds `refs/warden/merge/<sha>` (the commit is a
+   merge result after all, §2.4), post `error` under the same context, with
+   the description "the warden note changed while the status was posted".
+   The latest status per context wins, so the branch is blocked again. The
+   command exits non-zero. A re-read that fails counts because the note is
+   then not known to be unchanged (owner decision, 2026-12-22): the status
+   never stands on a check that could not be repeated.
 3. **If the `error` post in step 2 fails too** (the forge is unreachable, the
    credential was revoked between the two calls, or a rate limit), the
    `success` from step 1 **stays**: the branch reads as gated for a note that
@@ -165,10 +171,6 @@ cannot close:
    must be overwritten by hand or by a gate run. It never retries by posting
    `success` again. Posting `pending` before step 1 would not help: the
    `success` that matters is the one step 1 posts.
-   If the re-read itself fails (the remote cannot be reached, the fetch is
-   refused), the note is not known to be unchanged, so it counts as
-   changed: `error` is posted as above (owner decision, 2026-12-22). The
-   status never stands on a check that could not be repeated.
 4. A note replaced **after** step 2 is not caught. That is the same limit
    the run has today, and the reason doctor and `verify --range` read notes,
    not statuses. The status is a pointer, never the evidence.
@@ -254,10 +256,10 @@ never posts under a name only the commit asked for.
 |---|---|
 | 0 | the status was posted, and the remote note was unchanged after posting |
 | 1 | a check refused; the command names which one and posts nothing |
-| 1 | the forge refused the status |
+| 1 | the forge refused the status: it answered with an HTTP 4xx, so the status did not land |
 | 1 | the note changed after posting (`error` was posted) |
 | 1 | the note changed and posting `error` failed too: the `success` stays, and the message says so (§2.3) |
-| 1 | the `success` post was cut off (interrupted, or past its time limit), so whether it landed is unknown; the note was read again and is unchanged (added in review, #523) |
+| 1 | the `success` post got no definite answer (cut off by an interruption or its time limit, a 5xx, a lost connection), so whether it landed is unknown; the note was read again and is unchanged |
 | 2 | bad invocation |
 
 A caller that retries needs the exit code, not a warning.
@@ -302,3 +304,11 @@ A caller that retries needs the exit code, not a warning.
   re-read counts as a changed note; §2.4 a merge result is recognized by
   `refs/warden/merge/<sha>` on the remote; §2.6 the default branch's current
   tip, not the merge base, and no fallback.
+- 2026-12-23: Proposed for the owner, from #523's reviews (built in #523):
+  §2.3 step 2 also reads `refs/warden/merge/<sha>` again and counts a
+  failed re-read as a changed note; §2.7 calls only a definite 4xx answer a
+  refusal, and any post without a definite answer unknown. The "unknown"
+  row of §2.7 was added in #523 without the owner; it is part of this
+  proposal.
+- 2026-12-23: Accepted (owner, 2026-12-23): the §2.3 step 2 and §2.7
+  wordings above, including the "unknown" row of §2.7.
