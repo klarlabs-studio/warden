@@ -477,6 +477,10 @@ func printWarnings(w io.Writer, res application.RunResult) {
 // then reports the real outcome and warden exits 0, so there is nothing to
 // apologize for. On a real failure git's error is correct and stands.
 func noteGitPushError(w io.Writer, res application.RunResult) {
+	if res.Outcome == domain.OutcomePassed && res.GitCompletesPush && !res.AttestOnly && prePushExitCode(res) == 0 {
+		notePushAgain(w, res)
+		return
+	}
 	if res.Outcome != domain.OutcomePassed || res.GitCompletesPush || res.AttestOnly {
 		return
 	}
@@ -485,6 +489,20 @@ func noteGitPushError(w io.Writer, res application.RunResult) {
 		return
 	}
 	_, _ = fmt.Fprintf(w, "warden: git will now print 'error: failed to push some refs' — that's expected, not a failure; warden already pushed the commit named above. (exit %d means exactly this: passed, warden pushed.)\n", exitWardenPushed)
+}
+
+// notePushAgain is the last line of a pass that git completes (#526). Git
+// opened its connection to the remote before the hook ran, and a long gate
+// can outlive it: the gate passes, the note is published, and then git's
+// push fails on a dropped connection. Without this line nothing says that
+// only the transport failed. It promises nothing about what a second push
+// runs.
+func notePushAgain(w io.Writer, res application.RunResult) {
+	commit := ""
+	if res.Record != nil && res.Record.CommitSHA != "" {
+		commit = " for " + short(res.Record.CommitSHA)
+	}
+	_, _ = fmt.Fprintf(w, "warden: gate passed%s; git pushes it now. If that push fails (a dropped SSH connection, for example), run git push again.\n", commit)
 }
 
 // notifyAfter is the DEFAULT run duration above which a passing interactive

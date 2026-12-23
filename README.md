@@ -1839,6 +1839,38 @@ warden prints its own explanation first.
 > outcome was indistinguishable from a rejection. If you have a wrapper script or
 > CI step keying on `1`, treat `3` as success.
 
+### Long gates and SSH
+
+git opens its connection to the remote **before** it runs the pre-push hook,
+and that connection sits idle for as long as the gate takes. A long gate can
+outlive it: the gate passes, warden publishes the note (and the status, with
+`status.enabled`), and then git's own push fails. It may fail with exit 141
+(SIGPIPE), a `Broken pipe`, or `read from master failed` when SSH multiplexing
+is on.
+
+When the gate passes and git completes the push, warden's last line says so:
+
+```
+warden: gate passed for 0123456789ab; git pushes it now. If that push fails (a dropped SSH connection, for example), run git push again.
+```
+
+If git's push then fails, only the transport failed: run `git push` again.
+Today that runs the gate again; it does not reuse the pass (#526).
+
+What helps with long gates:
+
+- **Keepalives** keep an idle connection open through NAT and firewalls:
+  `ServerAliveInterval 60` (and `ServerAliveCountMax 5`) in `~/.ssh/config`
+  for the forge's host.
+- **SSH multiplexing** (`ControlMaster`, `ControlPath`) shares one connection
+  between git commands. If that shared master drops while the gate runs, the
+  push fails with it. To push on a fresh, unshared connection:
+  `GIT_SSH_COMMAND='ssh -o ControlMaster=no -o ControlPath=none' git push`.
+- **Run the gate first, push after.** `warden run pre-push` runs the same
+  gate without git holding a connection open. Push once it has passed. The
+  push runs the gate again today, so this helps the connection, not the
+  time.
+
 ## Rebasing a gated branch (`push.force`)
 
 Warden **performs the push itself** — it validates, then pushes, then fails the
