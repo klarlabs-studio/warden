@@ -1,6 +1,6 @@
 # ADR 0017 — vee as an advisory reviewer in the `review` step
 
-- Status: **Proposed** (needs the owner's decision before stage 2 is built)
+- Status: **Accepted (owner, 2026-12-23)**
 - Date: 2026-12-23
 - Issue: #524 (stage 2). Stage 1, vee on pull requests as a check that is
   not required, is #525.
@@ -9,8 +9,10 @@
 
 - Bundle `vee` as a third agent preset beside `claude` and `codex`, so
   that `agent: { review: vee }` is one line in a product's `.warden.yaml`.
-- Its result is **advisory**: findings are shown and recorded in the
-  signed note, and never fail the gate.
+- Its result is **advisory**: findings are shown locally, the outcome is
+  recorded in a separately signed review record beside the note, and it
+  never fails the gate. Older wardens keep verifying every note, so there
+  is no upgrade order.
 - A review that did not happen is never shown as passed. No vee, no login,
   a rate limit, a time-out or an incomplete review each read as **not
   reviewed**, with the reason. That is never red and never hidden.
@@ -41,13 +43,29 @@ comments):
   of the same change.
 - In the early runs almost every finding was rated critical (vee#154).
   With severity as the gate, those runs would have blocked mostly for the
-  wrong reasons. vee#154 is fixed on vee's main (vee#157), not yet
-  released (expected in 0.2.0-alpha.7).
+  wrong reasons. vee#154 is closed: the fix (vee#157) is merged on vee's
+  main, but it is **not in 0.2.0-alpha.6**. That release's tag is the
+  commit just before vee#157, so the fix ships in the next release.
 
-That is ten runs on five pull requests in three repositories, not a
-measurement. It is enough to start advisory, and not enough to block.
+There is also one measured series. vee#132 replayed two known, public nox
+vulnerabilities against their introducing commits: 48 model runs over 24
+case reviews (2 cases, 4 instruction and effort arms, 3 repeats each),
+with vee 0.2.0-alpha.6 and Codex (`gpt-6.2-sol`). Both defects were
+reported in 12 of 12 runs, always as critical security. One case matched
+its fixed label strictly in 12 of 12 runs; the other in 1 of 12, because
+the runs anchored the same flaw at other lines. Its limits:
 
-**What the `review` step does today.** The step runs the agent's command
+- two cases only;
+- a regression check, not a statistic;
+- unmatched findings counted, not judged (7 to 16 per run);
+- the model's training cutoff not confirmed, and the advisories were
+  published days before.
+
+Together with the ten trials above, that is enough to start advisory, and
+not enough to block: it says vee finds real defects, not how many of its
+findings are false.
+
+**What the `review` step does today** (#532). The step runs the agent's command
 and calls the step passed when the command exits 0. The run reads
 "review (claude) passed: <first line>", which records only that the agent
 ran, not what it found. A vee review returns a structured verdict, and this
@@ -90,11 +108,11 @@ The step gets two new outcomes, beside `executed`, `cached` and `skipped`:
 | `advisory` | vee completed a review (exit 0 or 1) | pass |
 | `not_reviewed` | anything else: vee missing, no login, rate limit, time-out, incomplete review, configuration error, unknown output | pass |
 
-- **`advisory`.** The summary line says so plainly, for example: "review
-  (vee, advisory): 2 findings, 1 high; not a gate". The findings are
-  printed with their file, line, severity and confidence. vee's own verdict
-  (pass or block) is printed and recorded as **vee's verdict, advisory**,
-  never as the step's.
+- **`advisory`.** The local summary line says so plainly, for example:
+  "review (vee, advisory): 2 findings, 1 high; not a gate". The findings
+  are printed with their file, line, severity and confidence. vee's own
+  verdict (pass or block) is printed as **vee's verdict, advisory**, never
+  as the step's. Counts and the verdict stay in the local output (§1.3).
 - **`not_reviewed`.** The summary line says "review: not checked
   (<reason>)". The reason comes from a fixed set (`vee-not-installed`,
   `not-logged-in`, `rate-limited`, `timed-out`, `incomplete`,
@@ -103,43 +121,58 @@ The step gets two new outcomes, beside `executed`, `cached` and `skipped`:
 - **Visibility.** Both outcomes appear on every surface that shows steps
   today: the run output, the JSON, MCP and axi summaries, the TUI, and
   `feedback status`. `verify` and `doctor` show the review outcome beside
-  the verdict. The `warden/gate` status description says "review not
-  checked" when it was not.
+  the verdict. The `warden/gate` status description names only the
+  outcome: "review advisory" or "review not checked", never counts.
 - **Never red.** Neither outcome fails the gate in stage 2, whatever vee
   says. There is no retry into a rate limit: vee already stops a provider
   at its limit, and the step's retry chain does not apply to vee's exit
   `2`.
 
-### 1.3 What the signed note records
+### 1.3 What the note records, and how it is signed
 
 An AI review is not repeatable: the same change, model and prompt can
 return different findings. So the note records **what was observed**, not
-a claim that can be rechecked:
+a claim that can be rechecked, and only what is safe to publish:
 
 - the outcome (`advisory` or `not_reviewed`) and the reason;
 - the vee version, and each reviewer's provider and model as vee reports
   them;
 - the review key (§1.4);
-- vee's review id and the digest of vee's JSON document;
-- the number of findings by severity, and vee's advisory verdict.
+- vee's review id and the digest of vee's JSON document.
 
-It does **not** record the findings' text. That stays in vee's local store
-and in the run output, so model text does not enter a signed, published
-note.
+**Not published:** the findings' text, the number of findings by
+severity, and vee's verdict. Notes and the `warden/gate` status are public
+in a public repository. "2 findings, 1 high" on a commit points at an
+unfixed weakness before it is fixed. Counts and the verdict stay in the
+run output and in vee's local store. *Option, not proposed:* a repository
+could opt in to publishing counts, for example a private one that wants
+them in its notes. That would need its own decision.
 
-**Where it goes.** `StepOutcomes` is written only under a compliance
-profile (ADR 0007), so it cannot carry this for most repositories. The
-record goes into a new signed field, `review`, written whenever the `review`
-step ran with the vee preset, profile or not. It is inside the signing
-payload: an older warden drops the unknown field, recomputes a different
-payload, and fails the signature. A pinned older verifier therefore fails
-closed on such a note, as for `external_run` (ADR 0003). That is safe, but
-it is a rollout constraint (§3).
+**Where it goes: beside the payload, signed separately.** The record is a
+`review` field that sits **outside** the record's `SigningPayload`, as
+`RunTimings` (#432) and `TreeScope` (ADR 0010) do. It carries its own
+signature by the record's key, over a payload that binds the record's
+digest, so it cannot be moved to another note. It is written whenever the
+`review` step ran with the vee preset, profile or not.
 
-The alternative, an unsigned record beside the note (like background
-feedback), keeps older wardens working. It is rejected: an unsigned record
-of a review can be written by anyone, and the point of the note is that
-warden signs what it observed.
+- **An older warden** drops the field and verifies exactly what it
+  verified before. No note becomes unverifiable, and there is **no
+  upgrade order**.
+- **A stripped review record** (removed by someone who can edit the note
+  but not sign it) reads as "no review recorded", never as "passed". An
+  unsigned or mis-bound record reads the same.
+- **Under a compliance profile,** `StepOutcomes` (inside the payload)
+  carries the `review` step's outcome as `advisory` or `not_reviewed`.
+  These are new values of an existing field, so the signature still
+  verifies everywhere. Conformance accepts only listed outcomes
+  (`acceptedOutcomes`), so a required review is refused for both values,
+  by today's warden and by older ones alike. No reading of an advisory
+  review counts as a review.
+
+The alternative of an unsigned record beside the note (like background
+feedback) is rejected: anyone can write it. The alternative of a field
+inside the payload is rejected too: it breaks every older verifier for no
+gain, since the review decides nothing.
 
 `verify` never counts an advisory review as a passed review: under a
 `min-profile` or a policy that requires `review`, `advisory` does not
@@ -153,12 +186,12 @@ satisfy it (§1.6).
 - **On one machine,** vee's own store already keeps reviews. warden reuses
   a stored review with the same key instead of running vee again, and
   records `advisory (reused review <id>)`.
-- **Across machines** (a developer's push, then a Kiln box gating the same
-  commit): the box may take over the review outcome from the commit's note
-  when that note is signed by a trusted key and carries the same key. It
-  records `advisory (from note <blob>)`. Taking it over is safe *because*
-  the result is advisory: it decides nothing. This must be revisited
-  before anything blocks (§3).
+- **Not across machines in stage 2.** A Kiln box gating a commit a
+  developer already reviewed runs its own review, or reads `not_reviewed`.
+  Taking a review over from another machine's note would add a trust path
+  for little gain while the result is only advisory. *Later option:*
+  take it over from a note signed by a trusted key with the same review
+  key, decided together with blocking (§2).
 
 ### 1.5 Who pays which model limit
 
@@ -170,8 +203,13 @@ satisfy it (§1.6).
 
 - warden never chooses a provider or a model, and never needs a key of its
   own. It records which provider and model reviewed.
-- The reuse in §1.4 means a change is paid for once per machine, and once
-  overall when the developer's note reaches the box.
+- The reuse in §1.4 means a change is paid for once per machine.
+- **What leaves the machine.** With `agent: { review: vee }`, every push
+  sends the change (the diff, and the files vee's configuration names as
+  context) to the provider configured on that machine. The product opts in
+  with its `.warden.yaml`; the developer's own login, and so the
+  developer's provider account, is what is used. Without a login nothing
+  is sent, and the step reads `not_reviewed`.
 - **A long review counts against the gate's time.** In the trials a review
   took 96 to 158 s. It runs in the parallel batch beside `test`, so on
   most repositories it adds little to the gate's total time. The preset's
@@ -207,6 +245,11 @@ satisfy it (§1.6).
 - **A fork contributor's own machine** uses their own vee login if they
   have one; otherwise `not_reviewed`. Nothing in the upstream repository
   asks them for a key.
+- **Kiln running foreign code.** A Kiln run on a change from outside the
+  repository runs without secrets. vee gets no login there and the step
+  reads `not_reviewed: no-credentials`. vee never gets the box's own login
+  for such a run, so a change it reviews cannot reach the operator's
+  provider account through the review.
 - **Stage 1 differs.** #525's pull-request check fails on purpose while
   the secret is missing, so a review never passes unseen. It is not a
   required check. The warden step, which runs on every push, must never be
@@ -239,10 +282,11 @@ this ADR:
 4. **Agreement.** Only findings that two of three samples agree on
    (vee's `effort: medium`), at critical or high severity and at least 80%
    confidence. A single sample never blocks.
-5. **Severity guidance released** (vee#154, fixed on vee's main in vee#157,
-   not yet in a release): findings that assume control of the machine's
-   own git configuration are rated as such. The numbers in 1 to 4 count
-   only reviews made with a vee release that carries it.
+5. **Severity guidance released** (vee#154, closed; the fix, vee#157, is
+   on vee's main but not in 0.2.0-alpha.6, so it ships in the next
+   release): findings that need local access are rated as such. The
+   numbers in 1 to 4 count only reviews made with a vee release that
+   carries it.
 6. **Cost and time measured** per review: seconds and model cost, by
    provider.
 
@@ -254,27 +298,25 @@ Even then:
   missing login must not stop a push. Where blocking is enforced (CI or
   Kiln with a key), a `not_reviewed` result is a failure to review, and
   the amendment decides whether it blocks.
-- Taking a review over from another machine's note (§1.4) must be
-  re-decided, because it would then decide a gate.
+- Taking a review over from another machine's note (§1.4) is decided
+  then, if at all, because it would then decide a gate.
 
 ## 3. Consequences
 
 - Every product can get a second read before a push without a key on the
   developer's machine.
-- The note gains a signed advisory record that `verify` must never mistake
-  for a review. Today's conformance check accepts only listed outcomes
-  (`acceptedOutcomes`), so `advisory` and `not_reviewed` fail a required
-  review by construction.
-- **Upgrade order.** Older wardens fail the signature of a note carrying
-  the new `review` field (§1.3). Every verifier must be upgraded first:
-  developer machines, CI, `provenance-main.yml` and Kiln. Only then may a
-  product turn on `agent: { review: vee }`, the same order as
-  `retired_keys` in v0.49.0. A product that turns it on early makes its new
-  commits read as unverified to every older warden.
+- The note gains a separately signed advisory record that `verify` must
+  never mistake for a review. Today's conformance check accepts only listed
+  outcomes (`acceptedOutcomes`), so `advisory` and `not_reviewed` fail a
+  required review by construction.
+- **No upgrade order.** The record sits outside the payload (§1.3), so
+  older wardens keep verifying every note. A product may turn vee on
+  before its verifiers are upgraded; an older warden then simply does not
+  show the review.
 - A gate run on a machine with vee takes up to the review's time when the
   review is the slowest step.
-- Model text never enters the signed note; only counts, ids and digests
-  do.
+- Model text and finding counts never enter the note; only the outcome,
+  versions, ids and digests do.
 
 ## 4. Alternatives considered
 
@@ -289,27 +331,42 @@ Even then:
   untrusted, can carry injected content, and would be signed and
   published.
 - **A shared remote configuration via `extends:`.** Out of scope (§1.8).
+- **The review record inside the signed payload.** Rejected (§1.3): it
+  breaks every older verifier, for a record that decides nothing.
 
 ## 5. Tests the change must have
 
 - **e2e,** with a fake vee on PATH that emits vee's JSON and exit codes:
-  - exit 0 and exit 1 each read `advisory` and pass, and the note records
-    the counts, the key and the digest, but not the text;
+  - exit 0 and exit 1 each read `advisory` and pass, and the note's review
+    record holds the outcome, the key and the digest, but neither the text
+    nor any count, and the status description has no count;
   - exit 2 (`rate_limited`, incomplete), exit 3, a time-out, a missing
     binary and an unknown schema id each read `not_reviewed` with the
     right reason, pass, and print "not checked".
 - **Unit tests,** each red first:
   - the review key changes with each of its parts;
   - same-machine reuse;
-  - taking a review over from a note only when the note is signed by a
-    trusted key with the same key;
+  - a Kiln or CI run without credentials reads `not_reviewed:
+    no-credentials`, and the box's own login is not passed to vee;
+  - a stripped, unsigned or mis-bound review record reads "no review
+    recorded";
   - `strict` is not satisfied by `advisory`;
   - the environment allowlist for the vee preset.
-- **Compatibility:** an older warden's `verify` refuses a note carrying the
-  `review` field (signature mismatch), and the current `verify
-  --min-profile` refuses `advisory` and `not_reviewed` for a required
+- **Compatibility:** an older warden (v0.50.0) verifies a note carrying
+  the review record exactly as before, and both it and the current `verify
+  --min-profile` refuse `advisory` and `not_reviewed` for a required
   review.
 
 ## Decision record
 
 - 2026-12-23: Proposed.
+- 2026-12-23: Revised in review (#534): the review record is signed
+  separately beside the payload, so there is no upgrade order; counts and
+  the verdict stay local; no take-over across machines in stage 2; Kiln
+  without secrets; what leaves the machine; vee#154 and vee#132 facts.
+- 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §5. The
+  owner's reading guides stage 2: it is basically a command in warden's
+  configuration that runs vee. Stage 2 is therefore a preset command plus
+  an honest reading of its result, as small as possible, reusing the
+  existing `agent` and `agent_commands` code; anything beyond that needs a
+  reason in its pull request.
