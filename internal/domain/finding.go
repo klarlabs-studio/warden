@@ -192,6 +192,12 @@ type StepResult struct {
 	// Local output only (an advisory step's summary, ADR 0017): it is kept
 	// off every wire format and never enters the note.
 	Output string `json:"-"`
+	// CommandVerdict marks a failure that is the command's own result: a
+	// non-zero exit, a time-out, a missing program, a scanner's findings. Only
+	// such a failure may be made advisory (ADR 0017); a refusal of warden's own
+	// (container bounds not observed, lock contention, a scanner version it
+	// cannot vouch for) never carries it. Kept off every wire format.
+	CommandVerdict bool `json:"-"`
 }
 
 // StepOutcome classifies whether a passing (or failing) step did its work. See

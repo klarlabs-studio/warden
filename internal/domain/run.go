@@ -333,7 +333,11 @@ func (r *Run) Advisories() map[StepName]string {
 		if out == nil {
 			out = make(map[StepName]string)
 		}
-		out[r.results[i].Step] = r.results[i].Summary
+		report := r.results[i].Summary
+		if r.results[i].Output != "" {
+			report += "\n" + r.results[i].Output
+		}
+		out[r.results[i].Step] = report
 	}
 	return out
 }

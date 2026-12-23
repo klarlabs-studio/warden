@@ -26,8 +26,9 @@ type ShellStep struct {
 	cmdKey string
 }
 
-// keptOutputLimit bounds the output a command step keeps on its result.
-const keptOutputLimit = 64 << 10
+// keptOutputLimit bounds the output a command step keeps on its result. It is
+// the advisory limit, so the output is cut once and its left-out count is true.
+const keptOutputLimit = advisoryOutputLimit
 
 // NewShellStep binds a step name to the command key it runs.
 func NewShellStep(name domain.StepName, cmdKey string) ShellStep {
@@ -299,6 +300,9 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 			Summary:  summary,
 			Blocker:  blocker,
 			ExitCode: exitCode(err),
+			// The command's own result, unless it never got to run because
+			// another process held its lock.
+			CommandVerdict: blocker != domain.BlockerContention,
 		}
 	}
 	return domain.StepResult{
@@ -462,7 +466,10 @@ func (s ShellStep) reportShortfalls(sc application.StepContext, res *domain.Step
 		return
 	}
 	if sc.Container.RequireObservedBounds {
+		// warden's own refusal, which an advisory step never turns into a
+		// pass, whatever the command did.
 		res.Status = domain.StepFail
+		res.CommandVerdict = false
 	}
 	line := "not observed as requested: " + strings.Join(shortfalls, "; ")
 	res.Summary += "; " + line

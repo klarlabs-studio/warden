@@ -653,6 +653,9 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 		}
 	}
 
+	// Before any exit: an advisory step's report is shown beside a failure,
+	// and when re-applying the fixes fails, too.
+	renderAdvisories(stdout, res)
 	if res.Outcome != domain.OutcomePassed {
 		_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Message)
 		renderTimings(stdout, res.Timings)
@@ -671,7 +674,6 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 		prePush = nil
 	}
 	_, _ = fmt.Fprintln(stdout, passLine(res.Policy.Steps, prePush, res.StepNotes))
-	renderAdvisories(stdout, res)
 	renderTimings(stdout, res.Timings)
 	return 0
 }

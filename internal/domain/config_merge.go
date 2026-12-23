@@ -68,7 +68,9 @@ func (c Config) OverlayOnto(base Config) Config {
 	// Advisory loosens the gate like TreeSafe widens reuse: the repository's
 	// own list replaces the base's, and nothing accumulates unseen. A step the
 	// profile requires stays refused whatever the chain says (validateAdvisory).
-	if len(c.Advisory) > 0 {
+	// An explicit empty list (`advisory: []`) is set too: it makes the base's
+	// advisory steps blocking again.
+	if c.Advisory != nil {
 		out.Advisory = c.Advisory
 	}
 
