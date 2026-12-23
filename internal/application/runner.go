@@ -116,6 +116,10 @@ type RunResult struct {
 	// lock, a missing toolchain) rather than the change itself. BlockerNone means
 	// the verdict is about the change. Delivery maps it to a distinct exit code.
 	Blocker domain.Blocker
+	// ReusedGate is set when this pre-push ran no step and reused this
+	// machine's passed gate of the same push (ADR 0016). The note on the
+	// commit is that gate's, unchanged.
+	ReusedGate *ReusedGate
 }
 
 // Runner is the application service that drives a hook invocation end to end:
@@ -138,6 +142,11 @@ type Runner struct {
 	// signed. A nil Signer (or a signing failure) leaves the note unsigned, and
 	// the run says so — see sign and Config.Signing.
 	Signer Signer
+	// GatePasses and ReadNoteOf let a pre-push reuse this machine's passed
+	// gate after git's push of the same commit failed (ADR 0016). Either nil
+	// disables reuse: the gate always runs.
+	GatePasses GatePasses
+	ReadNoteOf NoteReader
 	// Toolchain is optional: it observes the executables and platform a tree
 	// scope fingerprints. Without it a run asked for the tree proof key
 	// records no scope, and says so.
@@ -577,6 +586,12 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	if r.Settings.ExpectedPushTip != "" && seedTip != r.Settings.ExpectedPushTip {
 		return RunResult{}, fmt.Errorf("%w: tip changed since Git prepared the push", ErrBranchMoved)
 	}
+	// A second push of a commit whose gate passed here, after git's own push
+	// failed, reuses that pass when it is exactly this push (ADR 0016).
+	if reused, ok := r.reuseGate(ctx, resolved, branch, seedTip, cfg); ok {
+		provenance = reused.Provenance
+		return reused, nil
+	}
 	wt, err := r.seedWorktree(domain.PrePush, branch, resolved)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("seed worktree: %w", err)
@@ -835,6 +850,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 				} else {
 					provenance = "published"
 				}
+			}
+			// The pass a retry of this push may reuse (ADR 0016): only for a
+			// push git completes, so no step rewrote the branch.
+			if gitCompletes {
+				r.recordGatePass(resolved, branch, finalSHA, spanBase)
 			}
 		}
 	}

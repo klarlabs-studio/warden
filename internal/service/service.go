@@ -139,6 +139,8 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 		runner.Signer = signer
 		if gitDir, err := repo.GitDir(); err == nil {
 			factory.WithPredictions(cache.OpenPredictions(gitDir, version, signer))
+			runner.GatePasses = cache.OpenGatePasses(gitDir, version, signer)
+			runner.ReadNoteOf = readNoteOf(repo)
 		}
 	}
 	svc := &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}
@@ -730,4 +732,16 @@ func noxAvailable() bool {
 func (s *Service) SetPushTarget(branch, tip string) {
 	s.runner.Settings.ExpectedPushBranch = branch
 	s.runner.Settings.ExpectedPushTip = tip
+}
+
+// readNoteOf adapts the repository's hash-verified note read to the runner's
+// NoteReader: the record and the blob id it was read from.
+func readNoteOf(repo *git.Repo) application.NoteReader {
+	return func(sha string) (*domain.RunRecord, string, error) {
+		obj, blob, err := repo.ReadNoteOf(sha)
+		if err != nil || obj == nil {
+			return nil, "", err
+		}
+		return obj.Record, blob, nil
+	}
 }

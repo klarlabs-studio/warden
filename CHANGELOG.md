@@ -6,6 +6,22 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Pushing again after a failed push reuses the passed gate (ADR 0016,
+  #526).** When the gate passed and git's own push then failed (a long gate
+  that outlived the SSH connection), `git push` again no longer runs the
+  gate. It reuses this machine's pass when it is exactly the same push: the
+  same commit, tree, branch, remote and remote branch value, the same
+  resolved policy and warden binary, within an hour. The commit's note must
+  still be the gate's own full-scope note, signed by this machine's key.
+  No step runs and no note is written; the notes and the status are
+  published again, and git completes the push. The run says `reused, no
+  steps run` and names the note, and the JSON summary carries
+  `reused_gate`. Anything else runs the gate. The pass is a signed local
+  record under `.git/warden/gate-passes/`, never published or read by
+  `verify`.
+
 ## [0.50.0] - 2026-12-23
 
 v0.50.0 makes the `warden/gate` commit status as careful as the note it
