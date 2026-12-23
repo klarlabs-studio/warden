@@ -717,3 +717,58 @@ func (c *cuttingPoster) PublishStatusTo(ctx context.Context, repo domain.ForgeRe
 func credURL(scheme, userinfo, rest string) string {
 	return scheme + "://" + userinfo + "@" + rest
 }
+
+// #523 review: a URL given as --remote, with user:token or a bare token, is
+// never repeated: not as the argument, not in git's words, not in the error.
+func TestPublishStatus_NeverRepeatsATokenGivenAsTheRemote(t *testing.T) {
+	for _, remote := range []string{
+		credURL("https", "u:FAKETOKEN", "github.invalid/acme/widget.git"),
+		credURL("https", "FAKETOKEN", "github.invalid/acme/widget.git"),
+	} {
+		r := newPublishRig(t, statusOn)
+		c := r.noted(nil)
+		res, err := r.svc.PublishStatus(context.Background(), StatusPublishOptions{Commit: c, Remote: remote, Keys: []string{r.key()}}, r.poster)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Outcome != StatusPublishRefused || len(r.poster.posts) != 0 {
+			t.Fatalf("outcome %s posts %+v, want a refusal", res.Outcome, r.poster.posts)
+		}
+		if all := fmt.Sprintf("%+v", res); strings.Contains(all, "FAKETOKEN") {
+			t.Fatalf("the result repeats the token: %s", all)
+		}
+	}
+}
+
+// #523 review: a private ref that could not be deleted does not fail the
+// publish; a notice names it.
+func TestPublishStatus_APrivateRefThatStaysIsNamed(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	private := filepath.Join(r.dir, ".git", "refs", "warden", "private")
+	r.poster.onPost = func(p post) {
+		if p.state != "success" {
+			return
+		}
+		entries, err := os.ReadDir(private)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		for _, e := range entries { // lock every private ref this run holds
+			if err := os.WriteFile(filepath.Join(private, e.Name()+".lock"), nil, 0o600); err != nil {
+				r.t.Fatal(err)
+			}
+		}
+	}
+	res, err := r.svc.PublishStatus(context.Background(), StatusPublishOptions{Commit: c, Keys: []string{r.key()}}, r.poster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != StatusPublishPosted {
+		t.Fatalf("outcome %s, want posted: a ref that stayed is no failure", res.Outcome)
+	}
+	notices := strings.Join(res.Notices, "\n")
+	if !strings.Contains(notices, "refs/warden/private/") || !strings.Contains(notices, "stayed") {
+		t.Fatalf("notices %q must name the private ref that stayed", res.Notices)
+	}
+}

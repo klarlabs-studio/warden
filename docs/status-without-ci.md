@@ -184,6 +184,10 @@ check that refused and posts nothing:
   another name, the status goes under main's and the command says so. If the
   tip cannot be fetched, it refuses; it never falls back to a local ref.
 
+It trusts this machine's git configuration (`url.<base>.insteadOf`,
+`core.sshCommand`, hooks): whoever controls that controls every git command
+run here, so the command does not guard against it.
+
 It writes nothing to the remote: no anchor ref, no notes. If the forge does not
 know the commit, the forge refuses the status and the command says so.
 
@@ -201,7 +205,10 @@ and any `error` post still happen, each under its own 30-second limit. Only a
 definite 4xx answer is a refusal. A post cut off before the forge answered,
 or failed without one (a 5xx, a lost connection), is reported as **unknown**:
 the note is read again, `error` is posted only if it changed, and otherwise
-the command exits 1 saying a success that landed is right. Every network call
+the command exits 1 saying a success that landed is right. A success whose
+outcome was unknown can still reach the forge after that `error` post, and
+then stands as the latest status; the command cannot see it, so check the
+commit's statuses or run the command again. Every network call
 before the post has a time limit too (two minutes each), so a remote that
 hangs cannot hang a CI job.
 

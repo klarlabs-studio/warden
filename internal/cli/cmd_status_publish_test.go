@@ -65,7 +65,8 @@ func TestStatusPublish_ReportsEachOutcome(t *testing.T) {
 		{"refused", with(func(r *service.StatusPublishResult) {
 			r.Outcome = service.StatusPublishRefused
 			r.Refusals = []string{"the note records an affected scope"}
-		}), 1, []string{"NOT posted", "affected scope"}, []string{"posted warden/gate success"}},
+			r.Notices = []string{"git: the private ref refs/warden/private/1-ab stayed"}
+		}), 1, []string{"NOT posted", "affected scope", "refs/warden/private/1-ab stayed"}, []string{"posted warden/gate success"}},
 		{"forge refused", with(func(r *service.StatusPublishResult) {
 			r.Outcome, r.Detail = service.StatusPublishForgeRefused, "HTTP 422"
 		}), 1, []string{"refused", "HTTP 422"}, nil},

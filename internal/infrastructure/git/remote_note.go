@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -26,13 +28,16 @@ const PrivateRefPrefix = "refs/warden/private/"
 // RemoteFetchURL is the URL git fetches remote from, as git itself resolves
 // it (url.<base>.insteadOf applied): the repository warden would actually
 // read. A remote that does not exist is an error.
+//
+// Its error never repeats remote's userinfo: a caller can pass a URL where
+// a remote name belongs, and a URL can carry a token.
 func (r *Repo) RemoteFetchURL(remote string) (string, error) {
 	if err := refuseOption(remote); err != nil {
-		return "", err
+		return "", redactErr(err, remote)
 	}
 	out, err := r.run("remote", "get-url", "--", remote)
 	if err != nil {
-		return "", fmt.Errorf("git: remote %q: %w", remote, err)
+		return "", redactErr(fmt.Errorf("git: remote %q: %w", remote, err), remote)
 	}
 	return out, nil
 }
@@ -83,9 +88,10 @@ func (r *Repo) LsRemote(ctx context.Context, url string, refs ...string) (map[st
 // FetchPrivate fetches the object oid (a full object id) from url into a ref
 // of its own under PrivateRefPrefix, unique to this call, so two runs never
 // share one. release deletes that ref; call it on every path out, failure
-// and cancellation included. It is safe to call more than once. On error no
-// ref is left behind. Nothing is written to the remote.
-func (r *Repo) FetchPrivate(ctx context.Context, url, oid string) (ref string, release func(), err error) {
+// and cancellation included. It is safe to call more than once; it returns
+// an error naming the ref when the delete failed and the ref stayed. On
+// error no ref is left behind. Nothing is written to the remote.
+func (r *Repo) FetchPrivate(ctx context.Context, url, oid string) (ref string, release func() error, err error) {
 	if !IsObjectID(oid) {
 		return "", nil, fmt.Errorf("git: fetch %q: not a full object id", oid)
 	}
@@ -97,21 +103,25 @@ func (r *Repo) FetchPrivate(ctx context.Context, url, oid string) (ref string, r
 		return "", nil, err
 	}
 	var once sync.Once
-	release = func() {
+	var releaseErr error
+	release = func() error {
 		once.Do(func() {
 			// The ref itself, never what it points at: were it turned into a
 			// symbolic ref, a plain -d would delete its target (a branch).
-			_, _ = r.run("update-ref", "--no-deref", "-d", ref)
+			if _, err := r.run("update-ref", "--no-deref", "-d", ref); err != nil {
+				releaseErr = fmt.Errorf("git: the private ref %s stayed: %w", ref, err)
+			}
 		})
+		return releaseErr
 	}
 	_, err = r.runCtx(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
 		"--", url, "+"+oid+":"+ref)
 	if err != nil {
-		release()
+		_ = release()
 		return "", nil, err
 	}
 	if got, err := r.runObjects("rev-parse", "--verify", "--quiet", ref); err != nil || got != oid {
-		release()
+		_ = release()
 		return "", nil, fmt.Errorf("git: fetched %s, but %s holds %q", oid, ref, got)
 	}
 	return ref, release, nil
@@ -206,9 +216,22 @@ func Redact(s string, urls ...string) string {
 		if !hasPass && !web {
 			continue
 		}
-		s = strings.ReplaceAll(s, userinfo, "<redacted>")
+		// As written, and percent-decoded: git and ssh can name the user
+		// info decoded (a password with %40 as "@").
+		secrets := []string{userinfo}
 		if hasPass && pass != "" {
-			s = strings.ReplaceAll(s, pass, "<redacted>")
+			secrets = append(secrets, pass)
+		}
+		for _, sec := range append([]string(nil), secrets...) {
+			if dec, err := neturl.PathUnescape(sec); err == nil && dec != sec {
+				secrets = append(secrets, dec)
+			}
+		}
+		// Longest first, so a password inside the whole user info does not
+		// leave the rest of it behind.
+		sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+		for _, sec := range secrets {
+			s = strings.ReplaceAll(s, sec, "<redacted>")
 		}
 	}
 	return schemeUserinfo.ReplaceAllString(s, "${1}<redacted>@")

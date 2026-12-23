@@ -146,3 +146,23 @@ func TestGoldenFleet_StatusPublishNeverPrintsTheRemotesToken(t *testing.T) {
 func credURL(scheme, userinfo, rest string) string {
 	return scheme + "://" + userinfo + "@" + rest
 }
+
+// #523 review: a URL given as --remote, user:token or a bare token, never
+// appears on stdout or stderr.
+func TestGoldenFleet_StatusPublishNeverPrintsATokenGivenAsTheRemote(t *testing.T) {
+	s := newStatusRepo(t)
+	s.gate(nil)
+	head := s.revParse("HEAD")
+	for _, remote := range []string{
+		credURL("https", "u:FAKETOKEN", "github.invalid/acme/widget.git"),
+		credURL("https", "FAKETOKEN", "github.invalid/acme/widget.git"),
+	} {
+		out, code := s.wardenEnv(s.env(s.withGH...), "status", "publish", "--commit", head, "--key", s.fingerprint(), "--remote", remote)
+		if code != 1 || !strings.Contains(out, "NOT posted") {
+			t.Fatalf("exit %d, want a refusal:\n%s", code, out)
+		}
+		if strings.Contains(out, "FAKETOKEN") {
+			t.Fatalf("the token was printed:\n%s", out)
+		}
+	}
+}

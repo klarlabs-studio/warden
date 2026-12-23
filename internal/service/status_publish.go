@@ -100,6 +100,30 @@ const StatusChangedDescription = "the warden note changed while the status was p
 // An error is a bad invocation or a failure before any check could run; a
 // check that refuses is a result with Outcome StatusPublishRefused.
 func (s *Service) PublishStatus(ctx context.Context, opts StatusPublishOptions, poster StatusPoster) (StatusPublishResult, error) {
+	// One place for redaction, so no path can miss it (#523 review): --remote
+	// may be a URL, and both it and the URL git resolved can carry a token.
+	// Every text of the result, and the error, is scrubbed of their user info.
+	var url string
+	res, err := s.publishStatus(ctx, opts, poster, &url)
+	secrets := []string{opts.Remote, url}
+	scrub := func(xs []string) {
+		for i := range xs {
+			xs[i] = git.Redact(xs[i], secrets...)
+		}
+	}
+	scrub(res.Refusals)
+	scrub(res.Notices)
+	res.Detail = git.Redact(res.Detail, secrets...)
+	res.NoteNow = git.Redact(res.NoteNow, secrets...)
+	if err != nil {
+		err = errors.New(git.Redact(err.Error(), secrets...))
+	}
+	return res, err
+}
+
+// publishStatus is PublishStatus before redaction; it reports the URL it
+// resolved through url.
+func (s *Service) publishStatus(ctx context.Context, opts StatusPublishOptions, poster StatusPoster, url *string) (StatusPublishResult, error) {
 	if opts.TrustedAnchor != "" && !git.IsObjectID(opts.TrustedAnchor) {
 		return StatusPublishResult{}, fmt.Errorf("the trusted anchor %q is not a full object id", opts.TrustedAnchor)
 	}
@@ -122,8 +146,12 @@ func (s *Service) PublishStatus(ctx context.Context, opts StatusPublishOptions, 
 		lim = *s.statusLimits
 	}
 	p := &statusPublish{s: s, ctx: ctx, lim: lim, res: StatusPublishResult{Commit: sha}}
-	defer p.releaseAll()
-	return p.run(remote, opts, poster)
+	res, err := p.run(remote, opts, poster)
+	*url = p.url
+	// A private ref that could not be deleted is not a failure of the
+	// publish; it is named, so it can be deleted by hand.
+	res.Notices = append(res.Notices, p.releaseAll()...)
+	return res, err
 }
 
 // statusPublish is one PublishStatus: what it has read, and the private refs
@@ -134,13 +162,19 @@ type statusPublish struct {
 	lim      statusLimits
 	res      StatusPublishResult
 	url      string
-	releases []func()
+	releases []func() error
 }
 
-func (p *statusPublish) releaseAll() {
+// releaseAll deletes every private ref this run fetched into, and says which
+// stayed.
+func (p *statusPublish) releaseAll() []string {
+	var stayed []string
 	for _, release := range p.releases {
-		release()
+		if err := release(); err != nil {
+			stayed = append(stayed, err.Error()+"; it holds only fetched objects, and git update-ref --no-deref -d deletes it")
+		}
 	}
+	return stayed
 }
 
 func (p *statusPublish) refuse(why ...string) (StatusPublishResult, error) {
@@ -199,6 +233,7 @@ func (p *statusPublish) run(remote string, opts StatusPublishOptions, poster Sta
 	if err != nil {
 		return p.refuse(fmt.Sprintf("remote %q: %v", remote, err))
 	}
+	p.url = url // known now, so every message after this is scrubbed of it
 	repo, ok := domain.ParseForgeRepo(url)
 	if !ok {
 		// The URL itself is not repeated: an https remote can carry a token.

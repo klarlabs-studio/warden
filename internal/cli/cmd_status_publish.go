@@ -83,9 +83,7 @@ func reportStatusPublish(res service.StatusPublishResult, stdout, stderr io.Writ
 	case service.StatusPublishPosted:
 		_, _ = fmt.Fprintf(stdout, "warden: posted %s success for %s to %s (note %s; status: read from %s, %s)\n",
 			res.Context, short(res.Commit), where, short(res.NoteBlob), short(res.Base), res.BaseSource)
-		for _, n := range res.Notices {
-			_, _ = fmt.Fprintf(stdout, "warden: note: %s\n", n)
-		}
+		printStatusNotices(stdout, res.Notices)
 		return 0
 	case service.StatusPublishRefused:
 		_, _ = fmt.Fprintf(stderr, "warden: status NOT posted for %s:\n", short(res.Commit))
@@ -111,5 +109,14 @@ func reportStatusPublish(res service.StatusPublishResult, stdout, stderr io.Writ
 	default:
 		_, _ = fmt.Fprintf(stderr, "warden: status publish ended in an unknown state %q\n", res.Outcome)
 	}
+	printStatusNotices(stderr, res.Notices)
 	return 1
+}
+
+// printStatusNotices prints the facts a caller should know whatever the
+// outcome, such as a private ref that could not be deleted.
+func printStatusNotices(w io.Writer, notices []string) {
+	for _, n := range notices {
+		_, _ = fmt.Fprintf(w, "warden: note: %s\n", n)
+	}
 }

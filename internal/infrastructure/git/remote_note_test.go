@@ -71,11 +71,15 @@ func TestRemoteNote_ReadFromAPrivateRefThatIsReleased(t *testing.T) {
 		t.Fatalf("a commit with no note: %+v %q %v", obj, blob, err)
 	}
 
-	release()
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
 	if got := localRefs(t, g.local); got != before {
 		t.Fatalf("refs after release:\n%s\nwant as before:\n%s", got, before)
 	}
-	release() // idempotent
+	if err := release(); err != nil { // idempotent
+		t.Fatal(err)
+	}
 }
 
 // Two runs never share a private ref: each names its own, so one releasing
@@ -97,11 +101,15 @@ func TestRemoteNote_EachFetchHasItsOwnRef(t *testing.T) {
 	if a == b {
 		t.Fatalf("two fetches share %s", a)
 	}
-	releaseA()
+	if err := releaseA(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := g.local.runObjects("rev-parse", "--verify", b); err != nil {
 		t.Fatalf("releasing one run's ref removed the other's: %v", err)
 	}
-	releaseB()
+	if err := releaseB(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A fetch that fails leaves no ref behind, and a cancelled one is refused.
@@ -208,6 +216,9 @@ func TestRedact(t *testing.T) {
 		{"connect to " + atGitHub("git:pw1"), credURL("ssh", "git:pw1", "github.com/a/b.git"), "connect to " + atGitHub("<redacted>")},
 		{"unable to access 'https://tok@h/a/b.git' (tok)", "https://tok@h/a/b.git", "unable to access 'https://<redacted>@h/a/b.git' (<redacted>)"},
 		{"x " + credURL("https", "u:p", "h/y"), "", "x https://<redacted>@h/y"},
+		// ssh can name a percent-encoded password decoded.
+		{"connect to " + atGitHub("git:p@ss"), credURL("ssh", "git:p%40ss", "github.com/a/b.git"), "connect to " + atGitHub("<redacted>")},
+		{"token tok@en in " + credURL("https", "tok%40en", "h/y"), credURL("https", "tok%40en", "h/y"), "token <redacted> in https://<redacted>@h/y"},
 	} {
 		if got := Redact(tc.in, tc.url); got != tc.want {
 			t.Errorf("Redact(%q, %q) = %q, want %q", tc.in, tc.url, got, tc.want)
@@ -255,11 +266,56 @@ func TestRemoteNote_ReleaseNeverFollowsASymbolicRef(t *testing.T) {
 	}
 	gitRun(t, g.local.Dir, "update-ref", "refs/heads/keep", "refs/remotes/origin/main")
 	gitRun(t, g.local.Dir, "symbolic-ref", ref, "refs/heads/keep")
-	release()
+	if err := release(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := g.local.runObjects("rev-parse", "--verify", "refs/heads/keep"); err != nil {
 		t.Fatalf("release deleted the branch the private ref pointed at: %v", err)
 	}
 	if out, _ := g.local.run("for-each-ref", PrivateRefPrefix); out != "" {
 		t.Fatalf("the private ref is still there: %s", out)
+	}
+}
+
+// #523 review: a URL given where a remote name belongs never comes back in
+// RemoteFetchURL's error with its user info.
+func TestRemoteFetchURL_ARefusedURLIsRedacted(t *testing.T) {
+	g := newRemoteNoteRig(t)
+	for _, u := range []string{
+		credURL("https", "u:FAKETOKEN", "github.invalid/acme/widget.git"),
+		credURL("https", "FAKETOKEN", "github.invalid/acme/widget.git"),
+	} {
+		_, err := g.local.RemoteFetchURL(u)
+		if err == nil {
+			t.Fatalf("%s is no remote here: want an error", "the URL")
+		}
+		if strings.Contains(err.Error(), "FAKETOKEN") {
+			t.Fatalf("the error repeats the token: %v", err)
+		}
+	}
+}
+
+// #523 review: a private ref that cannot be deleted is reported by name,
+// not swallowed.
+func TestRemoteNote_ReleaseSaysWhichRefStayed(t *testing.T) {
+	g := newRemoteNoteRig(t)
+	refs, err := g.local.LsRemote(context.Background(), g.remote, NotesRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, release, err := g.local.FetchPrivate(context.Background(), g.remote, refs[NotesRef])
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(g.local.Dir, ".git", ref+".lock")
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = release()
+	if err == nil || !strings.Contains(err.Error(), ref) {
+		t.Fatalf("release with the ref locked: %v, want an error naming %s", err, ref)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
 	}
 }
