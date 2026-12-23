@@ -160,3 +160,18 @@ func TestNewServerLeavesALiveSocketAlone(t *testing.T) {
 		t.Fatal("the first run's socket was removed")
 	}
 }
+
+// #532: an attached viewer reads the same label as the run's own output; the
+// outcome fields stay empty for an agent step that executed.
+func TestRender_AgentThatRanHasNoVerdict(t *testing.T) {
+	ev := eventFromStep(application.StepEvent{Step: "review", Phase: application.StepFinished,
+		Result: domain.StepResult{Step: "review", Status: domain.StepPass, Agent: "claude"}})
+	if ev.StepOutcome != "" || ev.StepReason != "" {
+		t.Errorf("outcome fields changed: %+v", ev)
+	}
+	var b strings.Builder
+	render(&b, ev)
+	if got := b.String(); got != "✓ review: ran, no verdict read\n" {
+		t.Errorf("line = %q", got)
+	}
+}

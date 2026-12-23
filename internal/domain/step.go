@@ -136,13 +136,13 @@ func DeferredSteps(ran, later []StepName) []StepName {
 // exactly JoinSteps, so an ordinary run reads as it always did; once any step
 // carries a clause the separator becomes "; " so the clause's own comma cannot
 // be mistaken for the list's.
-func DescribeSteps(steps []StepName, notes map[StepName]OutcomeNote) string {
+func DescribeSteps(steps []StepName, labels map[StepName]string) string {
 	qualified := false
 	parts := make([]string, len(steps))
 	for i, s := range steps {
 		parts[i] = string(s)
-		if n, ok := notes[s]; ok {
-			parts[i] += ": " + n.String()
+		if l, ok := labels[s]; ok {
+			parts[i] += ": " + l
 			qualified = true
 		}
 	}

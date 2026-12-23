@@ -91,7 +91,11 @@ func render(w io.Writer, ev Event) {
 				glyph = "✗"
 			}
 			line := glyph + " " + ev.Step
-			if ev.StepOutcome != "" {
+			switch {
+			case ev.StepLabel != "":
+				line += ": " + ev.StepLabel
+			case ev.StepOutcome != "":
+				// A run published by an older warden carries no label.
 				line += ": " + domain.OutcomeNote{Outcome: domain.StepOutcome(ev.StepOutcome), Reason: ev.StepReason}.String()
 			}
 			_, _ = fmt.Fprintln(w, line)

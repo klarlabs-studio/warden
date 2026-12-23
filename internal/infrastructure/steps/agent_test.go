@@ -230,3 +230,24 @@ func TestAgentStep_EnvAllowlistRefusesCustomAgent(t *testing.T) {
 		t.Fatalf("custom agent under strict: %+v", res)
 	}
 }
+
+// #532: exit 0 means the agent ran, not that it reviewed or found nothing.
+func TestAgentStep_ExitZeroIsNotAPass(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("command assumes a POSIX shell")
+	}
+	for _, step := range []domain.StepName{domain.StepIntent, domain.StepReview, domain.StepDocument} {
+		res, err := NewAgentStep(step, "check").Run(context.Background(), application.StepContext{
+			WorktreeDir:  t.TempDir(),
+			Agent:        "faux",
+			AgentCommand: "printf 'I found a serious problem\\n'",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := string(step) + " (faux): ran, no verdict read: I found a serious problem"
+		if res.Summary != want || strings.Contains(res.Summary, "passed") {
+			t.Errorf("summary = %q, want %q", res.Summary, want)
+		}
+	}
+}

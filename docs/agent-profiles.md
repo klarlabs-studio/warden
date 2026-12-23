@@ -246,6 +246,12 @@ fourth, `authorship`, described below):
   when the step ran in its own guarded clone, `tree_unchanged` with what the
   tree guard found, and `env_allowlisted: true` when the agent saw only the
   allowlisted environment.
+
+  For an agent step, `executed` means the agent **ran** and exited 0, not that
+  it approved the change: warden reads no verdict from an agent's output. The
+  run's output, the commit status and the PR comment say so as "review: ran, no
+  verdict read". A required `review` under `strict` is satisfied by an agent
+  that ran.
 - `approval`: whether the approval gate needed a decision, and if so the
   channel that answered it (`tty`, `tui` or `auto`) and the name the approver
   gave itself. `none` means no decision was needed.
@@ -336,7 +342,7 @@ checked against its base ref's profile; see
 | The note attests this commit, is signed by a pinned key, and is not an external-run attestation | yes | yes | yes |
 | The note records a profile whose name, version and digest match this warden's built-in definition. An unknown version or a different digest fails | yes | yes | yes |
 | The recorded profile ranks at least the minimum | yes | yes | yes |
-| Each required pre-push step (`credentials, lint, test`; strict adds `security-scan, review`) has a recorded outcome that counts | | executed, cached or predicted | executed only |
+| Each required pre-push step (`credentials, lint, test`; strict adds `security-scan, review`) has a recorded outcome that counts (for an agent step, executed means it ran, not that it approved) | | executed, cached or predicted | executed only |
 | Each required shell step (`lint`, `test`, `security-scan`) has a complete Linux container execution record | | | yes |
 | Each required shell step ran with network `none` | | | yes |
 | Every agent step that executed has `isolated: true` and `tree_unchanged: true` | | yes | yes |

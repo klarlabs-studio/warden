@@ -40,6 +40,13 @@ All notable changes to warden are documented here. The format follows
 
 ### Fixed
 
+- An agent step that ran and exited 0 no longer reads as "passed". The run's
+  output, the commit status, the PR comment, the live and attached views and
+  the step summaries say "ran, no verdict read" for `intent`, `review` and
+  `document` alike, since warden reads no verdict from an agent (#532). Nothing
+  serialized changes: `step_outcomes` still records `executed`, and a required
+  `review` under `strict` is still satisfied by an agent that ran.
+
 - **A step that writes in a parallel batch is named (#535).** Steps not under
   `writes:` share one worktree in a parallel batch, so a command that writes
   there anyway (a fixing lint, a generator) raced its siblings, and the result

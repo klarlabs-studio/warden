@@ -582,7 +582,7 @@ func buildNotification(res application.RunResult, repo, branch string) notify.No
 	// A bare "passed" says nothing about what stands behind it; name the checks,
 	// the same way the terminal lines now do.
 	if res.Outcome == domain.OutcomePassed && len(res.Policy.Steps) > 0 {
-		n.Body = fmt.Sprintf("%s (%s)", n.Body, domain.DescribeSteps(res.Policy.Steps, res.StepNotes))
+		n.Body = fmt.Sprintf("%s (%s)", n.Body, domain.DescribeSteps(res.Policy.Steps, res.StepLabels))
 	}
 	if n.Body == "" {
 		n.Body = verdict
@@ -637,11 +637,11 @@ type preCommitReporter interface {
 //
 // notes qualifies any step that passed without executing (cached, or skipped
 // for want of an agent), so the line never lists a skipped review as one that ran.
-func passLine(ran, prePush []domain.StepName, notes map[domain.StepName]domain.OutcomeNote) string {
+func passLine(ran, prePush []domain.StepName, labels map[domain.StepName]string) string {
 	if len(ran) == 0 {
 		return "warden: pre-commit passed."
 	}
-	line := fmt.Sprintf("warden: pre-commit passed (%s)", domain.DescribeSteps(ran, notes))
+	line := fmt.Sprintf("warden: pre-commit passed (%s)", domain.DescribeSteps(ran, labels))
 	if deferred := domain.DeferredSteps(ran, prePush); len(deferred) > 0 {
 		verb := "runs"
 		if len(deferred) > 1 {
@@ -684,7 +684,7 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 	if err != nil {
 		prePush = nil
 	}
-	_, _ = fmt.Fprintln(stdout, passLine(res.Policy.Steps, prePush, res.StepNotes))
+	_, _ = fmt.Fprintln(stdout, passLine(res.Policy.Steps, prePush, res.StepLabels))
 	renderTimings(stdout, res.Timings)
 	return 0
 }
@@ -717,7 +717,7 @@ func renderAdvisories(w io.Writer, res application.RunResult) {
 func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 	msg := res.Message
 	if res.Outcome == domain.OutcomePassed && len(res.Policy.Steps) > 0 {
-		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepNotes))
+		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepLabels))
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
 	renderAdvisories(stdout, res)

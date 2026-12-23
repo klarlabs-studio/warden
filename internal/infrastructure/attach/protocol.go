@@ -38,8 +38,11 @@ type Event struct {
 	// executing ("skipped", "no agent configured"); empty when it executed.
 	StepOutcome string `json:"step_outcome,omitempty"`
 	StepReason  string `json:"step_reason,omitempty"`
-	Outcome     string `json:"outcome,omitempty"`
-	Message     string `json:"message,omitempty"`
+	// StepLabel is the clause shown after the step's name, text only: the
+	// note above, or "ran, no verdict read" for an agent step that ran (#532).
+	StepLabel string `json:"step_label,omitempty"`
+	Outcome   string `json:"outcome,omitempty"`
+	Message   string `json:"message,omitempty"`
 }
 
 // eventFromStep projects a StepEvent onto the wire form.
@@ -56,6 +59,7 @@ func eventFromStep(e application.StepEvent) Event {
 		if n, ok := e.Result.Note(); ok {
 			ev.StepOutcome, ev.StepReason = string(n.Outcome), n.Reason
 		}
+		ev.StepLabel, _ = e.Result.Label()
 	}
 	return ev
 }

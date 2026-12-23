@@ -325,6 +325,21 @@ func (r *Run) StepNotes() map[StepName]OutcomeNote {
 	return out
 }
 
+// StepLabels reports the clause each step's name carries on the text
+// surfaces (StepResult.Label): StepNotes' steps, plus agent steps that ran.
+func (r *Run) StepLabels() map[StepName]string {
+	var out map[StepName]string
+	for i := range r.results {
+		if l, ok := r.results[i].Label(); ok {
+			if out == nil {
+				out = make(map[StepName]string)
+			}
+			out[r.results[i].Step] = l
+		}
+	}
+	return out
+}
+
 // TrackedWrite is a parallel batch whose shared steps changed tracked files.
 type TrackedWrite struct {
 	Batch []StepName
