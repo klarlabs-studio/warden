@@ -1027,3 +1027,71 @@ func TestGoldenFleet_AFreshCloneAuditsTheSameRangeAsTheAdopter(t *testing.T) {
 		t.Errorf("adopter: commits = %d, verified = %d; want 2 and 2", want.Commits, want.Verified)
 	}
 }
+
+// #535: a step that writes without writes: shares the worktree with its
+// parallel siblings. An untracked write gives the same warning whichever step
+// is listed first, every run, and the push still passes; a tracked write fails
+// naming the batch and the path.
+func TestGoldenFleet_ParallelWriterIsNamed(t *testing.T) {
+	const reader = "cat state.txt >/dev/null 2>&1; true"
+	const writer = "printf 'good\\\\n' > state.txt"
+	warnings := map[string]string{}
+	for _, order := range []string{"lint, test", "test, lint"} {
+		g := newGoldenRepo(t)
+		g.adopt()
+		cfg := "steps: { pre_push: [" + order + "] }\ncommands:\n  lint: \"" + writer + "\"\n  test: \"" + reader + "\"\nrules: []\n"
+		if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		g.git("add", ".warden.yaml")
+		g.git("commit", "--no-verify", "-m", "an undeclared writer beside a reader")
+		out, code := g.warden("run", "pre-push", "--attest-only")
+		if code != 0 {
+			t.Fatalf("order %s: an untracked write failed the push: exit %d\n%s", order, code, out)
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.Contains(line, "ran in parallel in one worktree") {
+				warnings[order] = line
+			}
+		}
+		for _, want := range []string{"steps lint, test", "state.txt", "writes:", "parallel: false", ".gitignore"} {
+			if !strings.Contains(warnings[order], want) {
+				t.Errorf("order %s: warning lacks %q: %q", order, want, warnings[order])
+			}
+		}
+	}
+	if warnings["lint, test"] != warnings["test, lint"] {
+		t.Errorf("the warning depends on the order:\n%q\n%q", warnings["lint, test"], warnings["test, lint"])
+	}
+
+	// Declared, the writer runs alone and nothing is said.
+	g := newGoldenRepo(t)
+	g.adopt()
+	cfg := "steps: { pre_push: [lint, test] }\nwrites: [lint]\ncommands:\n  lint: \"" + writer + "\"\n  test: \"" + reader + "\"\nrules: []\n"
+	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.git("add", ".warden.yaml")
+	g.git("commit", "--no-verify", "-m", "the writer declared")
+	if out, code := g.warden("run", "pre-push", "--attest-only"); code != 0 || strings.Contains(out, "ran in parallel") {
+		t.Fatalf("declared writer: exit %d\n%s", code, out)
+	}
+
+	// A tracked write left at the end is refused as before, now naming the
+	// batch and the file.
+	g = newGoldenRepo(t)
+	g.adopt()
+	cfg = "steps: { pre_push: [lint, test] }\ncommands:\n  lint: \"printf 'changed\\\\n' >> .warden.yaml\"\n  test: \"" + reader + "\"\nrules: []\n"
+	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.git("add", ".warden.yaml")
+	g.git("commit", "--no-verify", "-m", "a tracked writer")
+	out, code := g.warden("run", "pre-push", "--attest-only")
+	if code == 0 || !strings.Contains(out, "refusing to attest uncommitted changes") || !strings.Contains(out, "steps lint, test ran in parallel") || !strings.Contains(out, ".warden.yaml") {
+		t.Fatalf("a tracked parallel write: exit %d\n%s", code, out)
+	}
+	if out, code := g.warden("verify", "--commit", g.revParse("HEAD")); code == 0 {
+		t.Fatalf("a tracked parallel write left a note:\n%s", out)
+	}
+}

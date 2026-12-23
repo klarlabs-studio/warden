@@ -25,6 +25,18 @@ All notable changes to warden are documented here. The format follows
 
 ### Fixed
 
+- **A step that writes in a parallel batch is named (#535).** Steps not under
+  `writes:` share one worktree in a parallel batch, so a command that writes
+  there anyway (a fixing lint, a generator) raced its siblings, and the result
+  could depend on load. warden now checks the shared worktree before and after
+  such a batch: any change gives a warning every run with the steps, the
+  files and the fix (`writes:` or `parallel: false`), and nothing that passed
+  before fails because of it; a tracked change still there when the push is
+  attested is refused as before, and the refusal now names the steps and the
+  files; a failing step of that batch gets the same hint. File names with
+  control characters are quoted. Files `.gitignore` covers are not checked. The
+  README no longer says every parallel step has its own worktree.
+
 - **A note is bound to the commit the gate checked.** If HEAD moved
   after the checks (a commit made in the checkout while the gate
   finished), the note was bound to the new HEAD, a commit that never ran
