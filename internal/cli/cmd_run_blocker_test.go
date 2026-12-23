@@ -239,3 +239,20 @@ func TestFailureLogs_PrintedBesideTheFailure(t *testing.T) {
 		t.Errorf("pre-push output = %q", push.String())
 	}
 }
+
+// #531 F: the interactive pre-push path names the logs too, after the TUI.
+func TestReportAfterTUI_NamesTheFailureLogs(t *testing.T) {
+	res := application.RunResult{
+		Outcome:     domain.OutcomeFailed,
+		Hook:        domain.PrePush,
+		Policy:      domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "test"}},
+		FailureLogs: map[domain.StepName]string{"lint": "/l/lint.log", "test": "/l/test.log"},
+	}
+	var out bytes.Buffer
+	reportAfterTUI(&out, res)
+	for _, want := range []string{"warden: full output of lint: /l/lint.log", "warden: full output of test: /l/test.log"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q:\n%s", want, out.String())
+		}
+	}
+}

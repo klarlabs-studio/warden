@@ -19,7 +19,7 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 	// unregistered step (a sequential barrier) falls back to the canonical wt.
 	reg := newWorktreeRegistry()
 	sc.WorktreeFor = reg.dirFor
-	sc.FailureLogDir = r.failureLogDir(run.ID())
+	sc.FailureLogs = r.failureLogs(run.ID(), sc.AttestOnly)
 	if sels == nil {
 		sels = newWorkspaceSelections()
 	}
@@ -210,7 +210,12 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 	// "record step X: run is already terminal" instead of the real failure.
 	for i := range outcomes {
 		if run.IsTerminal() {
-			break
+			// Not recorded, but its log was kept: name it beside the
+			// failure that ended the run (#531).
+			if p := outcomes[i].Result.LogPath; p != "" {
+				run.NoteFailureLog(outcomes[i].Result.Step, p)
+			}
+			continue
 		}
 		if err := run.RecordStep(outcomes[i].Result); err != nil {
 			return err

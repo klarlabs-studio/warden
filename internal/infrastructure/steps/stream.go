@@ -59,27 +59,58 @@ func runCapturedStdout(cmd *exec.Cmd, sc application.StepContext, stdout io.Writ
 		return cmd.CombinedOutput()
 	}
 	var buf bytes.Buffer
-	var stdoutWriter, stderrWriter io.Writer = &buf, &buf
+	done := wireOutput(cmd, sc, &buf, stdout, stdoutLine)
+	err := cmd.Run()
+	done()
+	return buf.Bytes(), err
+}
+
+// wireOutput points cmd's stdout and stderr at buf, streaming lines to
+// sc.OnOutput and stamping sc.LastOutput, and returns what flushes the line
+// streams once the command has ended.
+//
+// When the caller keeps no separate stdout, both streams end up in one, so
+// they share ONE writer: exec then hands the command a single pipe for both,
+// and the bytes keep the order the command wrote them in, as a terminal shows
+// them (#531). Two writers would mean two pipes read concurrently, and a
+// stderr line could land before the stdout it followed.
+func wireOutput(cmd *exec.Cmd, sc application.StepContext, buf *bytes.Buffer, stdout io.Writer, stdoutLine func(string)) (done func()) {
+	var mu sync.Mutex
+	if stdout == nil && stdoutLine == nil {
+		var w io.Writer = buf
+		var lines *lineWriter
+		if sc.OnOutput != nil {
+			lines = newLineWriter(sc.OnOutput)
+			w = io.MultiWriter(buf, lines)
+		}
+		one := &lockedWriter{mu: &mu, writer: w, stamp: sc.LastOutput}
+		cmd.Stdout, cmd.Stderr = one, one
+		return func() {
+			if lines != nil {
+				lines.Close()
+			}
+		}
+	}
+	var stdoutWriter, stderrWriter io.Writer = buf, buf
 	var stdoutLines, stderrLines *lineWriter
 	if sc.OnOutput != nil {
 		if stdoutLine == nil {
 			stdoutLine = sc.OnOutput
 		}
 		stdoutLines, stderrLines = newLineWriter(stdoutLine), newLineWriter(sc.OnOutput)
-		stdoutWriter, stderrWriter = io.MultiWriter(&buf, stdoutLines), io.MultiWriter(&buf, stderrLines)
+		stdoutWriter, stderrWriter = io.MultiWriter(buf, stdoutLines), io.MultiWriter(buf, stderrLines)
 	}
-	var mu sync.Mutex
 	cmd.Stdout = &lockedWriter{mu: &mu, writer: stdoutWriter, stamp: sc.LastOutput}
 	cmd.Stderr = &lockedWriter{mu: &mu, writer: stderrWriter, stamp: sc.LastOutput}
 	if stdout != nil {
 		cmd.Stdout = io.MultiWriter(cmd.Stdout, stdout)
 	}
-	err := cmd.Run()
-	if stdoutLines != nil {
-		stdoutLines.Close()
-		stderrLines.Close()
+	return func() {
+		if stdoutLines != nil {
+			stdoutLines.Close()
+			stderrLines.Close()
+		}
 	}
-	return buf.Bytes(), err
 }
 
 type lockedWriter struct {

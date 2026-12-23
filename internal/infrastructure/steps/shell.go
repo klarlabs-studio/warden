@@ -76,10 +76,6 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 	ended := time.Now()
 	cleanupNote, err := splitCleanup(err)
 	res := s.resultFor(ctx, sc, out, err, contended)
-	if res.Status == domain.StepFail {
-		res.QuietFor = quietBeforeEnd(started, ended, sc.LastOutput.Load())
-		s.keepFailureLog(sc, &res, out)
-	}
 	// Kept for an advisory step's summary; bounded, since every command step
 	// carries it to the end of the run.
 	res.Output = keepEnds(string(out), keptOutputLimit)
@@ -95,6 +91,11 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 		res.Environment = &env
 		res.Observed = observed
 		s.reportShortfalls(sc, &res, observed)
+	}
+	// After every way the step can fail, its own shortfalls included (#531).
+	if res.Status == domain.StepFail {
+		res.QuietFor = quietBeforeEnd(started, ended, sc.LastOutput.Load())
+		s.keepFailureLog(sc, &res, out)
 	}
 	if res.Status == domain.StepPass {
 		res.Contract = finishExecutionContract(ctx, sc, contract)

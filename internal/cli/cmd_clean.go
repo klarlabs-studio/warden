@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"go.klarlabs.de/warden/internal/infrastructure/buildcache"
+	"go.klarlabs.de/warden/internal/infrastructure/steplogs"
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
 )
 
@@ -20,7 +21,7 @@ var removeLegacyContainers = steps.RemoveLegacyContainers
 // cmdClean handles `warden clean [--legacy-containers]`.
 //
 // It removes the clone's build cache, which runs otherwise only remove once it
-// outgrows its bound. A cache a running gate or watcher is using is left
+// outgrows its bound, and the kept output of failed steps (#531). A cache a running gate or watcher is using is left
 // alone and the command exits with the lock-contention code, so a script can
 // tell "nothing to do" from "try again later".
 //
@@ -47,6 +48,13 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	code := cleanBuildCache(dir, stdout, stderr)
+	gitDir, err := svc.GitDir()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if c := cleanStepLogs(gitDir, stdout, stderr); code == 0 {
+		code = c
+	}
 	if *legacy {
 		if c := cleanLegacyContainers(stdout, stderr); code == 0 {
 			code = c
@@ -68,6 +76,18 @@ func cleanBuildCache(dir string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "removed build cache %s (%s)\n", dir, buildcache.FormatSize(ev.Size))
 	default:
 		_, _ = fmt.Fprintf(stdout, "build cache %s is already empty\n", dir)
+	}
+	return 0
+}
+
+// cleanStepLogs removes the kept output of failed steps (#531).
+func cleanStepLogs(gitDir string, stdout, stderr io.Writer) int {
+	removed, err := steplogs.Clean(gitDir)
+	switch {
+	case err != nil:
+		return fail(stderr, fmt.Errorf("step logs: %w", err))
+	case removed:
+		_, _ = fmt.Fprintf(stdout, "removed step logs %s\n", steplogs.Dir(gitDir))
 	}
 	return 0
 }

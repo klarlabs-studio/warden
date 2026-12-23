@@ -13,6 +13,21 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 )
 
+// FailureLogSink keeps a failed step's complete output for one run (#531).
+type FailureLogSink interface {
+	// Keep writes out as step's log and returns its path.
+	Keep(step domain.StepName, out []byte) (string, error)
+}
+
+// StepLogStore hands each run its FailureLogSink.
+type StepLogStore interface {
+	ForRun(gitDir string, id domain.RunID) FailureLogSink
+}
+
+// ErrFailureLogNotKept says a run's logs were already refused, with the reason
+// given once.
+var ErrFailureLogNotKept = errors.New("failure logs are not kept for this run")
+
 // StepContext is everything a step needs to do its work for one run. It is
 // built once per run from the resolved policy and worktree, then handed to each
 // step. Steps operate against WorktreeDir — never the user's live checkout.
@@ -81,10 +96,11 @@ type StepContext struct {
 	// cold rebuild. Empty disables the redirection entirely — it is an
 	// optimization, and a step must behave identically without it.
 	BuildCacheDir string
-	// FailureLogDir is the run's owner-only directory for the complete output
-	// of a failed step (#531). Empty keeps none. What is written there is never
-	// published: only its path is printed.
-	FailureLogDir string
+	// FailureLogs keeps the complete output of a failed step for this run
+	// (#531). Nil keeps none: under --attest-only, or when the clone's git
+	// dir is unknown. What it keeps is never published: only its path is
+	// printed.
+	FailureLogs FailureLogSink
 	// LastOutput, when set, is stamped with the time of every write a command
 	// makes to its output, so a failure can say how long it was silent
 	// before it ended (#531).

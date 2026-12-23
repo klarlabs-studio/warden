@@ -55,6 +55,7 @@ type Run struct {
 	results       []StepResult
 	warnings      []string
 	trackedWrites []TrackedWrite
+	lateLogs      map[StepName]string
 	findings      []Finding
 	findingKeys   map[string]bool
 	needsApproval bool
@@ -345,18 +346,32 @@ func (r *Run) StepLabels() map[StepName]string {
 	return out
 }
 
+// NoteFailureLog records the log of a step that failed after the run had
+// already failed, in the same parallel batch, so its path is named too (#531).
+func (r *Run) NoteFailureLog(step StepName, path string) {
+	if r.lateLogs == nil {
+		r.lateLogs = map[StepName]string{}
+	}
+	r.lateLogs[step] = path
+}
+
 // FailureLogs reports, per failed step, the local file holding its complete
 // output (#531).
 func (r *Run) FailureLogs() map[StepName]string {
 	var out map[StepName]string
-	for i := range r.results {
-		if r.results[i].LogPath == "" {
-			continue
-		}
+	add := func(step StepName, path string) {
 		if out == nil {
 			out = make(map[StepName]string)
 		}
-		out[r.results[i].Step] = r.results[i].LogPath
+		out[step] = path
+	}
+	for i := range r.results {
+		if r.results[i].LogPath != "" {
+			add(r.results[i].Step, r.results[i].LogPath)
+		}
+	}
+	for step, path := range r.lateLogs {
+		add(step, path)
 	}
 	return out
 }

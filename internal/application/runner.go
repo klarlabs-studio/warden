@@ -183,7 +183,10 @@ type Runner struct {
 	// shared while they use it, and the cache is bounded once the run is over.
 	// Nil leaves the cache unguarded and unbounded.
 	BuildCache BuildCache
-	Settings   Settings
+	// StepLogs is optional: when set, a failed step's complete output is kept
+	// in an owner-only file for a local run (#531). Nil keeps none.
+	StepLogs StepLogStore
+	Settings Settings
 	// Now and NewID are injected for deterministic tests.
 	Now   func() time.Time
 	NewID func() string

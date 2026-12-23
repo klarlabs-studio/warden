@@ -55,9 +55,12 @@ All notable changes to warden are documented here. The format follows
   what a shell means by a reserved one ("exit 137: what a shell reports for a
   process killed by SIGKILL, often out of memory"), and how long it printed
   nothing before it ended. The complete output is kept in an owner-only file
-  under `.git/warden/step-logs/` (newest 20 runs) and its path is printed; no
-  log content goes into a note, a status or a comment. A killed container no
-  longer reads like a failing test.
+  under `.git/warden/step-logs/` (newest 20 runs) for a local run, never
+  under `--attest-only`, and its path is printed; `warden clean` removes the
+  logs. No log content goes into a note, a status or a comment, and none is
+  redacted. Every access stays inside the git dir: a symbolic link on the way
+  is refused, each run's directory is made fresh, and no existing file is
+  opened. A killed container no longer reads like a failing test.
 
 - **A step that writes in a parallel batch is named (#535).** Steps not under
   `writes:` share one worktree in a parallel batch, so a command that writes

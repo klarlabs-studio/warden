@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"go.klarlabs.de/warden/internal/infrastructure/buildcache"
+	"go.klarlabs.de/warden/internal/infrastructure/steplogs"
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
 )
 
@@ -208,5 +209,31 @@ func TestCmdStatus_ShowsBuildCache(t *testing.T) {
 	code, out, errb := run("status")
 	if code != 0 || !strings.Contains(out, "build cache: 100 B of a 5.0 GiB bound") {
 		t.Errorf("status: code=%d out=%q err=%q", code, out, errb)
+	}
+}
+
+// #531: `warden clean` removes the kept output of failed steps.
+func TestCmdClean_StepLogs(t *testing.T) {
+	repoBuildCache(t, 0)
+	svc, err := newService(autoApprover{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitDir, err := svc.GitDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (steplogs.Store{}).ForRun(gitDir, "run_20261223T190000.000000000").Keep("test", []byte("out")); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errb := run("clean")
+	if code != 0 || !strings.Contains(out, "removed step logs") {
+		t.Fatalf("clean: code=%d out=%q err=%q", code, out, errb)
+	}
+	if _, err := os.Stat(steplogs.Dir(gitDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("step logs survived clean: %v", err)
+	}
+	if code, out, _ := run("clean"); code != 0 || strings.Contains(out, "step logs") {
+		t.Errorf("second clean: code=%d out=%q", code, out)
 	}
 }

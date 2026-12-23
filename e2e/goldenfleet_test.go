@@ -1188,7 +1188,12 @@ func TestGoldenFleet_FailedStepSaysHowItEndedAndKeepsItsOutput(t *testing.T) {
 			}
 			g.git("add", ".warden.yaml")
 			g.git("commit", "--no-verify", "-m", "a failing test step")
+			// Under --attest-only (CI, a shared box) no log is kept.
 			out, code := g.warden("run", "pre-push", "--attest-only")
+			if code != 1 || !strings.Contains(out, "step test failed ("+tc.end) || strings.Contains(out, "full output of") {
+				t.Fatalf("--attest-only: exit %d, want 1, %q and no log:\n%s", code, tc.end, out)
+			}
+			out, code = g.warden("run", "pre-push")
 			if code != 1 || !strings.Contains(out, "step test failed ("+tc.end) {
 				t.Fatalf("exit %d, want 1 and %q:\n%s", code, tc.end, out)
 			}

@@ -940,9 +940,18 @@ warden: full output of linux-test: .git/warden/step-logs/run_…/linux-test.log
   end is shown when it lasted a second or more, so a hang reads differently
   from a sudden stop.
 - **Its output:** the whole of it, not only what scrolled past, in a file only
-  you can read, under the clone's `.git/warden/step-logs/`. warden keeps the
-  newest 20 runs' logs. Only the path is printed; no log content goes into a
-  note, a commit status or a comment.
+  you can read, under the clone's `.git/warden/step-logs/`, for a local run
+  only. warden keeps the newest 20 runs' logs, and `warden clean` removes
+  them. Only the path is printed; no log content goes into a note, a commit
+  status or a comment.
+- **Not redacted.** The log holds whatever the command printed, secrets
+  included, and stays readable to every later run under your account. That
+  is why a run under `--attest-only`, as CI and shared machines run warden,
+  keeps no log: there, the runner keeps its own output.
+- **Not followed.** A step can write to `.git/warden`, so warden opens the
+  git dir once and does everything relative to it: it refuses a symbolic link
+  on the way, makes each run's directory fresh, never opens an existing file,
+  and prunes only real directories named like a run.
 
 ### Step timings
 

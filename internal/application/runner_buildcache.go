@@ -19,15 +19,20 @@ func (r *Runner) buildCacheDir() string {
 	return BuildCacheDir(gitDir)
 }
 
-// failureLogDir is the run's directory for failed steps' complete output
-// (#531), under the clone's warden state: <git dir>/warden/step-logs/<run id>.
-// Empty, so no log is kept, when the git dir cannot be resolved.
-func (r *Runner) failureLogDir(id domain.RunID) string {
+// failureLogs is where the run keeps failed steps' complete output (#531),
+// under the clone's git dir. None under --attest-only: that is how a CI or a
+// shared box runs warden, and there a later, less trusted run under the same
+// account could read what this one printed; the runner keeps its own output.
+// None either when no store is wired or the git dir cannot be resolved.
+func (r *Runner) failureLogs(id domain.RunID, attestOnly bool) FailureLogSink {
+	if r.StepLogs == nil || attestOnly {
+		return nil
+	}
 	gitDir, err := r.Git.GitDir()
 	if err != nil || gitDir == "" {
-		return ""
+		return nil
 	}
-	return filepath.Join(gitDir, "warden", "step-logs", string(id))
+	return r.StepLogs.ForRun(gitDir, id)
 }
 
 // BuildCacheDir is the build-cache directory of the clone whose git dir is
