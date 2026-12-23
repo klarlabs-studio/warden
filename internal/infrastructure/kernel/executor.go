@@ -92,12 +92,19 @@ func (e stepExecutor) Execute(ctx context.Context, _ any, _ axidomain.Capability
 // evidenceFor turns a step result into evidence records: one summary record
 // for the step outcome plus one per finding, so the run-level chain captures
 // exactly what each step observed.
+//
+// An advisory step's record says advisory, never pass (ADR 0017); it carries
+// no findings, because the note is public.
 func evidenceFor(res domain.StepResult) []axidomain.EvidenceRecord {
+	status := string(res.Status)
+	if res.Outcome == domain.StepAdvisory {
+		status = string(domain.StepAdvisory)
+	}
 	records := []axidomain.EvidenceRecord{{
-		Kind:   fmt.Sprintf("%s.%s", res.Step, res.Status),
+		Kind:   fmt.Sprintf("%s.%s", res.Step, status),
 		Source: string(res.Step),
 		Value: map[string]any{
-			"status": string(res.Status),
+			"status": status,
 			"fixed":  res.Fixed,
 		},
 	}}

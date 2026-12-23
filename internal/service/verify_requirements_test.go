@@ -178,3 +178,69 @@ func TestVerifyRequirementsV2EnforcesProfile(t *testing.T) {
 		}
 	}
 }
+
+// An advisory step (ADR 0017) never satisfies `verify --require`: it records
+// no execution contract, and an advisory outcome beside a contract is refused
+// too, so neither what warden writes nor a note claiming more can pass.
+func TestVerifyRequirements_AdvisoryStepIsRefused(t *testing.T) {
+	svc, err := New(initRepo(t), "test", autoApprover{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := svc.Repo().HeadSHA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := svc.repo.TreeSHA(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	digest := domain.DigestBytes([]byte("fixture"))
+	env := domain.ExecutionEnvironment{Runtime: "docker", ImageID: digest, ImageIDKind: "config", Platform: "linux/arm64", Network: "none"}
+	req := domain.StepRequirements{Command: "true", ConfigurationDigest: digest, ContextDigest: digest, Inputs: map[string]string{}, ImageID: digest, ImageIDKind: "config", Platform: "linux/arm64", Network: "none"}
+	requirements := domain.ExecutionRequirements{Version: 1, Steps: map[domain.StepName]domain.StepRequirements{domain.StepTest: req}}
+	contract := domain.ExecutionContract{Version: 1, CommandDigest: domain.DigestBytes([]byte("true")), ConfigurationDigest: digest, ContextDigest: digest, Inputs: map[string]string{}, TreeSHA: tree, Environment: env}
+	verify := func(record domain.RunRecord) VerifyResult {
+		t.Helper()
+		payload, e := record.SigningPayload()
+		if e != nil {
+			t.Fatal(e)
+		}
+		record.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, payload))
+		if e = svc.Repo().WriteNote(head, record); e != nil {
+			t.Fatal(e)
+		}
+		res, e := svc.VerifyRequirements(head, ExternalReject, requirements, record.SignerFingerprint())
+		if e != nil {
+			t.Fatal(e)
+		}
+		return res
+	}
+	base := func() domain.RunRecord {
+		return domain.RunRecord{CommitSHA: head, StepsRun: []domain.StepName{domain.StepTest}, EvidenceChainRoot: "h0",
+			Evidence: []domain.EvidenceEntry{{Kind: "test.advisory", Hash: "h0"}}, PublicKey: base64.StdEncoding.EncodeToString(pub),
+			Environments: map[domain.StepName]domain.ExecutionEnvironment{domain.StepTest: env}}
+	}
+
+	// The control: the same note with an executed step's contract passes.
+	executed := base()
+	executed.Evidence = []domain.EvidenceEntry{{Kind: "test.pass", Hash: "h0"}}
+	executed.Contracts = map[domain.StepName]domain.ExecutionContract{domain.StepTest: contract}
+	if res := verify(executed); !res.Validated {
+		t.Fatalf("control: an executed step was refused: %v", res.RequirementFailures)
+	}
+
+	// What an advisory run writes: the step is listed, but no contract.
+	if res := verify(base()); res.Validated || !strings.Contains(strings.Join(res.RequirementFailures, "; "), "missing execution contract") {
+		t.Errorf("an advisory step satisfied --require: validated=%v %v", res.Validated, res.RequirementFailures)
+	}
+
+	// A note that claims a contract for an advisory step is refused as well.
+	claimed := base()
+	claimed.Contracts = map[domain.StepName]domain.ExecutionContract{domain.StepTest: contract}
+	claimed.StepOutcomes = map[domain.StepName]domain.StepObservation{domain.StepTest: {Outcome: domain.StepAdvisory}}
+	if res := verify(claimed); res.Validated || !strings.Contains(strings.Join(res.RequirementFailures, "; "), "fresh executed step") {
+		t.Errorf("an advisory outcome with a contract satisfied --require: validated=%v %v", res.Validated, res.RequirementFailures)
+	}
+}

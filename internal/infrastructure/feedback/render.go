@@ -58,6 +58,7 @@ func statusCounts(steps []domain.FeedbackStep) string {
 		{domain.FeedbackStepPass, "passed"},
 		{domain.FeedbackStepCached, "cached"},
 		{domain.FeedbackStepSkipped, "skipped"},
+		{domain.FeedbackStepAdvisory, "advisory"},
 	}
 	counts := map[domain.FeedbackStepStatus]int{}
 	blockedCount := 0

@@ -23,11 +23,18 @@ func prComment(res RunResult, branch string) string {
 	// without executing (cached, or skipped for want of an agent) is listed
 	// separately with why: a reviewer reading `review` in the ran-list would
 	// assume a review was performed.
-	var ran, notRan []domain.StepName
+	//
+	// An advisory step ran, but its result did not decide the gate (ADR
+	// 0017), so it is listed on its own line, neither as run nor as passed.
+	var ran, notRan, advisory []domain.StepName
 	for _, s := range res.Policy.Steps {
-		if _, ok := res.StepNotes[s]; ok {
+		n, ok := res.StepNotes[s]
+		switch {
+		case ok && n.Outcome == domain.StepAdvisory:
+			advisory = append(advisory, s)
+		case ok:
 			notRan = append(notRan, s)
-		} else {
+		default:
 			ran = append(ran, s)
 		}
 	}
@@ -36,6 +43,9 @@ func prComment(res RunResult, branch string) string {
 		b.WriteString(": " + codeList(ran))
 	}
 	b.WriteString(".\n\n")
+	if len(advisory) > 0 {
+		b.WriteString("Advisory, not part of the gate: " + codeList(advisory) + ".\n\n")
+	}
 	if len(notRan) > 0 {
 		b.WriteString("Passed without running:\n")
 		for _, s := range notRan {

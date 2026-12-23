@@ -322,6 +322,26 @@ func (r *Run) StepNotes() map[StepName]OutcomeNote {
 	return out
 }
 
+// Advisories reports each advisory step's summary (ADR 0017), for local
+// output only.
+func (r *Run) Advisories() map[StepName]string {
+	var out map[StepName]string
+	for i := range r.results {
+		if r.results[i].Outcome != StepAdvisory {
+			continue
+		}
+		if out == nil {
+			out = make(map[StepName]string)
+		}
+		report := r.results[i].Summary
+		if r.results[i].Output != "" {
+			report += "\n" + r.results[i].Output
+		}
+		out[r.results[i].Step] = report
+	}
+	return out
+}
+
 // StepDeadlines reports, in milliseconds, the deadline warden applied to each
 // step that executed in this run. A cached, predicted or skipped step ran
 // nothing, so no deadline can be evidence about it.

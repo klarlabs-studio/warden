@@ -93,6 +93,9 @@ const (
 	FeedbackStepCached FeedbackStepStatus = "cached"
 	// FeedbackStepSkipped means nothing was configured to perform the step.
 	FeedbackStepSkipped FeedbackStepStatus = "skipped"
+	// FeedbackStepAdvisory means the step ran as an advisory step: its result
+	// was shown and did not decide the gate (ADR 0017). Never a pass.
+	FeedbackStepAdvisory FeedbackStepStatus = "advisory"
 )
 
 // FeedbackFreshness is the reader's judgement of whether the document still
@@ -305,7 +308,7 @@ func (s *FeedbackStep) validate() error {
 		return errors.New("no name")
 	}
 	switch s.Status {
-	case FeedbackStepPending, FeedbackStepRunning, FeedbackStepPass, FeedbackStepFail, FeedbackStepCached, FeedbackStepSkipped:
+	case FeedbackStepPending, FeedbackStepRunning, FeedbackStepPass, FeedbackStepFail, FeedbackStepCached, FeedbackStepSkipped, FeedbackStepAdvisory:
 	default:
 		return fmt.Errorf("unknown status %q", s.Status)
 	}
@@ -393,6 +396,8 @@ func FeedbackStepFromResult(res StepResult, started, finished time.Time) Feedbac
 		step.Prediction.ExpiresAt = &expires
 	case res.Outcome == StepSkipped:
 		step.Status = FeedbackStepSkipped
+	case res.Outcome == StepAdvisory:
+		step.Status = FeedbackStepAdvisory
 	default:
 		step.Status = FeedbackStepPass
 	}

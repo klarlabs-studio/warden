@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -144,5 +145,40 @@ func TestRunVerdict_NamesTheObstacleNotTheStep(t *testing.T) {
 		if run.Blocker() != blocker {
 			t.Errorf("blocker %q not carried onto the run (got %q)", blocker, run.Blocker())
 		}
+	}
+}
+
+// An advisory step's report is printed at pre-commit when another step
+// failed too (vee finding 3).
+func TestPreCommitExit_PrintsAdvisoriesBesideAFailure(t *testing.T) {
+	var out, errb bytes.Buffer
+	res := application.RunResult{
+		Outcome:    domain.OutcomeFailed,
+		Message:    "step lint failed",
+		Policy:     domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "review"}},
+		Advisories: map[domain.StepName]string{"review": "review: exit 1, advisory\n  | a.go:3"},
+	}
+	runPreCommitExit(stubPreCommitReporter{}, res, &out, &errb)
+	if !strings.Contains(out.String()+errb.String(), "review: exit 1, advisory\n  | a.go:3") {
+		t.Errorf("advisory report not printed beside the failure:\nstdout %q\nstderr %q", out.String(), errb.String())
+	}
+}
+
+type failingFixReporter struct{ stubPreCommitReporter }
+
+func (failingFixReporter) ApplyFixPatch(string) error { return errors.New("patch does not apply") }
+
+// …and when re-applying the fixes fails (vee finding 3).
+func TestPreCommitExit_PrintsAdvisoriesWhenTheFixFails(t *testing.T) {
+	var out, errb bytes.Buffer
+	res := application.RunResult{
+		Outcome:    domain.OutcomePassed,
+		FixPatch:   "PATCH",
+		Policy:     domain.ResolvedPolicy{Steps: []domain.StepName{"review"}},
+		Advisories: map[domain.StepName]string{"review": "review: exit 0, advisory"},
+	}
+	runPreCommitExit(failingFixReporter{}, res, &out, &errb)
+	if !strings.Contains(out.String()+errb.String(), "review: exit 0, advisory") {
+		t.Errorf("advisory report lost on the patch path:\nstdout %q\nstderr %q", out.String(), errb.String())
 	}
 }

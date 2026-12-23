@@ -434,3 +434,36 @@ func TestSave_SparseFileLoadsLikeTheFullOne(t *testing.T) {
 		})
 	}
 }
+
+// A child's explicit `advisory: []` makes the base's advisory steps blocking
+// again; leaving the key out inherits them (ADR 0017).
+func TestRepository_LoadAdvisoryThroughExtends(t *testing.T) {
+	for _, tc := range []struct {
+		name, child string
+		want        []string
+	}{
+		{"inherited", "extends: policy/base.yaml\n", []string{"review"}},
+		{"cleared by an empty list", "extends: policy/base.yaml\nadvisory: []\n", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repoDir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(repoDir, "policy"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			base := "commands:\n  review: \"./scripts/review.sh\"\nadvisory: [review]\n"
+			if err := os.WriteFile(filepath.Join(repoDir, "policy", "base.yaml"), []byte(base), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(repoDir, FileName), []byte(tc.child), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := NewRepository(repoDir).Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cfg.Advisory) != len(tc.want) || (len(tc.want) > 0 && cfg.Advisory[0] != tc.want[0]) {
+				t.Errorf("advisory = %v, want %v", cfg.Advisory, tc.want)
+			}
+		})
+	}
+}

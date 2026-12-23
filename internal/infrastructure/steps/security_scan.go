@@ -343,7 +343,7 @@ func (s SecurityScanStep) fail(blocking, ignored []scanner.Finding, warnings []d
 			summary += fmt.Sprintf(" (%d pre-existing not counted)", len(ignored))
 		}
 	}
-	return domain.StepResult{Step: s.name, Status: domain.StepFail, Findings: findings, Summary: summary}
+	return domain.StepResult{Step: s.name, Status: domain.StepFail, Findings: findings, Summary: summary, CommandVerdict: true}
 }
 
 // preexistingNote reports the inherited backlog as one counted line rather than
