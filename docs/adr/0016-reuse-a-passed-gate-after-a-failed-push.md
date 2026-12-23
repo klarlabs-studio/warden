@@ -1,11 +1,11 @@
 # ADR 0016 — Reuse a passed pre-push gate after the push itself failed
 
-- Status: **Proposed** (needs the owner's decision before any code is merged)
+- Status: **Accepted (owner, 2026-12-23)**
 - Date: 2026-12-23
 - Issue: #526 (part b). Part a, the line after a pass and the docs on long
   gates and SSH, shipped without this ADR (#527).
 
-**Recommendation, in plain words: build it, narrowly.**
+**Decision, in plain words: build it, narrowly.**
 
 When a long gate passes and then git's push fails on a dropped connection,
 `git push` again should not run the gate again. It should reuse that pass,
@@ -189,3 +189,4 @@ reuse of this machine's own fresh pass, never of a note.
 ## Decision record
 
 - 2026-12-23: Proposed.
+- 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §6.
