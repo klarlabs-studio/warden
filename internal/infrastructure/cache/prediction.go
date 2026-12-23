@@ -35,7 +35,7 @@ func (p *Predictions) Lookup(step domain.StepName, base string, contract domain.
 	if p.signer == nil || p.binary == "" {
 		return nil
 	}
-	f, err := os.Open(p.path(step))
+	f, err := openRegular(p.path(step))
 	if err != nil {
 		return nil
 	}
@@ -75,7 +75,7 @@ func (p *Predictions) Record(step domain.StepName, base string, contract domain.
 	if err != nil {
 		return time.Time{}, false
 	}
-	if os.MkdirAll(p.dir, 0o700) != nil {
+	if realDir(p.dir) != nil {
 		return time.Time{}, false
 	}
 	f, err := os.CreateTemp(p.dir, "prediction-*")
