@@ -6,7 +6,57 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-23
+
+v0.50.0 makes the `warden/gate` commit status as careful as the note it
+points at (ADR 0015). A partial monorepo check no longer posts `success`. A
+status that was not posted is reported on a line a program can read, not
+only in a warning. And `warden status publish` posts the status for a note
+already on the remote, so a lost status no longer costs a full gate rerun.
+Callers that pin signers can also pin retired keys for the commit key,
+`verify --range` and `attest`, and a background watcher says what it is
+doing before its first snapshot. After a pass, warden's last line says to
+push again if git's push then fails, for a long gate that outlives the SSH
+connection.
+
+**Upgrade notes. Do these in order.**
+
+1. **Upgrade warden everywhere first: developer machines, CI jobs, and the
+   warden Kiln runs.** An older warden has no `status publish`, rejects
+   `--retired-key` on the commit key and `attest`, and refuses a
+   `warden.feedback/v2` document (`feedback status` exits 1). Workflows that
+   install `latest` pick this release up as soon as it is published.
+2. **Re-pin your hooks in every clone: `warden hooks repin v0.50.0`.** A
+   hook pinned to an older release keeps running that release when no
+   `warden` is on `PATH`, so it neither posts `pending` for a partial gate
+   nor reports a missing status.
+3. **Only then let callers use the new flags:** Kiln's `status publish`
+   (kiln#200), and `--retired-key` on the commit key.
+
+Also expect:
+
+- **Partial gates post `pending`, not `success`** (see Changed). This needs
+  both `status.enabled: true` and `workspaces.select: affected`. On
+  2026-12-23, a read-only code search across the fleet found 22
+  repositories whose `.warden.yaml` has `status:`, and none with
+  `select: affected`. So no fleet repository changes on publish day; one
+  that turns on affected mode later will see pull requests wait for a full
+  run. Code search can miss a file, so check a repository you know uses
+  affected mode.
+- With `status.enabled`, a passing run whose status was not posted prints
+  `warden: status=not-published reason=<reason>`, and a machine without
+  `gh` now warns where it used to be silent. Exit codes do not change.
+
 ### Added
+
+- **After a pass, warden says to push again if the push itself fails
+  (#526).** git opens its connection before the pre-push hook runs, so a
+  long gate can outlive it: the gate passes and then git's push fails, and
+  nothing said that only the transport failed. A pass that git completes
+  now ends with `warden: gate passed for <sha>; git pushes it now. If that
+  push fails (a dropped SSH connection, for example), run git push again.`
+  The README has a new section on long gates and SSH (keepalives,
+  multiplexing, running the gate before pushing).
 
 - **A missing `warden/gate` status is reported, not hidden (ADR 0015 §1,
   #517).** With `status.enabled`, a passing run whose commit status was not
