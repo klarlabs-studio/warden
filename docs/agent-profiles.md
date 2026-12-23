@@ -247,11 +247,12 @@ fourth, `authorship`, described below):
   tree guard found, and `env_allowlisted: true` when the agent saw only the
   allowlisted environment.
 
-  For an agent step, `executed` means the agent **ran** and exited 0, not that
-  it approved the change: warden reads no verdict from an agent's output. The
-  run's output, the commit status and the PR comment say so as "review: ran, no
-  verdict read". A required `review` under `strict` is satisfied by an agent
-  that ran.
+  For an agent step, `executed` means warden **invoked** the agent, whether
+  the call succeeded or failed; the step's status tells the two apart. Even a
+  pass means only that the agent exited 0, not that it approved the change:
+  warden reads no verdict from an agent's output. The run's output, the commit
+  status and the PR comment say so as "review: ran, no verdict read". A
+  required `review` under `strict` is satisfied by an agent that ran.
 - `approval`: whether the approval gate needed a decision, and if so the
   channel that answered it (`tty`, `tui` or `auto`) and the name the approver
   gave itself. `none` means no decision was needed.
