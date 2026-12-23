@@ -1,7 +1,8 @@
 # ADR 0015 — `warden status publish`: post the gate status for an existing note
 
 - Status: **Accepted** (2026-12-22, by the owner on #519): the command in §2 is
-  built now, together with the visibility step in §1
+  built now, together with the visibility step in §1. The §2.3 and §2.7
+  wordings from #523's reviews: **Accepted (owner, 2026-12-23)**
 - Date: 2026-12-22
 - Issue: #517. Kiln side: klarlabs-studio/kiln#200 (follow-up to kiln#188).
 
@@ -258,7 +259,7 @@ never posts under a name only the commit asked for.
 | 1 | the forge refused the status: it answered with an HTTP 4xx, so the status did not land |
 | 1 | the note changed after posting (`error` was posted) |
 | 1 | the note changed and posting `error` failed too: the `success` stays, and the message says so (§2.3) |
-| 1 | the `success` post got no definite answer (cut off by an interruption or its time limit, a 5xx, a lost connection), so whether it landed is unknown; the note was read again and is unchanged, and `error` was posted only if it had changed |
+| 1 | the `success` post got no definite answer (cut off by an interruption or its time limit, a 5xx, a lost connection), so whether it landed is unknown; the note was read again and is unchanged |
 | 2 | bad invocation |
 
 A caller that retries needs the exit code, not a warning.
@@ -309,3 +310,5 @@ A caller that retries needs the exit code, not a warning.
   refusal, and any post without a definite answer unknown. The "unknown"
   row of §2.7 was added in #523 without the owner; it is part of this
   proposal.
+- 2026-12-23: Accepted (owner, 2026-12-23): the §2.3 step 2 and §2.7
+  wordings above, including the "unknown" row of §2.7.
