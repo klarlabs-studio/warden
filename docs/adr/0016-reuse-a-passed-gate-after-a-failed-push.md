@@ -1,0 +1,192 @@
+# ADR 0016 — Reuse a passed pre-push gate after the push itself failed
+
+- Status: **Accepted (owner, 2026-12-23)**
+- Date: 2026-12-23
+- Issue: #526 (part b). Part a, the line after a pass and the docs on long
+  gates and SSH, shipped without this ADR (#527).
+
+**Decision, in plain words: build it, narrowly.**
+
+When a long gate passes and then git's push fails on a dropped connection,
+`git push` again should not run the gate again. It should reuse that pass,
+but only when warden can show the pass is this machine's, for exactly this
+push, within the last hour, and that the note it wrote is still the note on
+the commit. Anything less runs the gate, as today. Reuse skips a gate, which
+is why it needs this decision.
+
+## Context
+
+git opens its connection to the remote before it runs the pre-push hook.
+The connection sits idle while the gate runs, and a long gate can outlive
+it. Seen on 2026-12-23:
+
+- mnemos: an 18-minute gate passed and published its note and its
+  `warden/gate` status, then `git push` exited 141 (SIGPIPE).
+- vee: a push hung with `read from master failed: Broken pipe`.
+
+Today the next `git push` runs the whole gate again. Since #527 the last
+line of a pass says to push again if git's push then fails; it promises
+nothing about reuse. Nothing in the
+pre-push path skips steps for a commit that already carries a passed note:
+
+- `cache:` is opt-in per step and keyed on declared input files;
+- the predictive cache is pre-commit only;
+- `already-full` (#521) keeps a run full, but still runs every workspace.
+
+## 1. The decision
+
+### 1.1 A gate-pass record
+
+After a passing pre-push run whose note was written and whose push git
+completes (no step rewrote the branch), warden saves a **gate-pass
+record**: `domain.GatePass`, built like the predictive cache's record.
+
+- **What it names:**
+  - the commit and its tree;
+  - the branch and the remote;
+  - the **push base**: the remote branch's value the gate measured from,
+    the note's `CoversFrom`;
+  - a digest of the resolved policy that ran (steps, commands, matched
+    rules);
+  - the warden version and the digest of the warden binary;
+  - the blob id of the note the gate wrote;
+  - when it was recorded.
+- **Signature:** it is signed with this machine's signing key. A purpose
+  field, `warden-gate-pass`, keeps its signature from being read as a
+  note's or a prediction's.
+- **Storage:** `.git/warden/gate-passes/`, one file per branch, written
+  atomically. Two racing writers cost a miss, never a false reuse.
+
+### 1.2 When the next pre-push reuses it
+
+Before the worktree is seeded, all of these must hold. Anything else runs
+the gate as today.
+
+1. **An exact match.** A stored record matches commit, tree, branch,
+   remote, push base and policy digest. It is signed by this machine's
+   key, verifies, was written by this binary and version, and is at most
+   **1 hour** old.
+2. **The same note.** The commit's note, read hash-verified, is still
+   exactly the record's note blob.
+3. **A full gate of this commit.** That note attests the commit, its
+   signature verifies, it is signed by this machine's key, it is full
+   scope, and it is neither re-attested nor an external-run attestation.
+
+### 1.3 What a reused push does
+
+- It runs no step and writes no note. The note on the commit stays the
+  first gate's, unchanged, so warden claims nothing it did not observe.
+- It publishes the notes and the status again, as a pass does. Both are
+  idempotent, so a note or status lost with the transport is retried.
+- It exits as a pass that git completes, and says so: "gate passed at
+  <time> for <sha>; reused, no steps run". `ReusedGate` carries the same in
+  the JSON summary.
+
+## 2. An attacker with write access to `.git`, without the key
+
+The signing key lives outside the repository, in warden's per-user config
+directory (or in the SSH agent with an SSH signer). Assume an attacker who
+can write anything under `.git` (objects, refs, notes, the gate-pass
+files, hooks excepted, see §2.3), but cannot use the key.
+
+### 2.1 What they cannot do
+
+- **Forge or alter a record.** It is signed. Changing any field breaks
+  the signature, and a record signed by another key does not match.
+- **Make a record cover something else:** another commit, tree, branch,
+  remote, push base or policy. Each is inside the signed record and must
+  match exactly.
+- **Make the gate's note say more.** Reuse needs the commit's note to be
+  exactly the blob the record names. That note is signed by the key too,
+  and the blob is read hash-verified, so replacing the bytes behind its id
+  is refused.
+- **Stretch reuse past the hour, or into another warden.** The age, the
+  version and the binary digest are inside the record.
+
+### 2.2 What they can do
+
+- **Delete records, or replace the note with another.** Both mean no
+  reuse: the gate runs again. This can only fail safe.
+- **Replay a genuine record within its hour, for the very same push.**
+  This reuses a pass that this machine really made, for exactly those
+  inputs, which is what reuse is for. It cannot widen it.
+- **Change the working tree or the checkout's `.warden.yaml`.** That
+  changes the resolved policy, so the digest no longer matches and the gate
+  runs.
+
+### 2.3 Out of scope
+
+Whoever can change `.git/hooks`, `core.hooksPath`, the git configuration,
+the warden binary or the system clock controls every gate on the machine
+already. That holds for the gate without this ADR. The same line was drawn
+for `warden status publish` (ADR 0015): it trusts the local git
+configuration.
+
+## 3. Why the note alone is not enough
+
+A note says that a gate passed for a commit, signed by a key. Reusing on
+that alone would turn every noted commit into a skipped gate. The note does
+not bind what a reuse must:
+
+- **The policy.** Outside monorepo scopes, a note has no digest of the
+  configuration it ran under. A changed `.warden.yaml`, a changed step
+  command or another branch's rules would reuse a verdict on different
+  checks.
+- **The push.** A note is not bound to a branch or a remote. Pushing the
+  same commit to another branch, or after the remote moved, is another
+  gate.
+- **This machine and this moment.** A note can come from another machine
+  (signed by a trusted roster key and fetched), or be days old, from
+  another warden or toolchain. Steps that depend on the environment
+  (dependency fetches, the network, the clock) are not proven again by an
+  old note.
+- **That the gate just ran.** The record is this machine's statement that
+  it ran this gate just now. The note is the lasting evidence. Reuse needs
+  the first; it points at the second, unchanged.
+
+Proof reuse from notes alone exists, for callers who choose it by flag
+(ADR 0010's tree proof key, ADR 0012's merge results), never by
+configuration in the commit under test. This ADR stays inside that line:
+reuse of this machine's own fresh pass, never of a note.
+
+## 4. Consequences
+
+- A push that failed on its transport after a passed gate costs one fast
+  retry instead of a full gate.
+- A new local file type under `.git/warden/`. It is never published and
+  never read by `verify`, doctor or Kiln.
+- The record is warden-version-bound, so upgrading warden between the
+  failed push and the retry runs the gate again.
+
+## 5. Alternatives considered
+
+- **Reuse on the note alone.** Rejected, §3.
+- **Keep the connection alive during the gate** (warden pushing keepalive
+  traffic over git's connection). git owns that connection; warden cannot
+  reach it.
+- **Push from warden after the gate, on a fresh connection.** That is the
+  warden-performed push the gate gave up in #462; it would bring back exit
+  3 and the force-push questions.
+- **A longer time limit, or none.** Rejected: the record would outlive the
+  retry it is for, and stale passes would carry into later work.
+
+## 6. Tests the change must have
+
+- **e2e:** the remote refuses the first push after a passed gate. The
+  second `git push` lands the commit with no step run, and the note
+  unchanged.
+- **e2e:** the same commit pushed to another branch runs the gate.
+- **Unit tests,** each red first. Each of these runs the gate:
+  - a different push base, policy, binary or version;
+  - a record older than an hour;
+  - another signer;
+  - a changed note blob;
+  - an affected, re-attested or external note;
+  - a step that rewrote the branch.
+- **Attack cases:** a record with an altered field and a record signed by
+  another key each run the gate.
+
+## Decision record
+
+- 2026-12-23: Proposed.
+- 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §6.
