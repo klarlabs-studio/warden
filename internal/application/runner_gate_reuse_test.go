@@ -24,7 +24,7 @@ func (m *memPasses) Lookup(q domain.GatePassQuery, now time.Time) (domain.GatePa
 	}
 	p := *m.pass
 	age := now.Sub(p.CreatedAt)
-	if p.Commit != q.Commit || p.Tree != q.Tree || p.Branch != q.Branch || p.Remote != q.Remote ||
+	if p.Commit != q.Commit || p.Tree != q.Tree || p.Branch != q.Branch || p.Remote != q.Remote || p.PushURL != q.PushURL ||
 		p.PushBase != q.PushBase || p.PolicyDigest != q.PolicyDigest || age < 0 || age > domain.GatePassTTL {
 		return domain.GatePass{}, false
 	}
@@ -46,6 +46,9 @@ type reuseRig struct {
 	passes *memPasses
 	blob   string
 	noNote bool
+	// url and urlErr are what the push URL digest reads.
+	url    string
+	urlErr error
 	// foreign makes the note read back differ from the one the run wrote
 	// (another run id): another writer in between.
 	foreign bool
@@ -58,7 +61,7 @@ func newReuseRig(t *testing.T) *reuseRig {
 	t.Helper()
 	g := &fakeGit{root: t.TempDir(), branch: "main", head: "sha1", spanBase: "base1", wt: &fakeWorktree{dir: "/wt", headSHA: "sha1"}}
 	k := &fakeKernel{outcomes: map[domain.StepName]domain.StepStatus{}}
-	rig := &reuseRig{git: g, kernel: k, passes: &memPasses{}, blob: "blob1"}
+	rig := &reuseRig{git: g, kernel: k, passes: &memPasses{}, blob: "blob1", url: "sha256:origin-url"}
 	r := newRunner(t, g, k, fakeApprover{approve: true}, prePushCfg())
 	r.Signer = newFakeSigner(t)
 	// git's hook input names the tip: only a push git is making reuses.
@@ -66,6 +69,7 @@ func newReuseRig(t *testing.T) *reuseRig {
 	// The CLI's default proof key, as every real pre-push sets it.
 	r.Settings.ProofKey = domain.ProofKeyCommit
 	r.GatePasses = rig.passes
+	r.PushURLDigest = func(string) (string, error) { return rig.url, rig.urlErr }
 	r.ReadNoteOf = func(string) (*domain.RunRecord, string, error) {
 		if (!g.wroteNote && !rig.haveNote) || rig.noNote {
 			return nil, "", nil
@@ -168,7 +172,9 @@ func TestGateReuse_RetriesANotesPushThatFailed(t *testing.T) {
 // and a full first-hand gate of this machine runs the gate again.
 func TestGateReuse_AnythingElseRunsTheGate(t *testing.T) {
 	for name, change := range map[string]func(*testing.T, *reuseRig){
-		"the remote branch moved": func(_ *testing.T, rig *reuseRig) { rig.git.spanBase = "base2" },
+		"the remote branch moved":       func(_ *testing.T, rig *reuseRig) { rig.git.spanBase = "base2" },
+		"the remote's push URL changed": func(_ *testing.T, rig *reuseRig) { rig.url = "sha256:another-url" },
+		"the push URL cannot be read":   func(_ *testing.T, rig *reuseRig) { rig.urlErr = errTest("no such remote") },
 		"the policy changed": func(_ *testing.T, rig *reuseRig) {
 			cfg := prePushCfg()
 			cfg.Commands = map[string]string{"test": "go test ./..."}
@@ -306,6 +312,7 @@ func TestGateReuse_StrictJudgesThisPushsAgentSignals(t *testing.T) {
 	r, git := authorshipRun(t, "strict", nil, nil, false)
 	passes := &memPasses{}
 	r.GatePasses = passes
+	r.PushURLDigest = func(string) (string, error) { return "sha256:origin-url", nil }
 	r.Settings.ExpectedPushTip = "sha1"
 	r.Settings.ProofKey = domain.ProofKeyCommit
 	haveNote := false

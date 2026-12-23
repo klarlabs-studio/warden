@@ -142,6 +142,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 			if passes := openGatePasses(gitDir, version); passes != nil {
 				runner.GatePasses = passes
 				runner.ReadNoteOf = readNoteOf(repo)
+				runner.PushURLDigest = repo.PushURLDigest
 			}
 		}
 	}

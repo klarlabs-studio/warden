@@ -56,6 +56,15 @@ record**: `domain.GatePass`, built like the predictive cache's record.
   note's or a prediction's.
 - **Storage:** `.git/warden/gate-passes/`, one file per branch, written
   atomically. Two racing writers cost a miss, never a false reuse.
+- *Implementation note (#533 review):* the remote is named by more than
+  its name. The pass also binds a digest of every URL git pushes to for
+  it, as git resolves them (`git remote get-url --push --all`: `pushurl`
+  over `url`, with `insteadOf` and `pushInsteadOf` applied). The per-user
+  key is the same in every clone, so without the URL a pass for one
+  destination would count for another after `git remote set-url`, or when
+  a pass and its note are copied from another clone. Only the digest is
+  stored, since a URL can hold credentials. A URL that cannot be read
+  means no reuse.
 
 ### 1.2 When the next pre-push reuses it
 
@@ -207,3 +216,5 @@ reuse of this machine's own fresh pass, never of a note.
     requirement for declared agents still holds for this push's signals.
   - **What the pass names.** The note this run wrote (same run id and
     signature), not whatever note is read back.
+  - **Which destination.** A digest of every URL git pushes to for the
+    remote, not only the remote's name (§1.1).

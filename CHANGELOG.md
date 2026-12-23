@@ -12,8 +12,8 @@ All notable changes to warden are documented here. The format follows
   #526).** When the gate passed and git's own push then failed (a long gate
   that outlived the SSH connection), `git push` again no longer runs the
   gate. It reuses this machine's pass when it is exactly the same push: the
-  same commit, tree, branch, remote and remote branch value, the same
-  resolved policy and warden binary, within an hour. The commit's note must
+  same commit, tree, branch, remote and push URLs, the same remote branch
+  value, the same resolved policy and warden binary, within an hour. The commit's note must
   still be the gate's own full-scope note, signed by this machine's key.
   No step runs and no note is written; the notes and the status are
   published again, and git completes the push. The run says `reused, no

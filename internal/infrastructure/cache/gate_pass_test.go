@@ -32,8 +32,8 @@ func (s testSigner) Sign(p []byte) (string, error) {
 }
 
 func gatePassFixture(now time.Time) (domain.GatePassQuery, domain.GatePass) {
-	q := domain.GatePassQuery{Commit: "c1", Tree: "t1", Branch: "main", Remote: "origin", PushBase: "b1", PolicyDigest: "p1"}
-	return q, domain.GatePass{Commit: q.Commit, Tree: q.Tree, Branch: q.Branch, Remote: q.Remote,
+	q := domain.GatePassQuery{Commit: "c1", Tree: "t1", Branch: "main", Remote: "origin", PushURL: "u1", PushBase: "b1", PolicyDigest: "p1"}
+	return q, domain.GatePass{Commit: q.Commit, Tree: q.Tree, Branch: q.Branch, Remote: q.Remote, PushURL: q.PushURL,
 		PushBase: q.PushBase, PolicyDigest: q.PolicyDigest, NoteBlob: "n1", CreatedAt: now}
 }
 

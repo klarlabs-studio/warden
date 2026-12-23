@@ -28,9 +28,9 @@ func TestGatePass_MatchesOnlyExactlyItsPush(t *testing.T) {
 	}
 	key := base64.StdEncoding.EncodeToString(pub)
 	at := time.Date(2026, 12, 23, 6, 0, 0, 0, time.UTC)
-	q := GatePassQuery{Commit: "c1", Tree: "t1", Branch: "main", Remote: "origin", PushBase: "b1", PolicyDigest: "p1"}
+	q := GatePassQuery{Commit: "c1", Tree: "t1", Branch: "main", Remote: "origin", PushURL: "u1", PushBase: "b1", PolicyDigest: "p1"}
 	base := GatePass{Purpose: GatePassPurpose, Version: 1, BinaryDigest: "bin", WardenVersion: "v1",
-		Commit: "c1", Tree: "t1", Branch: "main", Remote: "origin", PushBase: "b1", PolicyDigest: "p1",
+		Commit: "c1", Tree: "t1", Branch: "main", Remote: "origin", PushURL: "u1", PushBase: "b1", PolicyDigest: "p1",
 		NoteBlob: "n1", CreatedAt: at, PublicKey: key, Algorithm: AlgorithmEd25519}
 	good := signedGatePass(t, priv, base)
 	if !good.Matches(q, "bin", "v1", key, AlgorithmEd25519, at.Add(time.Minute)) {
@@ -44,6 +44,14 @@ func TestGatePass_MatchesOnlyExactlyItsPush(t *testing.T) {
 		"another branch":   func() bool { q2 := q; q2.Branch = "dev"; return good.Matches(q2, "bin", "v1", key, "", at) },
 		"another remote":   func() bool { q2 := q; q2.Remote = "fork"; return good.Matches(q2, "bin", "v1", key, "", at) },
 		"another base":     func() bool { q2 := q; q2.PushBase = "b2"; return good.Matches(q2, "bin", "v1", key, "", at) },
+		"another push URL": func() bool { q2 := q; q2.PushURL = "u2"; return good.Matches(q2, "bin", "v1", key, "", at) },
+		"no push URL": func() bool {
+			p := base
+			p.PushURL = ""
+			q2 := q
+			q2.PushURL = ""
+			return signedGatePass(t, priv, p).Matches(q2, "bin", "v1", key, "", at)
+		},
 		"another policy":   func() bool { q2 := q; q2.PolicyDigest = "p2"; return good.Matches(q2, "bin", "v1", key, "", at) },
 		"another binary":   func() bool { return good.Matches(q, "bin2", "v1", key, "", at) },
 		"no binary digest": func() bool { return good.Matches(q, "", "v1", key, "", at) },

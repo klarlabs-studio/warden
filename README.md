@@ -1871,8 +1871,9 @@ one the gate wrote. warden publishes the notes (and the status) again, in case
 they were lost with the connection, and git completes the push. The gate
 runs again instead if anything differs:
 
-- the commit, its tree, the branch, the remote, or the remote branch's value
-  the gate measured from (someone pushed in between);
+- the commit, its tree, the branch, the remote or any URL git pushes to
+  for it, or the remote branch's value the gate measured from (someone
+  pushed in between);
 - the resolved policy (steps, commands, matched rules) or the warden binary;
 - the commit's note, which must still be the gate's own, full-scope note,
   signed by this machine's key;

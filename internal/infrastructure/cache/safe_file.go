@@ -33,15 +33,19 @@ func openRegular(path string) (*os.File, error) {
 	return f, nil
 }
 
-// realDir creates dir if needed and refuses to write into it when it, or
-// its parent, is a symbolic link or not a directory: a cache write must stay
+// realDir creates dir and its parent (.git/warden) one level at a time,
+// checking each before anything is created inside it: a level that is a
+// symbolic link or not a directory is refused, so a cache write stays
 // inside the repository's git directory.
 func realDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	for _, d := range []string{filepath.Dir(dir), dir} {
 		fi, err := os.Lstat(d)
+		if os.IsNotExist(err) {
+			if err := os.Mkdir(d, 0o700); err != nil && !os.IsExist(err) {
+				return err
+			}
+			fi, err = os.Lstat(d)
+		}
 		if err != nil {
 			return err
 		}

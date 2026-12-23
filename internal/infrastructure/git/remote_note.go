@@ -236,3 +236,25 @@ func Redact(s string, urls ...string) string {
 	}
 	return schemeUserinfo.ReplaceAllString(s, "${1}<redacted>@")
 }
+
+// PushURLDigest is a digest of every URL git will push to for remote, as
+// git resolves them: remote.<name>.pushurl over url, with url.*.insteadOf and
+// pushInsteadOf applied (`git remote get-url --push --all`). Only the digest
+// leaves this function, because a URL can carry credentials. A gate pass
+// binds it (ADR 0016), so a pass for one destination never counts for
+// another after `git remote set-url`, or in another clone. An unreadable
+// remote is an error, and no reuse.
+func (r *Repo) PushURLDigest(remote string) (string, error) {
+	if err := refuseOption(remote); err != nil {
+		return "", redactErr(err, remote)
+	}
+	out, err := r.run("remote", "get-url", "--push", "--all", "--", remote)
+	if err != nil {
+		return "", redactErr(fmt.Errorf("git: remote %q: %w", remote, err), remote)
+	}
+	urls := strings.Fields(out)
+	if len(urls) == 0 {
+		return "", fmt.Errorf("git: remote %q has no push URL", remote)
+	}
+	return domain.DigestBytes([]byte(strings.Join(urls, "\n"))), nil
+}

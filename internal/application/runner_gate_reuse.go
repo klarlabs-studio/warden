@@ -16,6 +16,10 @@ type GatePasses interface {
 	Save(p domain.GatePass) error
 }
 
+// PushURLReader is a digest of every URL git pushes to for a remote, as git
+// resolves them. An error means the destination is not known: no reuse.
+type PushURLReader func(remote string) (string, error)
+
 // NoteReader reads a commit's note hash-verified and names the note blob it
 // read. No note is (nil, "", nil).
 type NoteReader func(sha string) (rec *domain.RunRecord, blob string, err error)
@@ -37,7 +41,7 @@ type ReusedGate struct {
 // store and a note reader there is nothing to stand on.
 func (r *Runner) gateReuseAllowed() bool {
 	s := r.Settings
-	return r.GatePasses != nil && r.ReadNoteOf != nil && r.Signer != nil &&
+	return r.GatePasses != nil && r.ReadNoteOf != nil && r.PushURLDigest != nil && r.Signer != nil &&
 		!s.AttestOnly && s.Commit == "" && !s.KeepNoteLocal && s.ComposeRecord == nil &&
 		(s.ProofKey == "" || s.ProofKey == domain.ProofKeyCommit) && s.RunnerID == ""
 }
@@ -59,7 +63,11 @@ func (r *Runner) gatePassQuery(resolved domain.ResolvedPolicy, branch, commit st
 	if err != nil {
 		return domain.GatePassQuery{}, false
 	}
-	return domain.GatePassQuery{Commit: commit, Tree: tree, Branch: branch, Remote: r.Settings.Remote, PushBase: base, PolicyDigest: policy}, true
+	url, err := r.PushURLDigest(r.Settings.Remote)
+	if err != nil || url == "" {
+		return domain.GatePassQuery{}, false
+	}
+	return domain.GatePassQuery{Commit: commit, Tree: tree, Branch: branch, Remote: r.Settings.Remote, PushURL: url, PushBase: base, PolicyDigest: policy}, true
 }
 
 // reusablePass is the stored pass for q, if the commit's note is still the
@@ -215,7 +223,7 @@ func (r *Runner) recordGatePass(resolved domain.ResolvedPolicy, branch, commit, 
 		return
 	}
 	_ = r.GatePasses.Save(domain.GatePass{
-		Commit: q.Commit, Tree: q.Tree, Branch: q.Branch, Remote: q.Remote,
+		Commit: q.Commit, Tree: q.Tree, Branch: q.Branch, Remote: q.Remote, PushURL: q.PushURL,
 		PushBase: q.PushBase, PolicyDigest: q.PolicyDigest,
 		NoteBlob: blob, CreatedAt: r.now().UTC(),
 	})

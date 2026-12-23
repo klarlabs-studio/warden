@@ -142,11 +142,13 @@ type Runner struct {
 	// signed. A nil Signer (or a signing failure) leaves the note unsigned, and
 	// the run says so — see sign and Config.Signing.
 	Signer Signer
-	// GatePasses and ReadNoteOf let a pre-push reuse this machine's passed
-	// gate after git's push of the same commit failed (ADR 0016). Either nil
+	// GatePasses, ReadNoteOf and PushURLDigest let a pre-push reuse this
+	// machine's passed gate after git's push of the same commit failed (ADR
+	// 0016). Any of them nil
 	// disables reuse: the gate always runs.
-	GatePasses GatePasses
-	ReadNoteOf NoteReader
+	GatePasses    GatePasses
+	ReadNoteOf    NoteReader
+	PushURLDigest PushURLReader
 	// Toolchain is optional: it observes the executables and platform a tree
 	// scope fingerprints. Without it a run asked for the tree proof key
 	// records no scope, and says so.

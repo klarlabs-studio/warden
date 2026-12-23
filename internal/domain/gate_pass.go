@@ -22,6 +22,12 @@ type GatePass struct {
 	Tree          string `json:"tree"`
 	Branch        string `json:"branch"`
 	Remote        string `json:"remote"`
+	// PushURL is a digest of every URL git pushes to for Remote, as git
+	// resolves them (pushurl, insteadOf). The remote's name alone is not the
+	// destination: the per-user key is the same in every clone, and a
+	// remote's URL can be changed. Only a digest, as a URL can hold
+	// credentials.
+	PushURL string `json:"push_url_digest"`
 	// PushBase is the remote branch's value the gate measured from (its
 	// span start, the record's CoversFrom). A remote that moved since is
 	// another push: the gate runs again.
@@ -62,7 +68,7 @@ func (p GatePass) VerifySignature() bool {
 // GatePassQuery is what a pre-push run asks a stored pass to match exactly
 // (ADR 0016 §1.2).
 type GatePassQuery struct {
-	Commit, Tree, Branch, Remote, PushBase, PolicyDigest string
+	Commit, Tree, Branch, Remote, PushURL, PushBase, PolicyDigest string
 }
 
 // Matches reports whether p is a pass for exactly q, signed by publicKey
@@ -73,6 +79,7 @@ func (p GatePass) Matches(q GatePassQuery, binary, version, publicKey, algorithm
 	return p.Purpose == GatePassPurpose && p.Version == 1 &&
 		binary != "" && p.BinaryDigest == binary && p.WardenVersion == version &&
 		p.Commit == q.Commit && p.Tree == q.Tree && p.Branch == q.Branch && p.Remote == q.Remote &&
+		p.PushURL != "" && p.PushURL == q.PushURL &&
 		p.PushBase == q.PushBase && p.PolicyDigest == q.PolicyDigest && p.NoteBlob != "" &&
 		p.PublicKey == publicKey && p.Algorithm == algorithm &&
 		age >= 0 && age <= GatePassTTL && p.VerifySignature()

@@ -68,3 +68,20 @@ func TestGatePasses_OnlyARegularFileIsRead(t *testing.T) {
 		t.Errorf("wrote through the link: %v", entries)
 	}
 }
+
+// #533 review: a linked .git/warden is refused before anything is created
+// inside it.
+func TestGatePasses_ALinkedWardenDirIsNotWrittenThrough(t *testing.T) {
+	gitDir := t.TempDir()
+	elsewhere := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(gitDir, "warden")); err != nil {
+		t.Fatal(err)
+	}
+	_, pass := gatePassFixture(time.Now().UTC())
+	if err := OpenGatePasses(gitDir, "v1", newTestSigner(t)).Save(pass); err == nil {
+		t.Error("a linked .git/warden must not be written through")
+	}
+	if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
+		t.Errorf("created %v inside the link's target", entries)
+	}
+}
