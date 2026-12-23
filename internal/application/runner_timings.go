@@ -148,6 +148,9 @@ func (t *timingRecorder) stepTiming(step domain.StepName, batch int) domain.Step
 	if sp.hasResult {
 		st.Status = domain.TimingStatus(sp.result.Status)
 		st.Outcome = sp.result.ObservedOutcome()
+		if st.Outcome == domain.StepAdvisory {
+			st.Status = domain.TimingAdvisory
+		}
 	} else {
 		st.Status = domain.TimingError
 	}

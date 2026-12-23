@@ -65,6 +65,9 @@ type ResolvedPolicy struct {
 	// only the fail-closed default for opaque commands, never a commit-scoped
 	// declaration or anything warden sees the command read.
 	TreeSafeSteps map[StepName]bool `json:"TreeSafeSteps,omitempty"`
+	// AdvisorySteps are steps whose result never stops the push
+	// (Config.Advisory, ADR 0017).
+	AdvisorySteps map[StepName]bool `json:"AdvisorySteps,omitempty"`
 	// Profile is the compliance profile in force, or nil when the config names
 	// none. The JSON tag keeps the MCP policy_explain output of an unprofiled
 	// repo exactly as it was.

@@ -149,3 +149,23 @@ func TestEvidenceFor_WorkspaceRecords(t *testing.T) {
 		t.Fatalf("value %+v, want %+v", recs[1].Value, want)
 	}
 }
+
+// A command for an agent step makes it an ordinary command step (ADR 0017);
+// without one the agent runs as before.
+func TestResolveStep_ACommandReplacesTheAgent(t *testing.T) {
+	with, err := resolveStep(steps.Default(), domain.StepReview,
+		domain.ResolvedPolicy{Commands: map[string]string{"review": "some-reviewer ."}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := with.(steps.ShellStep); !ok {
+		t.Errorf("with commands.review: %T, want a ShellStep", with)
+	}
+	without, err := resolveStep(steps.Default(), domain.StepReview, domain.ResolvedPolicy{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := without.(steps.AgentStep); !ok {
+		t.Errorf("without a command: %T, want the AgentStep", without)
+	}
+}

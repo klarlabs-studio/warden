@@ -661,6 +661,9 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 		}
 	}
 
+	// Before any exit: an advisory step's report is shown beside a failure,
+	// and when re-applying the fixes fails, too.
+	renderAdvisories(stdout, res)
 	if res.Outcome != domain.OutcomePassed {
 		_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Message)
 		// Beside the failure: a parallel write may be its cause (#535).
@@ -686,6 +689,17 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 	return 0
 }
 
+// renderAdvisories prints what each advisory step reported, in step order:
+// the gate passed without it deciding, so this is the only place its output
+// is shown (ADR 0017).
+func renderAdvisories(w io.Writer, res application.RunResult) {
+	for _, s := range res.Policy.Steps {
+		if sum, ok := res.Advisories[s]; ok {
+			_, _ = fmt.Fprintf(w, "warden: %s\n", sum)
+		}
+	}
+}
+
 // runPrePushExit reports the outcome and returns the hook's exit code. For
 // symmetry with the pre-commit line the steps that ran are named, so a passing
 // push says which checks stand behind it. Nothing is deferred past pre-push, so
@@ -706,6 +720,7 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepNotes))
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
+	renderAdvisories(stdout, res)
 	renderTimings(stdout, res.Timings)
 	if res.TimingsUnsigned != "" {
 		_, _ = fmt.Fprintf(stdout, "warden: %s\n", res.TimingsUnsigned)

@@ -96,8 +96,12 @@ func Build(reg application.Registry, policy domain.ResolvedPolicy, sc applicatio
 			stepSC.Predictions = nil
 		}
 		stepSC.ConfigurationDigest = policy.ConfigurationDigest
-		stepSC.Agent = policy.AgentFor(name)
-		stepSC.AgentCommand = domain.ResolveAgentCommand(policy.AgentCommands, stepSC.Agent)
+		if !name.IsAgentStep() || !agentStepCommand(policy, name) {
+			// A command that replaces an agent runs no agent: nothing may
+			// record one for it.
+			stepSC.Agent = policy.AgentFor(name)
+			stepSC.AgentCommand = domain.ResolveAgentCommand(policy.AgentCommands, stepSC.Agent)
+		}
 		stepSC.AgentBoundary = policy.AgentBoundaryFor(name)
 		stepSC.AutoFixBudget = policy.AutoFixBudget(name)
 		stepSC.Timeout = policy.TimeoutFor(name)
@@ -117,6 +121,12 @@ func Build(reg application.Registry, policy domain.ResolvedPolicy, sc applicatio
 		if cache != nil && sc.Container == nil && !perWorkspace && policy.Cacheable(name) {
 			cmdSig := policy.Commands[string(name)] + "\x00" + stepSC.AgentCommand
 			step = cachedStep{inner: step, cache: cache, globs: policy.CachePaths(name), command: cmdSig}
+		}
+
+		// Outermost, so whatever the step or its cache returns is read as
+		// advisory: never a pass, never a failure (ADR 0017).
+		if policy.AdvisorySteps[name] {
+			step = steps.NewAdvisoryStep(step)
 		}
 
 		def, err := newStepAction(name, policy)
@@ -171,6 +181,12 @@ func resolveStep(reg application.Registry, name domain.StepName, policy domain.R
 			return steps.NewWorkspaceStep(name, def, pool, policy.KeepsWrites(name)), nil
 		}
 	}
+	// An agent step with a command of its own is an ordinary command step
+	// (ADR 0017): `commands: { review: "…" }` runs that command, like npm runs
+	// a script, and the agent is not consulted.
+	if name.IsAgentStep() && agentStepCommand(policy, name) {
+		return commandStep(name), nil
+	}
 	if step, ok := reg[name]; ok {
 		return step, nil
 	}
@@ -186,6 +202,12 @@ func resolveStep(reg application.Registry, name domain.StepName, policy domain.R
 			name, name, name, customStepBinary(name), err)
 	}
 	return NewSubprocessStep(name, bin), nil
+}
+
+// agentStepCommand reports whether the config names a command for agent step
+// name, which then replaces the agent.
+func agentStepCommand(policy domain.ResolvedPolicy, name domain.StepName) bool {
+	return strings.TrimSpace(policy.Commands[string(name)]) != ""
 }
 
 // workspaceConcurrency is the run's per-workspace pool size: the configured

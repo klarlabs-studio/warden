@@ -44,6 +44,21 @@ func TestPRComment(t *testing.T) {
 		}
 	})
 
+	t.Run("an advisory step is neither run nor passed", func(t *testing.T) {
+		res := base
+		res.Policy = domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "review"}}
+		res.StepNotes = map[domain.StepName]domain.OutcomeNote{"review": {Outcome: domain.StepAdvisory}}
+		out := prComment(res, "b")
+		for _, want := range []string{"after running **1 step**: `lint`.", "Advisory, not part of the gate: `review`."} {
+			if !strings.Contains(out, want) {
+				t.Errorf("comment missing %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "Passed without running") {
+			t.Errorf("an advisory step listed as passed:\n%s", out)
+		}
+	})
+
 	t.Run("a skipped step is not counted as run", func(t *testing.T) {
 		res := base
 		res.Policy = domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "review"}}

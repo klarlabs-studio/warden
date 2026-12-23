@@ -119,6 +119,22 @@ func TestConformanceAgainstSignedRecords(t *testing.T) {
 			wantFail: "test was skipped",
 		},
 		{
+			// ADR 0017: an advisory step decided nothing, so it is never the
+			// required step a profile asks for.
+			name: "advisory required review fails strict", min: "strict",
+			mutate: func(r *domain.RunRecord) {
+				r.StepOutcomes[domain.StepReview] = domain.StepObservation{Outcome: domain.StepAdvisory}
+			},
+			wantFail: "review was advisory",
+		},
+		{
+			name: "advisory required test fails standard", min: "standard",
+			mutate: func(r *domain.RunRecord) {
+				r.StepOutcomes[domain.StepTest] = domain.StepObservation{Outcome: domain.StepAdvisory}
+			},
+			wantFail: "test was advisory",
+		},
+		{
 			name: "cached required step fails strict (Q14)", min: "strict",
 			mutate: func(r *domain.RunRecord) {
 				r.StepOutcomes[domain.StepLint] = domain.StepObservation{Outcome: domain.StepCached}

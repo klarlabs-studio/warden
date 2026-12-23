@@ -8,6 +8,21 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **A command for the review step, and advisory steps (ADR 0017, #524).**
+  `commands.review` (and `commands.intent`, `commands.document`) now runs
+  that command instead of the agent: an ordinary command step. Before, it
+  was silently ignored. `advisory: [step, …]` names command steps whose
+  result is shown and never stops the push: a failing exit, a time-out or
+  a missing program is printed as "review: exit 1, advisory" with the
+  command's output (for exit 0 too), and the gate goes on. An advisory step is never
+  reported as passed: the status, the pull-request comment, the timings and
+  `feedback status` say advisory; the note records `review.advisory` and
+  nothing of its output; it records no execution contract, so it never
+  satisfies a required step. `advisory:` is refused for `credentials`, for
+  `rebase` and for a step the profile requires, and a command for an agent step is
+  refused under a profile that governs agent steps. Release first, config
+  second: an older warden refuses the `advisory` key.
+
 - **Pushing again after a failed push reuses the passed gate (ADR 0016,
   #526).** When the gate passed and git's own push then failed (a long gate
   that outlived the SSH connection), `git push` again no longer runs the

@@ -57,10 +57,14 @@ type RunResult struct {
 	// lists "the steps that ran" must qualify these, or a skipped review reads
 	// as a review that passed. Not part of the signed record.
 	StepNotes map[domain.StepName]domain.OutcomeNote
-	Outcome   domain.Outcome
-	Hook      domain.Hook
-	Policy    domain.ResolvedPolicy
-	Findings  []domain.Finding
+	// Advisories is each advisory step's local summary (ADR 0017): what the
+	// command printed and how it ended. Local output only; it never enters
+	// the note, the status or the pull-request comment.
+	Advisories map[domain.StepName]string
+	Outcome    domain.Outcome
+	Hook       domain.Hook
+	Policy     domain.ResolvedPolicy
+	Findings   []domain.Finding
 	// Record is the provenance note written on a passing pre-push run.
 	Record *domain.RunRecord
 	// PR is the pull request opened or found after a passing push, if enabled.
@@ -1044,6 +1048,7 @@ func (r *Runner) result(run *domain.Run, patch string) RunResult {
 		Timings:     run.Timings(),
 		ReusedSteps: run.ExecutionReuses(),
 		StepNotes:   run.StepNotes(),
+		Advisories:  run.Advisories(),
 		Outcome:     run.Outcome(),
 		Hook:        run.Hook(),
 		Policy:      run.Policy(),

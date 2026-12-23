@@ -128,6 +128,17 @@ type Config struct {
 	// classifications, or a command that visibly reads the commit.
 	TreeSafe []string `yaml:"tree_safe,omitempty" json:"TreeSafe,omitempty"`
 
+	// Advisory lists command steps whose result is shown and never stops the
+	// push (ADR 0017): a failing exit, a timeout or a missing program is
+	// printed and the gate goes on. The step is never reported as passed,
+	// the note records only that it was advisory, and it never satisfies a
+	// required step. Refused for credentials and for any step the profile
+	// requires. e.g. `advisory: [review]` with `commands: { review: "…" }`.
+	//
+	// Release first, config second: an older warden refuses this field.
+	// Omitted from the configuration digest when empty.
+	Advisory []string `yaml:"advisory,omitempty" json:"Advisory,omitempty"`
+
 	// AgentCommands maps an agent name (as selected by `agent` or a rule's
 	// per-step agent override) to the shell command that invokes it. The
 	// template may reference {prompt}, {step}, and {repo}; e.g.
@@ -361,6 +372,9 @@ func (c Config) Validate() error {
 			return fmt.Errorf("invalid step name %q in commit_scoped", n)
 		}
 	}
+	if err := c.validateAdvisory(); err != nil {
+		return err
+	}
 	for _, n := range c.TreeSafe {
 		if !StepName(n).Valid() {
 			return fmt.Errorf("invalid step name %q in tree_safe", n)
@@ -584,4 +598,45 @@ func (m Match) Specificity() int {
 		n++
 	}
 	return n
+}
+
+// validateAdvisory checks advisory: (ADR 0017). An advisory step is a command
+// step whose failure is shown and not judged, so it needs a command, may not
+// be credentials (a secret in a commit cannot be taken back), and may not be
+// a step the profile requires (an advisory step never satisfies one).
+func (c Config) validateAdvisory() error {
+	var required []StepName
+	if c.Profile != "" {
+		if p, err := ParseComplianceProfile(c.Profile); err == nil {
+			required = append(p.RequiredSteps(PreCommit), p.RequiredSteps(PrePush)...)
+		}
+	}
+	for _, n := range c.Advisory {
+		s := StepName(n)
+		switch {
+		case !s.Valid():
+			return fmt.Errorf("invalid step name %q in advisory", n)
+		case s == StepCredentials:
+			return fmt.Errorf("advisory: credentials cannot be advisory: a secret in a commit cannot be taken back, so it must stop the commit")
+		case s == StepRebase:
+			return fmt.Errorf("advisory: rebase is not a command step: it ignores commands.rebase, so it cannot be advisory")
+		case slices.Contains(required, s):
+			return fmt.Errorf("advisory: %s cannot be advisory under profile %s, which requires it; an advisory step never satisfies a required one", n, c.Profile)
+		case strings.TrimSpace(c.Commands[n]) == "":
+			return fmt.Errorf("advisory: %s has no command; advisory applies to command steps, so set commands.%s", n, n)
+		}
+	}
+	if c.Profile == "" {
+		return nil
+	}
+	p, err := ParseComplianceProfile(c.Profile)
+	if err != nil || !p.AgentBoundary().Active() {
+		return nil
+	}
+	for _, s := range []StepName{StepIntent, StepReview, StepDocument} {
+		if strings.TrimSpace(c.Commands[string(s)]) != "" {
+			return fmt.Errorf("commands.%s: profile %s governs %s as an agent step (isolation, environment, required execution), so it cannot be a command; remove commands.%s, or name the command another step", s, p, s, s)
+		}
+	}
+	return nil
 }
