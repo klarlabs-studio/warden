@@ -894,13 +894,14 @@ an install that rewrites a lockfile) races its siblings: what they see depends
 on which ran first. warden checks the shared worktree once before and once
 after each such batch (#535):
 
-- any change gives a warning every run, naming the steps, the files and the
-  fix; nothing that passed before fails because of it (a pre-commit fixer's
-  edits are still handed back as before);
+- any change gives a warning every run, naming the steps, the files (or that
+  HEAD moved, when a step committed) and the fix; nothing that passed before
+  fails because of it (a pre-commit fixer's edits are still handed back as
+  before);
 - a **tracked** change still in the tree when the push is attested is refused
-  as before, and the refusal now names the steps and the files;
-- when a step of that batch failed, the same hint is printed beside the
-  failure, since the race may be its cause.
+  as before, and the refusal now names the steps and the files still dirty;
+- when a step that shared the worktree failed, the same hint is printed
+  beside the failure, since the race may be its cause.
 
 Files `.gitignore` covers are not checked: tests write ignored output all the
 time. A writer whose output is ignored is not noticed. The fix is the same in

@@ -640,8 +640,8 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		}
 		if dirty {
 			// Name the cause when a parallel batch wrote the tracked files (#535).
-			if writes := run.TrackedWrites(); len(writes) > 0 {
-				return domain.StepResult{}, fmt.Errorf("refusing to attest uncommitted changes in the validated worktree: %s", strings.Join(writes, "; "))
+			if cause := parallelWriteCause(run, wt); cause != "" {
+				return domain.StepResult{}, fmt.Errorf("refusing to attest uncommitted changes in the validated worktree: %s", cause)
 			}
 			return domain.StepResult{}, fmt.Errorf("refusing to attest uncommitted changes in the validated worktree")
 		}

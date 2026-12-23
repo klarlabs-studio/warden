@@ -43,7 +43,7 @@ func (w *fakeWorktree) ChangeSnapshot() (domain.WorktreeSnapshot, error) {
 	defer w.mu.Unlock()
 	w.snapshotCalls++
 	if len(w.snapshots) == 0 {
-		return domain.WorktreeSnapshot{}, nil
+		return domain.WorktreeSnapshot{Head: w.headSHA}, nil
 	}
 	i := min(w.snapshotCalls-1, len(w.snapshots)-1)
 	return w.snapshots[i], nil
