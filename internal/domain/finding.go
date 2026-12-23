@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 // Severity classifies a finding.
 type Severity string
@@ -188,6 +191,19 @@ type StepResult struct {
 	// one; zero otherwise. Local output only (an advisory step's summary,
 	// ADR 0017), so it is kept off every wire format.
 	ExitCode int `json:"-"`
+	// Signal names the signal that ended a failed command (#531), "SIGKILL";
+	// empty when it exited with a status. Local only, like ExitCode.
+	Signal string `json:"-"`
+	// QuietFor is how long a failed command printed nothing before it ended
+	// (#531): a hang reads differently from a sudden stop. Local only.
+	QuietFor time.Duration `json:"-"`
+	// LogPath is the owner-only file holding a failed command's complete
+	// output (#531). Local only: step output can hold anything a test prints,
+	// so it never goes into a note, a status or a comment.
+	LogPath string `json:"-"`
+	// LogError says why a failed command's output could not be kept (#531),
+	// for a run warning. Local only.
+	LogError string `json:"-"`
 	// Output is what a command step printed, stdout and stderr together.
 	// Local output only (an advisory step's summary, ADR 0017): it is kept
 	// off every wire format and never enters the note.
@@ -270,6 +286,58 @@ func (r StepResult) Label() (string, bool) {
 		return AgentRanLabel, true
 	}
 	return "", false
+}
+
+// quietWorthSaying is the silence before the end worth naming: shorter is
+// ordinary output pacing.
+const quietWorthSaying = time.Second
+
+// shellSignals names the signals whose 128+n exit status a shell reports for
+// a child it ended, as warden's failures meet them.
+var shellSignals = map[int]string{1: "SIGHUP", 2: "SIGINT", 3: "SIGQUIT", 6: "SIGABRT", 9: "SIGKILL", 11: "SIGSEGV", 13: "SIGPIPE", 14: "SIGALRM", 15: "SIGTERM"}
+
+// SignalName names signal n as warden reports it, "SIGKILL"; one it does not
+// list reads "signal n".
+func SignalName(n int) string {
+	if name, ok := shellSignals[n]; ok {
+		return name
+	}
+	return fmt.Sprintf("signal %d", n)
+}
+
+// EndDescription says how a failed command ended (#531): its signal, or its
+// exit status with what a shell means by it, and how long it was silent
+// before. It says only what was observed: a status a shell reserves is named
+// as what a shell reports, since a program may exit 137 itself, and a status
+// some tool gives its own meaning (Docker's 125) is left bare. Empty for a
+// pass and for a failure without a status.
+func (r StepResult) EndDescription() string {
+	if r.Status != StepFail {
+		return ""
+	}
+	var d string
+	switch {
+	case r.Signal != "":
+		d = "killed by " + r.Signal
+	case r.ExitCode == 126:
+		d = "exit 126: command not executable"
+	case r.ExitCode == 127:
+		d = "exit 127: command not found"
+	case r.ExitCode > 128 && shellSignals[r.ExitCode-128] != "":
+		sig := shellSignals[r.ExitCode-128]
+		d = fmt.Sprintf("exit %d: what a shell reports for a process ended by %s", r.ExitCode, sig)
+		if sig == "SIGKILL" {
+			d = fmt.Sprintf("exit %d: what a shell reports for a process killed by SIGKILL, often out of memory", r.ExitCode)
+		}
+	case r.ExitCode > 0:
+		d = fmt.Sprintf("exit %d", r.ExitCode)
+	default:
+		return ""
+	}
+	if r.QuietFor >= quietWorthSaying {
+		d += "; no output for the last " + r.QuietFor.Truncate(time.Second).String()
+	}
+	return d
 }
 
 // String renders the note as the clause that follows a step name:

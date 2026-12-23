@@ -217,3 +217,42 @@ func TestPreCommitExit_AdvisoriesAndWarningsBeforeEveryExit(t *testing.T) {
 		})
 	}
 }
+
+// #531: beside a failure, each failed step's full log is named, in both hooks.
+func TestFailureLogs_PrintedBesideTheFailure(t *testing.T) {
+	res := application.RunResult{
+		Outcome:     domain.OutcomeFailed,
+		Message:     "step linux-test failed (killed by SIGKILL)",
+		Policy:      domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "linux-test"}},
+		FailureLogs: map[domain.StepName]string{"linux-test": "/repo/.git/warden/step-logs/run_1/linux-test.log"},
+	}
+	const want = "warden: full output of linux-test: /repo/.git/warden/step-logs/run_1/linux-test.log"
+	var out, errb bytes.Buffer
+	runPreCommitExit(stubPreCommitReporter{}, res, &out, &errb)
+	if !strings.Contains(errb.String(), want) {
+		t.Errorf("pre-commit stderr = %q", errb.String())
+	}
+	res.Hook = domain.PrePush
+	var push bytes.Buffer
+	runPrePushExit(res, &push)
+	if !strings.Contains(push.String(), want) || !strings.Contains(push.String(), "killed by SIGKILL") {
+		t.Errorf("pre-push output = %q", push.String())
+	}
+}
+
+// #531 F: the interactive pre-push path names the logs too, after the TUI.
+func TestReportAfterTUI_NamesTheFailureLogs(t *testing.T) {
+	res := application.RunResult{
+		Outcome:     domain.OutcomeFailed,
+		Hook:        domain.PrePush,
+		Policy:      domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "test"}},
+		FailureLogs: map[domain.StepName]string{"lint": "/l/lint.log", "test": "/l/test.log"},
+	}
+	var out bytes.Buffer
+	reportAfterTUI(&out, res)
+	for _, want := range []string{"warden: full output of lint: /l/lint.log", "warden: full output of test: /l/test.log"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("missing %q:\n%s", want, out.String())
+		}
+	}
+}

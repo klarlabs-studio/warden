@@ -23,6 +23,7 @@ import (
 	"go.klarlabs.de/warden/internal/infrastructure/kernel"
 	"go.klarlabs.de/warden/internal/infrastructure/sbom"
 	"go.klarlabs.de/warden/internal/infrastructure/signing"
+	"go.klarlabs.de/warden/internal/infrastructure/steplogs"
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
 	"go.klarlabs.de/warden/internal/infrastructure/toolchain"
 	"go.klarlabs.de/warden/internal/infrastructure/workspace"
@@ -128,6 +129,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 		SBOM:       sbom.New(),
 		Workspaces: workspace.NewRunSource(repo),
 		BuildCache: buildcache.Manager{},
+		StepLogs:   steplogs.Store{},
 		Toolchain:  toolchain.Prober{},
 		Settings:   application.Settings{Version: version, Remote: DefaultRemote},
 	}

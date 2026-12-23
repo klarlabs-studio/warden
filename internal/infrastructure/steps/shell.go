@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"go.klarlabs.de/warden/internal/application"
@@ -69,7 +70,10 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 		}
 	}
 	stamp := stampDiagnostics(sc.WorktreeDir, sc.Diagnostics)
+	sc.LastOutput = new(atomic.Int64)
+	started := time.Now()
 	out, observed, err, contended := s.runInObserved(ctx, sc, sc.WorktreeDir, command)
+	ended := time.Now()
 	cleanupNote, err := splitCleanup(err)
 	res := s.resultFor(ctx, sc, out, err, contended)
 	// Kept for an advisory step's summary; bounded, since every command step
@@ -87,6 +91,11 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 		res.Environment = &env
 		res.Observed = observed
 		s.reportShortfalls(sc, &res, observed)
+	}
+	// After every way the step can fail, its own shortfalls included (#531).
+	if res.Status == domain.StepFail {
+		res.QuietFor = quietBeforeEnd(started, ended, sc.LastOutput.Load())
+		s.keepFailureLog(sc, &res, out)
 	}
 	if res.Status == domain.StepPass {
 		res.Contract = finishExecutionContract(ctx, sc, contract)
@@ -300,6 +309,7 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 			Summary:  summary,
 			Blocker:  blocker,
 			ExitCode: exitCode(err),
+			Signal:   signalOf(err),
 			// The command's own result, unless it never got to run because
 			// another process held its lock.
 			CommandVerdict: blocker != domain.BlockerContention,

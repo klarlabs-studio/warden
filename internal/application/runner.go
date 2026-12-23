@@ -61,6 +61,9 @@ type RunResult struct {
 	// steps and agent steps that ran ("ran, no verdict read", #532). Text
 	// only; nothing serialized is derived from it.
 	StepLabels map[domain.StepName]string
+	// FailureLogs names, per failed step, the local owner-only file holding
+	// its complete output (#531). Printed, never published.
+	FailureLogs map[domain.StepName]string
 	// Advisories is each advisory step's local summary (ADR 0017): what the
 	// command printed and how it ended. Local output only; it never enters
 	// the note, the status or the pull-request comment.
@@ -180,7 +183,10 @@ type Runner struct {
 	// shared while they use it, and the cache is bounded once the run is over.
 	// Nil leaves the cache unguarded and unbounded.
 	BuildCache BuildCache
-	Settings   Settings
+	// StepLogs is optional: when set, a failed step's complete output is kept
+	// in an owner-only file for a local run (#531). Nil keeps none.
+	StepLogs StepLogStore
+	Settings Settings
 	// Now and NewID are injected for deterministic tests.
 	Now   func() time.Time
 	NewID func() string
@@ -1053,6 +1059,7 @@ func (r *Runner) result(run *domain.Run, patch string) RunResult {
 		ReusedSteps: run.ExecutionReuses(),
 		StepNotes:   run.StepNotes(),
 		StepLabels:  run.StepLabels(),
+		FailureLogs: run.FailureLogs(),
 		Advisories:  run.Advisories(),
 		Outcome:     run.Outcome(),
 		Hook:        run.Hook(),

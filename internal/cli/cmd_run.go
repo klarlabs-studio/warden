@@ -430,16 +430,24 @@ func runWithTUI(ctx context.Context, hook domain.Hook, stdout, stderr io.Writer)
 	//
 	// Only on failure: a passing run has nothing to diagnose, and the TUI's
 	// summary is the right level of detail for it.
-	if res.Outcome != domain.OutcomePassed {
-		printFindings(stdout, res.Findings)
-	}
-	// The TUI already rendered the outcome as its final frame — don't reprint
-	// it. Exit 0 only when git is completing the push itself; otherwise warden
+	reportAfterTUI(stdout, res)
+	// Exit 0 only when git is completing the push itself; otherwise warden
 	// already pushed and must fail the hook so git's stale push is stopped — and
 	// a run stopped by the environment says so in its code (see runPrePushExit).
+	return prePushExitCode(res)
+}
+
+// reportAfterTUI prints what must outlive the TUI's final frame: a failed
+// run's findings and the files holding its failed steps' full output (#531),
+// then the run's warnings. The TUI already rendered the outcome itself, so it
+// is not reprinted.
+func reportAfterTUI(stdout io.Writer, res application.RunResult) {
+	if res.Outcome != domain.OutcomePassed {
+		printFindings(stdout, res.Findings)
+		printFailureLogs(stdout, res)
+	}
 	printWarnings(stdout, res)
 	noteGitPushError(stdout, res)
-	return prePushExitCode(res)
 }
 
 // printWarnings surfaces non-fatal notices from a run — currently only a
@@ -459,6 +467,16 @@ func printWarnings(w io.Writer, res application.RunResult) {
 	}
 	for _, warn := range res.Warnings {
 		_, _ = fmt.Fprintf(w, "warden: %s\n", warn)
+	}
+}
+
+// printFailureLogs names, beside a failure, the local file holding each failed
+// step's complete output (#531), in step order.
+func printFailureLogs(w io.Writer, res application.RunResult) {
+	for _, s := range res.Policy.Steps {
+		if path, ok := res.FailureLogs[s]; ok {
+			_, _ = fmt.Fprintf(w, "warden: full output of %s: %s\n", s, path)
+		}
 	}
 }
 
@@ -666,6 +684,7 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 	renderAdvisories(stdout, res)
 	if res.Outcome != domain.OutcomePassed {
 		_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Message)
+		printFailureLogs(stderr, res)
 		// Beside the failure: a parallel write may be its cause (#535).
 		printRunWarnings(stderr, res)
 		renderTimings(stdout, res.Timings)
@@ -720,6 +739,7 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepLabels))
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
+	printFailureLogs(stdout, res)
 	renderAdvisories(stdout, res)
 	renderTimings(stdout, res.Timings)
 	if res.TimingsUnsigned != "" {

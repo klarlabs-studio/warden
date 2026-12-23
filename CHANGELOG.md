@@ -50,6 +50,20 @@ All notable changes to warden are documented here. The format follows
   MCP's progress) changes, and the local attach protocol gains one text
   field, `step_label`.
 
+- **A failed step says how it ended and keeps its output (#531).** The
+  verdict names the signal that killed the command, or its exit status with
+  what a shell means by a reserved one ("exit 137: what a shell reports for a
+  process killed by SIGKILL, often out of memory"), and how long it printed
+  nothing before it ended. The complete output is kept in an owner-only file
+  under `.git/warden/step-logs/` (newest 20 runs) for a local run, never
+  under `--attest-only`, and its path is printed; `warden clean` removes the
+  logs. No log content goes into a note, a status or a comment, and none is
+  redacted. The run's directory is made fresh before the first step, with no
+  symbolic link on the way, and written only through a handle on it; no
+  existing file is opened, and a passing run leaves nothing. `warden clean`
+  leaves the logs while a gate runs, and a log that cannot be kept is said as
+  a warning. A killed container no longer reads like a failing test.
+
 - **A step that writes in a parallel batch is named (#535).** Steps not under
   `writes:` share one worktree in a parallel batch, so a command that writes
   there anyway (a fixing lint, a generator) raced its siblings, and the result

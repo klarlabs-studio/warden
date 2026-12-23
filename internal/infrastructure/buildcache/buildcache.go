@@ -213,6 +213,26 @@ func removeExclusive(dir string) (Eviction, error) {
 	return Eviction{Removed: true}, nil
 }
 
+// Exclusive runs fn while holding the lock of the cache at dir exclusively,
+// so no run is using it (#531: `warden clean` removes step logs under it).
+// It reports busy, and does not run fn, when a run holds the lock.
+func Exclusive(dir string, fn func() error) (busy bool, err error) {
+	f, err := openLock(dir)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	acquired, err := tryLockExclusive(f)
+	if err != nil {
+		return false, err
+	}
+	if !acquired {
+		return true, nil
+	}
+	defer func() { _ = unlock(f) }()
+	return false, fn()
+}
+
 // Share takes a shared hold on the cache at dir, waiting for a removal in
 // progress to finish, and returns the function that ends it.
 func Share(dir string) (func(), error) {

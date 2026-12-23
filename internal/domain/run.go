@@ -55,6 +55,7 @@ type Run struct {
 	results       []StepResult
 	warnings      []string
 	trackedWrites []TrackedWrite
+	lateLogs      map[StepName]string
 	findings      []Finding
 	findingKeys   map[string]bool
 	needsApproval bool
@@ -124,6 +125,7 @@ func (r *Run) RecordStep(res StepResult) error {
 	}
 	r.results = append(r.results, res)
 	r.addFindings(res.Findings)
+	r.warnLogError(res)
 
 	switch res.Status {
 	case StepFail:
@@ -142,6 +144,11 @@ func (r *Run) RecordStep(res StepResult) error {
 			r.message = fmt.Sprintf("step %s failed in workspace %s", res.Step, strings.Join(failed, ", "))
 		} else {
 			r.message = fmt.Sprintf("step %s failed", res.Step)
+		}
+		// How it ended (#531): a killed container must not read as a
+		// failing test.
+		if end := res.EndDescription(); end != "" && res.Blocker.Reason() == "" {
+			r.message += " (" + end + ")"
 		}
 	case StepNeedsApproval:
 		r.needsApproval = true
@@ -336,6 +343,54 @@ func (r *Run) StepLabels() map[StepName]string {
 			}
 			out[r.results[i].Step] = l
 		}
+	}
+	return out
+}
+
+// warnLogError says, as a run warning, that a failed step's output could not
+// be kept (#531).
+func (r *Run) warnLogError(res StepResult) {
+	if res.LogError != "" {
+		r.Warn("could not keep " + string(res.Step) + "'s full output: " + res.LogError)
+	}
+}
+
+// NoteLateResult takes what a step that failed after the run had already
+// failed, in the same parallel batch, still has to say: its log, or why it
+// has none (#531).
+func (r *Run) NoteLateResult(res StepResult) {
+	if res.LogPath != "" {
+		r.NoteFailureLog(res.Step, res.LogPath)
+	}
+	r.warnLogError(res)
+}
+
+// NoteFailureLog records the log of a step that failed after the run had
+// already failed, in the same parallel batch, so its path is named too (#531).
+func (r *Run) NoteFailureLog(step StepName, path string) {
+	if r.lateLogs == nil {
+		r.lateLogs = map[StepName]string{}
+	}
+	r.lateLogs[step] = path
+}
+
+// FailureLogs reports, per failed step, the local file holding its complete
+// output (#531).
+func (r *Run) FailureLogs() map[StepName]string {
+	var out map[StepName]string
+	add := func(step StepName, path string) {
+		if out == nil {
+			out = make(map[StepName]string)
+		}
+		out[step] = path
+	}
+	for i := range r.results {
+		if r.results[i].LogPath != "" {
+			add(r.results[i].Step, r.results[i].LogPath)
+		}
+	}
+	for step, path := range r.lateLogs {
+		add(step, path)
 	}
 	return out
 }

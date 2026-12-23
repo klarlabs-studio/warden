@@ -25,6 +25,12 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 	sc.Selection = sels.get
 	release := r.holdBuildCache(&sc)
 	defer release()
+	// After the cache hold, which `warden clean` waits on before it removes
+	// logs; before the first step, so no step can swap what the logs use.
+	sc.FailureLogs = r.openFailureLogs(run, sc.AttestOnly)
+	if sc.FailureLogs != nil {
+		defer func() { _ = sc.FailureLogs.Close() }()
+	}
 
 	var priors []domain.Finding
 	kernel, err := r.Kernels.New(resolved, sc, &priors, push)
@@ -209,7 +215,10 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 	// "record step X: run is already terminal" instead of the real failure.
 	for i := range outcomes {
 		if run.IsTerminal() {
-			break
+			// Not recorded, but its log was kept: name it beside the
+			// failure that ended the run (#531).
+			run.NoteLateResult(outcomes[i].Result)
+			continue
 		}
 		if err := run.RecordStep(outcomes[i].Result); err != nil {
 			return err

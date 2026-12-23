@@ -1,6 +1,10 @@
 package application
 
-import "path/filepath"
+import (
+	"path/filepath"
+
+	"go.klarlabs.de/warden/internal/domain"
+)
 
 // buildCacheDir resolves the per-clone directory warden roots build caches at.
 //
@@ -13,6 +17,30 @@ func (r *Runner) buildCacheDir() string {
 		return ""
 	}
 	return BuildCacheDir(gitDir)
+}
+
+// openFailureLogs is where the run keeps failed steps' complete output (#531),
+// under the clone's git dir. None under --attest-only: that is how a CI or a
+// shared box runs warden, and there a later, less trusted run under the same
+// account could read what this one printed; the runner keeps its own output.
+// None either when no store is wired or the git dir cannot be resolved.
+//
+// Logs that cannot be set up are said once, as a run warning, and the run
+// goes on without them: they explain a failure, they never decide one.
+func (r *Runner) openFailureLogs(run *domain.Run, attestOnly bool) FailureLogSink {
+	if r.StepLogs == nil || attestOnly {
+		return nil
+	}
+	gitDir, err := r.Git.GitDir()
+	if err != nil || gitDir == "" {
+		return nil
+	}
+	sink, err := r.StepLogs.ForRun(gitDir, run.ID())
+	if err != nil {
+		run.Warn("failed steps' full output will not be kept for this run: " + err.Error())
+		return nil
+	}
+	return sink
 }
 
 // BuildCacheDir is the build-cache directory of the clone whose git dir is

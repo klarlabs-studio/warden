@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"go.klarlabs.de/warden/internal/infrastructure/buildcache"
+	"go.klarlabs.de/warden/internal/infrastructure/steplogs"
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
 )
 
@@ -20,7 +21,7 @@ var removeLegacyContainers = steps.RemoveLegacyContainers
 // cmdClean handles `warden clean [--legacy-containers]`.
 //
 // It removes the clone's build cache, which runs otherwise only remove once it
-// outgrows its bound. A cache a running gate or watcher is using is left
+// outgrows its bound, and the kept output of failed steps (#531). A cache a running gate or watcher is using is left
 // alone and the command exits with the lock-contention code, so a script can
 // tell "nothing to do" from "try again later".
 //
@@ -47,6 +48,13 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	code := cleanBuildCache(dir, stdout, stderr)
+	gitDir, err := svc.GitDir()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if c := cleanStepLogs(gitDir, dir, stdout, stderr); code == 0 {
+		code = c
+	}
 	if *legacy {
 		if c := cleanLegacyContainers(stdout, stderr); code == 0 {
 			code = c
@@ -68,6 +76,28 @@ func cleanBuildCache(dir string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "removed build cache %s (%s)\n", dir, buildcache.FormatSize(ev.Size))
 	default:
 		_, _ = fmt.Fprintf(stdout, "build cache %s is already empty\n", dir)
+	}
+	return 0
+}
+
+// cleanStepLogs removes the kept output of failed steps (#531), holding the
+// build cache's lock exclusively: a run holds it shared while its steps run
+// and may be writing a log, so a held lock leaves the logs alone.
+func cleanStepLogs(gitDir, cacheDir string, stdout, stderr io.Writer) int {
+	var removed bool
+	busy, err := buildcache.Exclusive(cacheDir, func() error {
+		var err error
+		removed, err = steplogs.Clean(gitDir)
+		return err
+	})
+	switch {
+	case busy:
+		_, _ = fmt.Fprintf(stderr, "warden: step logs %s are in use by a running warden (a hook or watcher); nothing removed — try again when it finishes\n", steplogs.Dir(gitDir))
+		return exitContention
+	case err != nil:
+		return fail(stderr, fmt.Errorf("step logs: %w", err))
+	case removed:
+		_, _ = fmt.Fprintf(stdout, "removed step logs %s\n", steplogs.Dir(gitDir))
 	}
 	return 0
 }

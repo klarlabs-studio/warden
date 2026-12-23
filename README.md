@@ -924,6 +924,39 @@ declines, and an unanswered prompt declines after five minutes. A terminal
 answering does not prove a person did: an agent driving a pseudo-terminal can
 answer too.
 
+### When a step fails
+
+A failed command step says how it ended, next to the verdict, and where its
+complete output is:
+
+```
+warden: step linux-test failed (exit 137: what a shell reports for a process killed by SIGKILL, often out of memory; no output for the last 4m1s)
+warden: full output of linux-test: .git/warden/step-logs/run_…/linux-test.log
+```
+
+- **How it ended:** the signal that killed it, or its exit status. A status a
+  shell reserves (126, 127, 128+n) is named for what a shell means by it;
+  any other status, such as Docker's 125, is left bare. The silence before the
+  end is shown when it lasted a second or more, so a hang reads differently
+  from a sudden stop.
+- **Its output:** the whole of it, not only what scrolled past, in a file only
+  you can read, under the clone's `.git/warden/step-logs/`, for a local run
+  only. A passing run leaves nothing behind. warden keeps the newest 20 runs'
+  logs, and `warden clean` removes them, unless a gate is running, which it
+  then says. A log that cannot be kept is said as a warning; the verdict
+  stays what the step decided. Only the path is printed; no log content goes
+  into a note, a commit status or a comment.
+- **Not redacted.** The log holds whatever the command printed, secrets
+  included, and stays readable to every later run under your account. That
+  is why a run under `--attest-only`, as CI and shared machines run warden,
+  keeps no log: there, the runner keeps its own output.
+- **Not followed.** A step can write to `.git/warden`, so before the first
+  step runs warden makes the run's directory fresh, refusing a symbolic link
+  on the way, and from then on writes only through a handle on that
+  directory: renaming or replacing anything under `.git/warden` later changes
+  nothing. It never opens an existing file, removes a half-written one, and
+  prunes only real directories named like a run.
+
 ### Step timings
 
 Every gate run reports how long each step took, and for each parallel batch

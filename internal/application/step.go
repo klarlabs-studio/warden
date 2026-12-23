@@ -7,10 +7,24 @@ package application
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
+
+// FailureLogSink keeps a failed step's complete output for one run (#531).
+type FailureLogSink interface {
+	// Keep writes out as step's log and returns its path.
+	Keep(step domain.StepName, out []byte) (string, error)
+	// Close ends the run's logs, once its steps are over.
+	Close() error
+}
+
+// StepLogStore sets up each run's FailureLogSink, before its first step.
+type StepLogStore interface {
+	ForRun(gitDir string, id domain.RunID) (FailureLogSink, error)
+}
 
 // StepContext is everything a step needs to do its work for one run. It is
 // built once per run from the resolved policy and worktree, then handed to each
@@ -80,6 +94,15 @@ type StepContext struct {
 	// cold rebuild. Empty disables the redirection entirely — it is an
 	// optimization, and a step must behave identically without it.
 	BuildCacheDir string
+	// FailureLogs keeps the complete output of a failed step for this run
+	// (#531). Nil keeps none: under --attest-only, or when the clone's git
+	// dir is unknown. What it keeps is never published: only its path is
+	// printed.
+	FailureLogs FailureLogSink
+	// LastOutput, when set, is stamped with the time of every write a command
+	// makes to its output, so a failure can say how long it was silent
+	// before it ended (#531).
+	LastOutput *atomic.Int64
 	// PriorFindings carries findings from earlier steps, so a step can react
 	// to what came before (mirrors the wire protocol's prior_findings).
 	PriorFindings []domain.Finding
