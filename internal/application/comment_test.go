@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -93,5 +94,59 @@ func TestStatusDescription_QualifiesSkippedSteps(t *testing.T) {
 	_ = run.RecordStep(domain.StepResult{Step: "review", Status: domain.StepPass, Outcome: domain.StepSkipped, OutcomeReason: "no agent configured"})
 	if got, want := statusDescription(run, nil), "warden gate passed (lint; review: skipped, no agent configured)"; got != want {
 		t.Errorf("statusDescription = %q, want %q", got, want)
+	}
+}
+
+// #532: an agent step that ran is described as "ran, no verdict read" in
+// the status, never listed beside lint as if it had passed.
+func TestStatusDescription_AgentThatRanHasNoVerdict(t *testing.T) {
+	run := domain.NewRun("run_1", domain.PrePush, domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "review"}}, "main")
+	_ = run.RecordStep(domain.StepResult{Step: "lint", Status: domain.StepPass})
+	_ = run.RecordStep(domain.StepResult{Step: "review", Status: domain.StepPass, Agent: "claude"})
+	if got, want := statusDescription(run, nil), "warden gate passed (lint; review: ran, no verdict read)"; got != want {
+		t.Errorf("statusDescription = %q, want %q", got, want)
+	}
+}
+
+func TestPRComment_AgentThatRanHasNoVerdict(t *testing.T) {
+	res := RunResult{
+		Outcome:    domain.OutcomePassed,
+		Policy:     domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "review"}},
+		StepLabels: map[domain.StepName]string{"review": domain.AgentRanLabel},
+	}
+	out := prComment(res, "b")
+	if !strings.Contains(out, "`review` (ran, no verdict read)") {
+		t.Errorf("comment does not qualify the agent step:\n%s", out)
+	}
+}
+
+func TestReusedStatusDescription_AgentThatRanHasNoVerdict(t *testing.T) {
+	rec := &domain.RunRecord{StepsRun: []domain.StepName{"lint", "review"}, StepOutcomes: map[domain.StepName]domain.StepObservation{
+		"lint": {Outcome: domain.StepExecuted}, "review": {Outcome: domain.StepExecuted, Agent: "claude"},
+	}}
+	if got := reusedStatusDescription(rec); !strings.Contains(got, "review: ran, no verdict read") {
+		t.Errorf("reused description = %q", got)
+	}
+}
+
+// #532: the runner hands the labels to every surface, and the JSON-bound
+// notes still leave an agent step that ran out.
+func TestRunner_AgentThatRanIsLabeledNotNoted(t *testing.T) {
+	wt := &fakeWorktree{dir: "/wt", headSHA: "sha1"}
+	git := &fakeGit{root: t.TempDir(), branch: "main", head: "sha1", wt: wt}
+	cfg := prePushCfg()
+	cfg.Steps["pre_push"] = []domain.StepName{domain.StepLint, domain.StepReview}
+	k := &fakeKernel{results: map[domain.StepName]domain.StepResult{
+		domain.StepReview: {Step: domain.StepReview, Status: domain.StepPass, Agent: "claude"},
+	}}
+	res, err := newRunner(t, git, k, fakeApprover{approve: true}, cfg).Run(context.Background(), domain.PrePush)
+	if err != nil || res.Outcome != domain.OutcomePassed {
+		t.Fatalf("outcome %s, err %v", res.Outcome, err)
+	}
+	if res.StepLabels[domain.StepReview] != domain.AgentRanLabel {
+		t.Errorf("labels = %v", res.StepLabels)
+	}
+	if _, ok := res.StepNotes[domain.StepReview]; ok {
+		t.Errorf("the JSON-bound notes changed: %v", res.StepNotes)
 	}
 }

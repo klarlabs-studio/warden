@@ -192,10 +192,14 @@ func reusedStatusDescription(rec *domain.RunRecord) string {
 	if len(rec.StepsRun) == 0 {
 		return head
 	}
-	notes := map[domain.StepName]domain.OutcomeNote{}
+	notes := map[domain.StepName]string{}
 	for step, obs := range rec.StepOutcomes {
-		if obs.Outcome != "" && obs.Outcome != domain.StepExecuted {
-			notes[step] = domain.OutcomeNote{Outcome: obs.Outcome}
+		switch {
+		case obs.Outcome != "" && obs.Outcome != domain.StepExecuted:
+			notes[step] = string(obs.Outcome)
+		case obs.Agent != "":
+			// An agent ran it: that is all exit 0 says (#532).
+			notes[step] = domain.AgentRanLabel
 		}
 	}
 	if rec.StepOutcomes == nil {

@@ -253,6 +253,25 @@ func (r StepResult) Note() (OutcomeNote, bool) {
 	return OutcomeNote{Outcome: o, Reason: reason}, true
 }
 
+// AgentRanLabel is what the text surfaces say of an agent step that ran and
+// exited 0 (#532). Exit 0 means the agent ran, not that it approved: warden
+// reads no verdict from its output. The signed record still says executed.
+const AgentRanLabel = "ran, no verdict read"
+
+// Label is the clause the text surfaces put after the step's name: the note
+// of a step that passed without executing, or AgentRanLabel for an agent
+// step that ran and exited 0. It is text only: no JSON value or signed field
+// is derived from it.
+func (r StepResult) Label() (string, bool) {
+	if n, ok := r.Note(); ok {
+		return n.String(), true
+	}
+	if r.Status == StepPass && r.Agent != "" {
+		return AgentRanLabel, true
+	}
+	return "", false
+}
+
 // String renders the note as the clause that follows a step name:
 // "skipped, no agent configured".
 func (n OutcomeNote) String() string {

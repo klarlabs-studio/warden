@@ -27,9 +27,9 @@ func TestDescribeSteps(t *testing.T) {
 	if got, want := DescribeSteps(steps, nil), JoinSteps(steps); got != want {
 		t.Errorf("with no notes DescribeSteps must equal JoinSteps: %q vs %q", got, want)
 	}
-	notes := map[StepName]OutcomeNote{
-		"test":   {Outcome: StepCached, Reason: "inputs unchanged"},
-		"review": {Outcome: StepSkipped, Reason: "no agent configured"},
+	notes := map[StepName]string{
+		"test":   OutcomeNote{Outcome: StepCached, Reason: "inputs unchanged"}.String(),
+		"review": OutcomeNote{Outcome: StepSkipped, Reason: "no agent configured"}.String(),
 	}
 	want := "lint; test: cached, inputs unchanged; review: skipped, no agent configured"
 	if got := DescribeSteps(steps, notes); got != want {

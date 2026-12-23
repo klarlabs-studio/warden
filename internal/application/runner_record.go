@@ -26,7 +26,7 @@ func statusDescription(run *domain.Run, rec *domain.RunRecord) string {
 	if len(steps) == 0 {
 		return head
 	}
-	return head + " (" + domain.DescribeSteps(steps, run.StepNotes()) + ")"
+	return head + " (" + domain.DescribeSteps(steps, run.StepLabels()) + ")"
 }
 
 // gateStatus is the commit status a passing, published run posts (#520).

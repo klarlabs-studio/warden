@@ -57,6 +57,10 @@ type RunResult struct {
 	// lists "the steps that ran" must qualify these, or a skipped review reads
 	// as a review that passed. Not part of the signed record.
 	StepNotes map[domain.StepName]domain.OutcomeNote
+	// StepLabels is the clause each step's name carries in text: StepNotes'
+	// steps and agent steps that ran ("ran, no verdict read", #532). Text
+	// only; nothing serialized is derived from it.
+	StepLabels map[domain.StepName]string
 	// Advisories is each advisory step's local summary (ADR 0017): what the
 	// command printed and how it ended. Local output only; it never enters
 	// the note, the status or the pull-request comment.
@@ -1048,6 +1052,7 @@ func (r *Runner) result(run *domain.Run, patch string) RunResult {
 		Timings:     run.Timings(),
 		ReusedSteps: run.ExecutionReuses(),
 		StepNotes:   run.StepNotes(),
+		StepLabels:  run.StepLabels(),
 		Advisories:  run.Advisories(),
 		Outcome:     run.Outcome(),
 		Hook:        run.Hook(),

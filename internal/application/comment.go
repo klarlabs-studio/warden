@@ -40,7 +40,7 @@ func prComment(res RunResult, branch string) string {
 	}
 	fmt.Fprintf(&b, "Pushed `%s` after running **%d step%s**", branch, len(ran), plural(len(ran)))
 	if len(ran) > 0 {
-		b.WriteString(": " + codeList(ran))
+		b.WriteString(": " + ranList(ran, res.StepLabels))
 	}
 	b.WriteString(".\n\n")
 	if len(advisory) > 0 {
@@ -93,6 +93,19 @@ func codeList(steps []domain.StepName) string {
 	parts := make([]string, len(steps))
 	for i, s := range steps {
 		parts[i] = "`" + string(s) + "`"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// ranList renders the steps that ran; an agent step carries its label, since
+// its exit 0 is not a verdict (#532).
+func ranList(steps []domain.StepName, labels map[domain.StepName]string) string {
+	parts := make([]string, len(steps))
+	for i, s := range steps {
+		parts[i] = "`" + string(s) + "`"
+		if labels[s] == domain.AgentRanLabel {
+			parts[i] += " (" + domain.AgentRanLabel + ")"
+		}
 	}
 	return strings.Join(parts, ", ")
 }

@@ -49,3 +49,14 @@ func TestView_ShowsStepDurationsAndTotal(t *testing.T) {
 		t.Errorf("done frame should show a total")
 	}
 }
+
+// #532: the live view labels an agent step that ran, as every surface does;
+// the label replaces the bare ✓ the view gave a step that executed.
+func TestModel_AgentThatRanHasNoVerdict(t *testing.T) {
+	m := newModel(domain.PrePush, []domain.StepName{"review"}, make(chan tea.Msg, 4))
+	next, _ := m.Update(stepMsg{Step: "review", Phase: application.StepFinished,
+		Result: domain.StepResult{Step: "review", Status: domain.StepPass, Agent: "claude"}})
+	if v := next.(model).View(); !strings.Contains(v, "ran, no verdict read") {
+		t.Errorf("view lacks the label:\n%s", v)
+	}
+}

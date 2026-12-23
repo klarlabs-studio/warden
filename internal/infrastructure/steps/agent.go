@@ -92,9 +92,10 @@ func (s AgentStep) Run(ctx context.Context, sc application.StepContext) (domain.
 		}, nil
 	}
 	return domain.StepResult{
-		Step:          s.name,
-		Status:        domain.StepPass,
-		Summary:       string(s.name) + " (" + sc.Agent + ") passed: " + firstLine(out),
+		Step:   s.name,
+		Status: domain.StepPass,
+		// Exit 0 says the agent ran, not what it concluded (#532).
+		Summary:       string(s.name) + " (" + sc.Agent + "): " + domain.AgentRanLabel + ": " + firstLine(out),
 		AgentBoundary: boundary,
 		Agent:         sc.Agent,
 	}, nil

@@ -18,13 +18,51 @@ var skippedReview = map[domain.StepName]domain.OutcomeNote{
 	domain.StepReview: {Outcome: domain.StepSkipped, Reason: "no agent configured"},
 }
 
+var skippedReviewLabels = map[domain.StepName]string{
+	domain.StepReview: skippedReview[domain.StepReview].String(),
+}
+
+// #532: an agent step that ran reads "ran, no verdict read" on every line a
+// person reads, while the JSON outcome map stays "executed" (no note).
+func TestAgentThatRan_HumanSurfacesSayNoVerdict(t *testing.T) {
+	steps := []domain.StepName{domain.StepLint, domain.StepReview}
+	labels := map[domain.StepName]string{domain.StepReview: domain.AgentRanLabel}
+	const want = "lint; review: ran, no verdict read"
+	if got := passLine(steps, nil, labels); got != "warden: pre-commit passed ("+want+")." {
+		t.Errorf("passLine = %q", got)
+	}
+	res := application.RunResult{Outcome: domain.OutcomePassed, Hook: domain.PrePush, Policy: domain.ResolvedPolicy{Steps: steps},
+		Message: "gate passed; git is completing the push", GitCompletesPush: true, StepLabels: labels}
+	var out bytes.Buffer
+	if code := runPrePushExit(res, &out); code != 0 || !strings.Contains(out.String(), "("+want+")") {
+		t.Errorf("exit %d, pre-push line = %q", code, out.String())
+	}
+	if n := buildNotification(res, "repo", "main"); !strings.Contains(n.Body, want) {
+		t.Errorf("notification body = %q", n.Body)
+	}
+	var pre bytes.Buffer
+	commit := application.RunResult{Outcome: domain.OutcomePassed, Hook: domain.PreCommit, Policy: domain.ResolvedPolicy{Steps: steps}, StepLabels: labels}
+	if code := runPreCommitExit(stubPreCommitReporter{}, commit, &pre, &pre); code != 0 || !strings.Contains(pre.String(), "("+want+")") {
+		t.Errorf("exit %d, pre-commit output = %q", code, pre.String())
+	}
+	if s := runSummary(res); len(s.StepOutcomes) != 0 {
+		t.Errorf("the JSON outcome map changed: %v", s.StepOutcomes)
+	}
+	var got []mcpserver.StepProgress
+	stepObserver{onStep: func(p mcpserver.StepProgress) { got = append(got, p) }}.OnStep(application.StepEvent{Step: "review", Phase: application.StepFinished,
+		Result: domain.StepResult{Step: "review", Status: domain.StepPass, Agent: "claude", Summary: "review (claude): ran, no verdict read: ok"}})
+	if got[0].Outcome != "executed" || got[0].OutcomeReason != "" || !strings.Contains(got[0].Summary, domain.AgentRanLabel) {
+		t.Errorf("MCP progress: %+v", got[0])
+	}
+}
+
 // Every line a person reads after a gate must say the review was skipped, and
 // none may list it as a step that ran. The verdict (pass) and exit code stay.
 func TestSkippedStep_HumanSurfacesSaySkipped(t *testing.T) {
 	steps := []domain.StepName{domain.StepLint, domain.StepReview}
 	const want = "lint; review: skipped, no agent configured"
 
-	if got := passLine(steps, nil, skippedReview); got != "warden: pre-commit passed ("+want+")." {
+	if got := passLine(steps, nil, skippedReviewLabels); got != "warden: pre-commit passed ("+want+")." {
 		t.Errorf("passLine = %q", got)
 	}
 
@@ -35,6 +73,7 @@ func TestSkippedStep_HumanSurfacesSaySkipped(t *testing.T) {
 		Message:          "gate passed; git is completing the push",
 		GitCompletesPush: true,
 		StepNotes:        skippedReview,
+		StepLabels:       skippedReviewLabels,
 	}
 	var out bytes.Buffer
 	if code := runPrePushExit(res, &out); code != 0 {
