@@ -41,17 +41,16 @@ func quietBeforeEnd(started, ended time.Time, lastWrite int64) time.Duration {
 
 // keepFailureLog hands a failed command's complete output to the run's sink
 // and records the path on res (#531). It is best effort: a log that cannot be
-// kept is said once per run and never fails the step, whose verdict is
-// already decided.
+// kept is recorded for a run warning and never fails the step, whose verdict
+// is already decided.
 func (s ShellStep) keepFailureLog(sc application.StepContext, res *domain.StepResult, out []byte) {
 	if sc.FailureLogs == nil {
 		return
 	}
 	path, err := sc.FailureLogs.Keep(s.name, out)
 	if err != nil {
-		if sc.OnOutput != nil && !errors.Is(err, application.ErrFailureLogNotKept) {
-			sc.OnOutput("warden: could not keep " + string(s.name) + "'s full output: " + err.Error())
-		}
+		// Said as a run warning, so every surface shows it, live or not.
+		res.LogError = err.Error()
 		return
 	}
 	res.LogPath = path

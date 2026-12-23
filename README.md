@@ -941,17 +941,21 @@ warden: full output of linux-test: .git/warden/step-logs/run_…/linux-test.log
   from a sudden stop.
 - **Its output:** the whole of it, not only what scrolled past, in a file only
   you can read, under the clone's `.git/warden/step-logs/`, for a local run
-  only. warden keeps the newest 20 runs' logs, and `warden clean` removes
-  them. Only the path is printed; no log content goes into a note, a commit
-  status or a comment.
+  only. A passing run leaves nothing behind. warden keeps the newest 20 runs'
+  logs, and `warden clean` removes them, unless a gate is running, which it
+  then says. A log that cannot be kept is said as a warning; the verdict
+  stays what the step decided. Only the path is printed; no log content goes
+  into a note, a commit status or a comment.
 - **Not redacted.** The log holds whatever the command printed, secrets
   included, and stays readable to every later run under your account. That
   is why a run under `--attest-only`, as CI and shared machines run warden,
   keeps no log: there, the runner keeps its own output.
-- **Not followed.** A step can write to `.git/warden`, so warden opens the
-  git dir once and does everything relative to it: it refuses a symbolic link
-  on the way, makes each run's directory fresh, never opens an existing file,
-  and prunes only real directories named like a run.
+- **Not followed.** A step can write to `.git/warden`, so before the first
+  step runs warden makes the run's directory fresh, refusing a symbolic link
+  on the way, and from then on writes only through a handle on that
+  directory: renaming or replacing anything under `.git/warden` later changes
+  nothing. It never opens an existing file, removes a half-written one, and
+  prunes only real directories named like a run.
 
 ### Step timings
 

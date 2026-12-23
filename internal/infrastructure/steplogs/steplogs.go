@@ -38,82 +38,107 @@ var runName = regexp.MustCompile(`^run_\d{8}T\d{6}\.\d{9}$`)
 // Store hands each run its sink.
 type Store struct{}
 
-// ForRun returns the sink for run id in the clone whose git dir is gitDir.
-// Nothing is created until a step fails.
-func (Store) ForRun(gitDir string, id domain.RunID) application.FailureLogSink {
-	return &sink{gitDir: gitDir, run: string(id)}
+// ForRun sets up the logs of run id in the clone whose git dir is gitDir,
+// before any step runs (#531): it makes the run's directory fresh and keeps a
+// root on it, so whatever a step later does to the git dir or to that
+// directory's name, the logs go where the run made them. It also prunes older
+// runs. An error means the run keeps no logs.
+func (Store) ForRun(gitDir string, id domain.RunID) (application.FailureLogSink, error) {
+	run := string(id)
+	if run == "" || filepath.Base(run) != run || run == "." || run == ".." {
+		return nil, fmt.Errorf("run id %q cannot name a directory", run)
+	}
+	root, err := os.OpenRoot(gitDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	for _, dir := range []string{"warden", logsDir} {
+		if err := ensureRealDir(root, dir); err != nil {
+			return nil, err
+		}
+	}
+	logs, err := root.OpenRoot(logsDir)
+	if err != nil {
+		return nil, err
+	}
+	// Fresh: a directory that already exists was not made by this run.
+	if err := logs.Mkdir(run, 0o700); err != nil {
+		_ = logs.Close()
+		return nil, err
+	}
+	runRoot, err := logs.OpenRoot(run)
+	if err != nil {
+		_ = logs.Remove(run)
+		_ = logs.Close()
+		return nil, err
+	}
+	prune(logs, run)
+	return &sink{path: filepath.Join(gitDir, logsDir, run), run: run, logs: logs, runRoot: runRoot}, nil
 }
 
 type sink struct {
-	gitDir, run string
+	path, run string
 
-	mu   sync.Mutex
-	once bool
-	err  error
-	root *os.Root
+	mu      sync.Mutex
+	closed  bool
+	logs    *os.Root
+	runRoot *os.Root
 }
 
-// Keep writes out as the named step's log and returns its path. The first
-// refusal is returned with its reason; later ones in the same run return
-// application.ErrFailureLogNotKept, so it is said once.
+// writeLog writes a log's content; a variable so a test can fail it.
+var writeLog = func(f *os.File, b []byte) error {
+	_, err := f.Write(b)
+	return err
+}
+
+// Keep writes out as the named step's log and returns its path. A log whose
+// write fails is removed rather than left half written.
 func (s *sink) Keep(step domain.StepName, out []byte) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.once {
-		s.once = true
-		s.root, s.err = s.open()
-		if s.err != nil {
-			return "", s.err
-		}
-	}
-	if s.err != nil {
-		return "", application.ErrFailureLogNotKept
+	if s.closed {
+		return "", errors.New("the run's logs are closed")
 	}
 	name := string(step)
 	if name == "" || filepath.Base(name) != name || name == "." || name == ".." {
 		return "", fmt.Errorf("step name %q cannot name a file", name)
 	}
-	rel := filepath.Join(logsDir, s.run, name+".log")
-	f, err := s.root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file := name + ".log"
+	f, err := s.runRoot.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
 	}
-	if err := f.Chmod(0o600); err != nil {
-		_ = f.Close()
+	err = f.Chmod(0o600)
+	if err == nil {
+		err = writeLog(f, out)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = s.runRoot.Remove(file)
 		return "", err
 	}
-	if _, err := f.Write(out); err != nil {
-		_ = f.Close()
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	return filepath.Join(s.gitDir, rel), nil
+	return filepath.Join(s.path, file), nil
 }
 
-// open makes the run's directory, fresh, and prunes older runs.
-func (s *sink) open() (*os.Root, error) {
-	if s.run == "" || filepath.Base(s.run) != s.run || s.run == "." || s.run == ".." {
-		return nil, fmt.Errorf("run id %q cannot name a directory", s.run)
+// Close ends the run's logs: it releases the roots, and removes the run's
+// directory when no log was kept, so a passing run leaves nothing behind.
+func (s *sink) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil
 	}
-	root, err := os.OpenRoot(s.gitDir)
-	if err != nil {
-		return nil, err
+	s.closed = true
+	err := s.runRoot.Close()
+	// Remove refuses a directory that is not empty: kept logs stay.
+	_ = s.logs.Remove(s.run)
+	if cerr := s.logs.Close(); err == nil {
+		err = cerr
 	}
-	for _, dir := range []string{"warden", logsDir} {
-		if err := ensureRealDir(root, dir); err != nil {
-			_ = root.Close()
-			return nil, err
-		}
-	}
-	// Fresh: a directory that already exists was not made by this run.
-	if err := root.Mkdir(filepath.Join(logsDir, s.run), 0o700); err != nil {
-		_ = root.Close()
-		return nil, err
-	}
-	prune(root, s.run)
-	return root, nil
+	return err
 }
 
 // ensureRealDir makes dir if it is absent and refuses anything there that is
@@ -134,9 +159,10 @@ func ensureRealDir(root *os.Root, dir string) error {
 	return nil
 }
 
-// prune keeps the newest keptRuns run directories, the current one always.
-func prune(root *os.Root, current string) {
-	d, err := root.Open(logsDir)
+// prune keeps the newest keptRuns run directories under the logs root, the
+// current one always.
+func prune(logs *os.Root, current string) {
+	d, err := logs.Open(".")
 	if err != nil {
 		return
 	}
@@ -154,7 +180,7 @@ func prune(root *os.Root, current string) {
 		if e.Name() == current || !runName.MatchString(e.Name()) {
 			continue
 		}
-		fi, err := root.Lstat(filepath.Join(logsDir, e.Name()))
+		fi, err := logs.Lstat(e.Name())
 		if err != nil || !fi.Mode().IsDir() {
 			continue // a link or a file is never removed
 		}
@@ -165,7 +191,7 @@ func prune(root *os.Root, current string) {
 	}
 	sort.Slice(runs, func(i, j int) bool { return runs[i].mod > runs[j].mod })
 	for _, r := range runs[keptRuns-1:] {
-		_ = root.RemoveAll(filepath.Join(logsDir, r.name))
+		_ = logs.RemoveAll(r.name)
 	}
 }
 

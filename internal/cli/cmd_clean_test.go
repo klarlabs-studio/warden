@@ -223,9 +223,33 @@ func TestCmdClean_StepLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (steplogs.Store{}).ForRun(gitDir, "run_20261223T190000.000000000").Keep("test", []byte("out")); err != nil {
+	sink, err := steplogs.Store{}.ForRun(gitDir, "run_20261223T190000.000000000")
+	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := sink.Keep("test", []byte("out")); err != nil {
+		t.Fatal(err)
+	}
+	_ = sink.Close()
+
+	// While a gate holds the cache, the logs stay too: a run may be writing.
+	cacheDir, err := svc.BuildCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := buildcache.Share(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, errb := run("clean")
+	release()
+	if code != exitContention || !strings.Contains(errb, "step logs") || !strings.Contains(errb, "in use") {
+		t.Fatalf("busy clean: code=%d err=%q", code, errb)
+	}
+	if _, err := os.Stat(steplogs.Dir(gitDir)); err != nil {
+		t.Fatalf("step logs removed while a gate ran: %v", err)
+	}
+
 	code, out, errb := run("clean")
 	if code != 0 || !strings.Contains(out, "removed step logs") {
 		t.Fatalf("clean: code=%d out=%q err=%q", code, out, errb)

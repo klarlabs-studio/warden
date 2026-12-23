@@ -51,7 +51,7 @@ func mkdirs(t *testing.T, paths ...string) {
 
 func TestKeep_WritesAnOwnerOnlyLogUnderTheRun(t *testing.T) {
 	git := t.TempDir()
-	sink := Store{}.ForRun(git, runID)
+	sink := mustRun(t, git)
 	path, err := sink.Keep("test", []byte("FAIL: TestX\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -86,12 +86,8 @@ func TestKeep_RefusesWhatAStepCouldPlant(t *testing.T) {
 		if err := os.Symlink(out, filepath.Join(git, "warden", "step-logs")); err != nil {
 			t.Fatal(err)
 		}
-		sink := Store{}.ForRun(git, runID)
-		if _, err := sink.Keep("test", []byte("secret")); err == nil || errors.Is(err, application.ErrFailureLogNotKept) {
-			t.Fatalf("first refusal err = %v, want the reason", err)
-		}
-		if _, err := sink.Keep("lint", []byte("secret")); !errors.Is(err, application.ErrFailureLogNotKept) {
-			t.Errorf("second step err = %v, want it said only once", err)
+		if _, err := (Store{}).ForRun(git, runID); err == nil {
+			t.Fatal("set up through a symlinked step-logs directory")
 		}
 		check()
 	})
@@ -104,8 +100,8 @@ func TestKeep_RefusesWhatAStepCouldPlant(t *testing.T) {
 		if err := os.Symlink(refs, filepath.Join(git, "warden", "step-logs")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := (Store{}).ForRun(git, runID).Keep("test", []byte("secret")); err == nil {
-			t.Fatal("wrote through a link into refs")
+		if _, err := (Store{}).ForRun(git, runID); err == nil {
+			t.Fatal("set up through a link into refs")
 		}
 		if entries, _ := os.ReadDir(refs); len(entries) != 0 {
 			t.Errorf("refs changed: %d entries", len(entries))
@@ -120,25 +116,22 @@ func TestKeep_RefusesWhatAStepCouldPlant(t *testing.T) {
 		if err := os.Symlink(out, filepath.Join(git, "warden")); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := (Store{}).ForRun(git, runID).Keep("test", []byte("secret")); err == nil {
-			t.Fatal("wrote through a symlinked warden directory")
+		if _, err := (Store{}).ForRun(git, runID); err == nil {
+			t.Fatal("set up through a symlinked warden directory")
 		}
 		check()
 	})
 	t.Run("a run directory that already exists", func(t *testing.T) {
 		git := t.TempDir()
 		mkdirs(t, filepath.Join(git, "warden", "step-logs", runID))
-		if _, err := (Store{}).ForRun(git, runID).Keep("test", []byte("secret")); err == nil {
-			t.Fatal("wrote into a run directory it did not create")
+		if _, err := (Store{}).ForRun(git, runID); err == nil {
+			t.Fatal("used a run directory it did not create")
 		}
 	})
 	t.Run("a symlinked log file planted during the run", func(t *testing.T) {
 		git := t.TempDir()
 		out, check := outside(t)
-		sink := Store{}.ForRun(git, runID)
-		if _, err := sink.Keep("lint", []byte("first")); err != nil {
-			t.Fatal(err)
-		}
+		sink := mustRun(t, git)
 		if err := os.Symlink(filepath.Join(out, "keep.txt"), filepath.Join(git, "warden", "step-logs", runID, "test.log")); err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +173,7 @@ func TestKeep_PrunesOnlyOldRunDirectories(t *testing.T) {
 	old := base.Add(-24 * time.Hour)
 	_ = os.Chtimes(filepath.Join(logs, "notes-of-mine"), old, old)
 
-	if _, err := (Store{}).ForRun(git, runID).Keep("test", []byte("out")); err != nil {
+	if _, err := mustRun(t, git).Keep("test", []byte("out")); err != nil {
 		t.Fatal(err)
 	}
 	var runs int
@@ -206,9 +199,11 @@ func TestKeep_PrunesOnlyOldRunDirectories(t *testing.T) {
 
 func TestClean(t *testing.T) {
 	git := t.TempDir()
-	if _, err := (Store{}).ForRun(git, runID).Keep("test", []byte("out")); err != nil {
+	sink := mustRun(t, git)
+	if _, err := sink.Keep("test", []byte("out")); err != nil {
 		t.Fatal(err)
 	}
+	_ = sink.Close()
 	removed, err := Clean(git)
 	if err != nil || !removed {
 		t.Fatalf("removed %t, err %v", removed, err)
@@ -230,4 +225,95 @@ func TestClean(t *testing.T) {
 		t.Error("cleaned through a symlinked step-logs directory")
 	}
 	check()
+}
+
+func mustRun(t *testing.T, git string) application.FailureLogSink {
+	t.Helper()
+	sink, err := Store{}.ForRun(git, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sink.Close() })
+	return sink
+}
+
+// #531 b1: the run's directory is made before any step runs, and the logs
+// are written through a root on it, so swapping the git dir's step-logs or
+// the run directory afterwards changes nothing.
+func TestForRun_SetsUpBeforeTheStepsAndHoldsTheRunDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks")
+	}
+	git := t.TempDir()
+	sink := mustRun(t, git)
+	runDir := filepath.Join(git, "warden", "step-logs", runID)
+	if fi, err := os.Stat(runDir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("run directory not made before a step: %v", err)
+	}
+	// A step swaps the run directory for a link to somewhere else.
+	out, check := outside(t)
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(runDir, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(out, runDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sink.Keep("test", []byte("secret")); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if b, err := os.ReadFile(filepath.Join(moved, "test.log")); err != nil || string(b) != "secret" {
+		t.Errorf("the log did not go to the directory the run made: %q, %v", b, err)
+	}
+}
+
+// #531 b1: a run that kept no log leaves nothing behind; one that did keeps it.
+func TestClose_RemovesAnEmptyRunDirectory(t *testing.T) {
+	git := t.TempDir()
+	runDir := filepath.Join(git, "warden", "step-logs", runID)
+	sink, err := Store{}.ForRun(git, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(runDir); !os.IsNotExist(err) {
+		t.Errorf("a passing run left its directory: %v", err)
+	}
+	sink, err = Store{}.ForRun(git, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sink.Keep("test", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(runDir, "test.log")); err != nil {
+		t.Errorf("a kept log was removed at close: %v", err)
+	}
+	if _, err := sink.Keep("lint", []byte("x")); err == nil {
+		t.Error("a closed sink still writes")
+	}
+}
+
+// #531 b3: a log whose write fails is removed, not left half written.
+func TestKeep_RemovesAPartialLog(t *testing.T) {
+	git := t.TempDir()
+	sink := mustRun(t, git)
+	orig := writeLog
+	writeLog = func(f *os.File, b []byte) error {
+		_, _ = f.Write(b[:2])
+		return errors.New("disk full")
+	}
+	t.Cleanup(func() { writeLog = orig })
+	if _, err := sink.Keep("test", []byte("secret")); err == nil {
+		t.Fatal("a failed write reported a log")
+	}
+	if _, err := os.Lstat(filepath.Join(git, "warden", "step-logs", runID, "test.log")); !os.IsNotExist(err) {
+		t.Errorf("the partial log was left: %v", err)
+	}
 }

@@ -201,6 +201,9 @@ type StepResult struct {
 	// output (#531). Local only: step output can hold anything a test prints,
 	// so it never goes into a note, a status or a comment.
 	LogPath string `json:"-"`
+	// LogError says why a failed command's output could not be kept (#531),
+	// for a run warning. Local only.
+	LogError string `json:"-"`
 	// Output is what a command step printed, stdout and stderr together.
 	// Local output only (an advisory step's summary, ADR 0017): it is kept
 	// off every wire format and never enters the note.

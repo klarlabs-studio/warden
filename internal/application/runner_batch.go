@@ -19,13 +19,18 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 	// unregistered step (a sequential barrier) falls back to the canonical wt.
 	reg := newWorktreeRegistry()
 	sc.WorktreeFor = reg.dirFor
-	sc.FailureLogs = r.failureLogs(run.ID(), sc.AttestOnly)
 	if sels == nil {
 		sels = newWorkspaceSelections()
 	}
 	sc.Selection = sels.get
 	release := r.holdBuildCache(&sc)
 	defer release()
+	// After the cache hold, which `warden clean` waits on before it removes
+	// logs; before the first step, so no step can swap what the logs use.
+	sc.FailureLogs = r.openFailureLogs(run, sc.AttestOnly)
+	if sc.FailureLogs != nil {
+		defer func() { _ = sc.FailureLogs.Close() }()
+	}
 
 	var priors []domain.Finding
 	kernel, err := r.Kernels.New(resolved, sc, &priors, push)
@@ -212,9 +217,7 @@ func (r *Runner) runBatch(ctx context.Context, run *domain.Run, kernel Kernel, b
 		if run.IsTerminal() {
 			// Not recorded, but its log was kept: name it beside the
 			// failure that ended the run (#531).
-			if p := outcomes[i].Result.LogPath; p != "" {
-				run.NoteFailureLog(outcomes[i].Result.Step, p)
-			}
+			run.NoteLateResult(outcomes[i].Result)
 			continue
 		}
 		if err := run.RecordStep(outcomes[i].Result); err != nil {

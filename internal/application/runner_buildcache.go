@@ -19,12 +19,15 @@ func (r *Runner) buildCacheDir() string {
 	return BuildCacheDir(gitDir)
 }
 
-// failureLogs is where the run keeps failed steps' complete output (#531),
+// openFailureLogs is where the run keeps failed steps' complete output (#531),
 // under the clone's git dir. None under --attest-only: that is how a CI or a
 // shared box runs warden, and there a later, less trusted run under the same
 // account could read what this one printed; the runner keeps its own output.
 // None either when no store is wired or the git dir cannot be resolved.
-func (r *Runner) failureLogs(id domain.RunID, attestOnly bool) FailureLogSink {
+//
+// Logs that cannot be set up are said once, as a run warning, and the run
+// goes on without them: they explain a failure, they never decide one.
+func (r *Runner) openFailureLogs(run *domain.Run, attestOnly bool) FailureLogSink {
 	if r.StepLogs == nil || attestOnly {
 		return nil
 	}
@@ -32,7 +35,12 @@ func (r *Runner) failureLogs(id domain.RunID, attestOnly bool) FailureLogSink {
 	if err != nil || gitDir == "" {
 		return nil
 	}
-	return r.StepLogs.ForRun(gitDir, id)
+	sink, err := r.StepLogs.ForRun(gitDir, run.ID())
+	if err != nil {
+		run.Warn("failed steps' full output will not be kept for this run: " + err.Error())
+		return nil
+	}
+	return sink
 }
 
 // BuildCacheDir is the build-cache directory of the clone whose git dir is

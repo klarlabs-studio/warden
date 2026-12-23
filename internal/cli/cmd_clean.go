@@ -52,7 +52,7 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if c := cleanStepLogs(gitDir, stdout, stderr); code == 0 {
+	if c := cleanStepLogs(gitDir, dir, stdout, stderr); code == 0 {
 		code = c
 	}
 	if *legacy {
@@ -80,10 +80,20 @@ func cleanBuildCache(dir string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// cleanStepLogs removes the kept output of failed steps (#531).
-func cleanStepLogs(gitDir string, stdout, stderr io.Writer) int {
-	removed, err := steplogs.Clean(gitDir)
+// cleanStepLogs removes the kept output of failed steps (#531), holding the
+// build cache's lock exclusively: a run holds it shared while its steps run
+// and may be writing a log, so a held lock leaves the logs alone.
+func cleanStepLogs(gitDir, cacheDir string, stdout, stderr io.Writer) int {
+	var removed bool
+	busy, err := buildcache.Exclusive(cacheDir, func() error {
+		var err error
+		removed, err = steplogs.Clean(gitDir)
+		return err
+	})
 	switch {
+	case busy:
+		_, _ = fmt.Fprintf(stderr, "warden: step logs %s are in use by a running warden (a hook or watcher); nothing removed — try again when it finishes\n", steplogs.Dir(gitDir))
+		return exitContention
 	case err != nil:
 		return fail(stderr, fmt.Errorf("step logs: %w", err))
 	case removed:

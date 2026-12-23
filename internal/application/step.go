@@ -17,16 +17,14 @@ import (
 type FailureLogSink interface {
 	// Keep writes out as step's log and returns its path.
 	Keep(step domain.StepName, out []byte) (string, error)
+	// Close ends the run's logs, once its steps are over.
+	Close() error
 }
 
-// StepLogStore hands each run its FailureLogSink.
+// StepLogStore sets up each run's FailureLogSink, before its first step.
 type StepLogStore interface {
-	ForRun(gitDir string, id domain.RunID) FailureLogSink
+	ForRun(gitDir string, id domain.RunID) (FailureLogSink, error)
 }
-
-// ErrFailureLogNotKept says a run's logs were already refused, with the reason
-// given once.
-var ErrFailureLogNotKept = errors.New("failure logs are not kept for this run")
 
 // StepContext is everything a step needs to do its work for one run. It is
 // built once per run from the resolved policy and worktree, then handed to each

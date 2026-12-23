@@ -33,6 +33,8 @@ func (r *recordingSink) Keep(step domain.StepName, out []byte) (string, error) {
 	return "/logs/" + string(step) + ".log", nil
 }
 
+func (*recordingSink) Close() error { return nil }
+
 // #531: a failed step keeps how it ended and its whole output, so a killed
 // container cannot read as a failing test.
 func TestShellStep_FailureKeepsHowItEndedAndTheWholeOutput(t *testing.T) {
@@ -93,27 +95,14 @@ func TestShellStep_FailureKeepsHowItEndedAndTheWholeOutput(t *testing.T) {
 			t.Fatalf("err %v, log %q, exit %d", err, res.LogPath, res.ExitCode)
 		}
 	})
-	t.Run("a refusal is said once, the verdict is untouched", func(t *testing.T) {
-		var said []string
-		for _, sinkErr := range []error{errors.New("warden/step-logs is a symbolic link"), application.ErrFailureLogNotKept} {
-			res, err := NewShellStep("linux-test", "linux-test").Run(context.Background(), application.StepContext{
-				WorktreeDir: t.TempDir(),
-				Commands:    map[string]string{"linux-test": "exit 1"},
-				FailureLogs: &recordingSink{err: sinkErr},
-				OnOutput:    func(l string) { said = append(said, l) },
-			})
-			if err != nil || res.Status != domain.StepFail || res.LogPath != "" {
-				t.Fatalf("err %v, status %s, log %q", err, res.Status, res.LogPath)
-			}
-		}
-		var notes int
-		for _, l := range said {
-			if strings.Contains(l, "could not keep") {
-				notes++
-			}
-		}
-		if notes != 1 {
-			t.Errorf("the refusal was said %d times: %q", notes, said)
+	t.Run("a log that cannot be kept is recorded, the verdict untouched", func(t *testing.T) {
+		res, err := NewShellStep("linux-test", "linux-test").Run(context.Background(), application.StepContext{
+			WorktreeDir: t.TempDir(),
+			Commands:    map[string]string{"linux-test": "exit 1"},
+			FailureLogs: &recordingSink{err: errors.New("disk full")},
+		})
+		if err != nil || res.Status != domain.StepFail || res.LogPath != "" || res.LogError != "disk full" {
+			t.Fatalf("err %v, status %s, log %q, log error %q", err, res.Status, res.LogPath, res.LogError)
 		}
 	})
 }
