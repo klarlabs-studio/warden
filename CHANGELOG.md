@@ -8,6 +8,15 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **After a pass, warden says to push again if the push itself fails
+  (#526).** git opens its connection before the pre-push hook runs, so a
+  long gate can outlive it: the gate passes and then git's push fails, and
+  nothing said that only the transport failed. A pass that git completes
+  now ends with `warden: gate passed for <sha>; git pushes it now. If that
+  push fails (a dropped SSH connection, for example), run git push again.`
+  The README has a new section on long gates and SSH (keepalives,
+  multiplexing, running the gate before pushing).
+
 - **A missing `warden/gate` status is reported, not hidden (ADR 0015 §1,
   #517).** With `status.enabled`, a passing run whose commit status was not
   posted now prints `warden: status=not-published reason=<reason>` beside
