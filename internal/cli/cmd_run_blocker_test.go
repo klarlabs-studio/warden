@@ -217,3 +217,25 @@ func TestPreCommitExit_AdvisoriesAndWarningsBeforeEveryExit(t *testing.T) {
 		})
 	}
 }
+
+// #531: beside a failure, each failed step's full log is named, in both hooks.
+func TestFailureLogs_PrintedBesideTheFailure(t *testing.T) {
+	res := application.RunResult{
+		Outcome:     domain.OutcomeFailed,
+		Message:     "step linux-test failed (killed by SIGKILL)",
+		Policy:      domain.ResolvedPolicy{Steps: []domain.StepName{"lint", "linux-test"}},
+		FailureLogs: map[domain.StepName]string{"linux-test": "/repo/.git/warden/step-logs/run_1/linux-test.log"},
+	}
+	const want = "warden: full output of linux-test: /repo/.git/warden/step-logs/run_1/linux-test.log"
+	var out, errb bytes.Buffer
+	runPreCommitExit(stubPreCommitReporter{}, res, &out, &errb)
+	if !strings.Contains(errb.String(), want) {
+		t.Errorf("pre-commit stderr = %q", errb.String())
+	}
+	res.Hook = domain.PrePush
+	var push bytes.Buffer
+	runPrePushExit(res, &push)
+	if !strings.Contains(push.String(), want) || !strings.Contains(push.String(), "killed by SIGKILL") {
+		t.Errorf("pre-push output = %q", push.String())
+	}
+}

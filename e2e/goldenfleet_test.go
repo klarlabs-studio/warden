@@ -1167,3 +1167,55 @@ func TestGoldenFleet_AdvisoryStepsShowAndNeverBlock(t *testing.T) {
 		t.Fatalf("a failing review that is not advisory passed:\n%s", out)
 	}
 }
+
+// #531: a step killed mid-output fails with its signal named and a path to
+// its complete output; a step that exits 1 says exit 1 and keeps the same
+// log. The log is owner-only, holds what scrolled past, and none of it
+// reaches the note.
+func TestGoldenFleet_FailedStepSaysHowItEndedAndKeepsItsOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name, command, end, last string
+	}{
+		{"killed mid-output", "printf 'secret-marker-1\\\\ntest decoding ...'; kill -9 $$", "killed by SIGKILL", "test decoding ..."},
+		{"exit 1", "printf 'secret-marker-1\\\\nFAIL: TestX\\\\n'; exit 1", "exit 1", "FAIL: TestX\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGoldenRepo(t)
+			g.adopt()
+			cfg := "steps: { pre_push: [test] }\ncommands:\n  test: \"" + tc.command + "\"\nrules: []\n"
+			if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g.git("add", ".warden.yaml")
+			g.git("commit", "--no-verify", "-m", "a failing test step")
+			out, code := g.warden("run", "pre-push", "--attest-only")
+			if code != 1 || !strings.Contains(out, "step test failed ("+tc.end) {
+				t.Fatalf("exit %d, want 1 and %q:\n%s", code, tc.end, out)
+			}
+			var path string
+			for _, line := range strings.Split(out, "\n") {
+				if p, ok := strings.CutPrefix(line, "warden: full output of test: "); ok {
+					path = p
+				}
+			}
+			if path == "" {
+				t.Fatalf("no log path printed:\n%s", out)
+			}
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(string(b), "secret-marker-1\n") || !strings.HasSuffix(string(b), tc.last) {
+				t.Errorf("log = %q", b)
+			}
+			if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Errorf("log mode %v (err %v), want 0600", fi.Mode().Perm(), err)
+			}
+			// A notes ref that does not exist prints nothing, which passes too.
+			notes, _ := exec.Command("git", "-C", g.dir, "log", "-p", "refs/notes/warden").CombinedOutput()
+			if strings.Contains(string(notes), "secret-marker-1") {
+				t.Error("step output reached the notes ref")
+			}
+		})
+	}
+}

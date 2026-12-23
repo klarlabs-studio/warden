@@ -1,6 +1,10 @@
 package application
 
-import "path/filepath"
+import (
+	"path/filepath"
+
+	"go.klarlabs.de/warden/internal/domain"
+)
 
 // buildCacheDir resolves the per-clone directory warden roots build caches at.
 //
@@ -13,6 +17,17 @@ func (r *Runner) buildCacheDir() string {
 		return ""
 	}
 	return BuildCacheDir(gitDir)
+}
+
+// failureLogDir is the run's directory for failed steps' complete output
+// (#531), under the clone's warden state: <git dir>/warden/step-logs/<run id>.
+// Empty, so no log is kept, when the git dir cannot be resolved.
+func (r *Runner) failureLogDir(id domain.RunID) string {
+	gitDir, err := r.Git.GitDir()
+	if err != nil || gitDir == "" {
+		return ""
+	}
+	return filepath.Join(gitDir, "warden", "step-logs", string(id))
 }
 
 // BuildCacheDir is the build-cache directory of the clone whose git dir is

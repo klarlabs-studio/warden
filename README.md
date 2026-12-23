@@ -924,6 +924,26 @@ declines, and an unanswered prompt declines after five minutes. A terminal
 answering does not prove a person did: an agent driving a pseudo-terminal can
 answer too.
 
+### When a step fails
+
+A failed command step says how it ended, next to the verdict, and where its
+complete output is:
+
+```
+warden: step linux-test failed (exit 137: what a shell reports for a process killed by SIGKILL, often out of memory; no output for the last 4m1s)
+warden: full output of linux-test: .git/warden/step-logs/run_…/linux-test.log
+```
+
+- **How it ended:** the signal that killed it, or its exit status. A status a
+  shell reserves (126, 127, 128+n) is named for what a shell means by it;
+  any other status, such as Docker's 125, is left bare. The silence before the
+  end is shown when it lasted a second or more, so a hang reads differently
+  from a sudden stop.
+- **Its output:** the whole of it, not only what scrolled past, in a file only
+  you can read, under the clone's `.git/warden/step-logs/`. warden keeps the
+  newest 20 runs' logs. Only the path is printed; no log content goes into a
+  note, a commit status or a comment.
+
 ### Step timings
 
 Every gate run reports how long each step took, and for each parallel batch

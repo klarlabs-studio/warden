@@ -7,6 +7,7 @@ package application
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -80,6 +81,14 @@ type StepContext struct {
 	// cold rebuild. Empty disables the redirection entirely — it is an
 	// optimization, and a step must behave identically without it.
 	BuildCacheDir string
+	// FailureLogDir is the run's owner-only directory for the complete output
+	// of a failed step (#531). Empty keeps none. What is written there is never
+	// published: only its path is printed.
+	FailureLogDir string
+	// LastOutput, when set, is stamped with the time of every write a command
+	// makes to its output, so a failure can say how long it was silent
+	// before it ended (#531).
+	LastOutput *atomic.Int64
 	// PriorFindings carries findings from earlier steps, so a step can react
 	// to what came before (mirrors the wire protocol's prior_findings).
 	PriorFindings []domain.Finding

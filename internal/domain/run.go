@@ -143,6 +143,11 @@ func (r *Run) RecordStep(res StepResult) error {
 		} else {
 			r.message = fmt.Sprintf("step %s failed", res.Step)
 		}
+		// How it ended (#531): a killed container must not read as a
+		// failing test.
+		if end := res.EndDescription(); end != "" && res.Blocker.Reason() == "" {
+			r.message += " (" + end + ")"
+		}
 	case StepNeedsApproval:
 		r.needsApproval = true
 	}
@@ -336,6 +341,22 @@ func (r *Run) StepLabels() map[StepName]string {
 			}
 			out[r.results[i].Step] = l
 		}
+	}
+	return out
+}
+
+// FailureLogs reports, per failed step, the local file holding its complete
+// output (#531).
+func (r *Run) FailureLogs() map[StepName]string {
+	var out map[StepName]string
+	for i := range r.results {
+		if r.results[i].LogPath == "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[StepName]string)
+		}
+		out[r.results[i].Step] = r.results[i].LogPath
 	}
 	return out
 }

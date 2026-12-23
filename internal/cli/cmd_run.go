@@ -464,6 +464,16 @@ func printWarnings(w io.Writer, res application.RunResult) {
 
 // printRunWarnings prints the run's notices, for a hook that has no other
 // line for them (pre-commit; pre-push prints them in printWarnings).
+// printFailureLogs names, beside a failure, the local file holding each failed
+// step's complete output (#531), in step order.
+func printFailureLogs(w io.Writer, res application.RunResult) {
+	for _, s := range res.Policy.Steps {
+		if path, ok := res.FailureLogs[s]; ok {
+			_, _ = fmt.Fprintf(w, "warden: full output of %s: %s\n", s, path)
+		}
+	}
+}
+
 func printRunWarnings(w io.Writer, res application.RunResult) {
 	for _, warn := range res.Warnings {
 		_, _ = fmt.Fprintf(w, "warden: %s\n", warn)
@@ -666,6 +676,7 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 	renderAdvisories(stdout, res)
 	if res.Outcome != domain.OutcomePassed {
 		_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Message)
+		printFailureLogs(stderr, res)
 		// Beside the failure: a parallel write may be its cause (#535).
 		printRunWarnings(stderr, res)
 		renderTimings(stdout, res.Timings)
@@ -720,6 +731,7 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepLabels))
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
+	printFailureLogs(stdout, res)
 	renderAdvisories(stdout, res)
 	renderTimings(stdout, res.Timings)
 	if res.TimingsUnsigned != "" {

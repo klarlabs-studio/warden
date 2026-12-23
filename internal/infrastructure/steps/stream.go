@@ -5,6 +5,8 @@ import (
 	"io"
 	"os/exec"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"go.klarlabs.de/warden/internal/application"
 )
@@ -53,7 +55,7 @@ func runCaptured(cmd *exec.Cmd, sc application.StepContext) ([]byte, error) {
 // Probe evidence must use this stream: exec may read stderr before earlier
 // stdout bytes when separate engine pipes are ready concurrently.
 func runCapturedStdout(cmd *exec.Cmd, sc application.StepContext, stdout io.Writer, stdoutLine func(string)) ([]byte, error) {
-	if sc.OnOutput == nil && stdout == nil {
+	if sc.OnOutput == nil && stdout == nil && sc.LastOutput == nil {
 		return cmd.CombinedOutput()
 	}
 	var buf bytes.Buffer
@@ -67,8 +69,8 @@ func runCapturedStdout(cmd *exec.Cmd, sc application.StepContext, stdout io.Writ
 		stdoutWriter, stderrWriter = io.MultiWriter(&buf, stdoutLines), io.MultiWriter(&buf, stderrLines)
 	}
 	var mu sync.Mutex
-	cmd.Stdout = &lockedWriter{mu: &mu, writer: stdoutWriter}
-	cmd.Stderr = &lockedWriter{mu: &mu, writer: stderrWriter}
+	cmd.Stdout = &lockedWriter{mu: &mu, writer: stdoutWriter, stamp: sc.LastOutput}
+	cmd.Stderr = &lockedWriter{mu: &mu, writer: stderrWriter, stamp: sc.LastOutput}
 	if stdout != nil {
 		cmd.Stdout = io.MultiWriter(cmd.Stdout, stdout)
 	}
@@ -83,10 +85,15 @@ func runCapturedStdout(cmd *exec.Cmd, sc application.StepContext, stdout io.Writ
 type lockedWriter struct {
 	mu     *sync.Mutex
 	writer io.Writer
+	// stamp, when set, records when the command last wrote (#531).
+	stamp *atomic.Int64
 }
 
 func (w *lockedWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.stamp != nil && len(p) > 0 {
+		w.stamp.Store(time.Now().UnixNano())
+	}
 	return w.writer.Write(p)
 }

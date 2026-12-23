@@ -19,6 +19,7 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 	// unregistered step (a sequential barrier) falls back to the canonical wt.
 	reg := newWorktreeRegistry()
 	sc.WorktreeFor = reg.dirFor
+	sc.FailureLogDir = r.failureLogDir(run.ID())
 	if sels == nil {
 		sels = newWorkspaceSelections()
 	}
