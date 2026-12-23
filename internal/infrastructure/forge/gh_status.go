@@ -3,6 +3,9 @@ package forge
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -81,7 +84,28 @@ func (g *GH) publish(ctx context.Context, s StatusUpdate) error {
 	if s.TargetURL != "" {
 		args = append(args, "-f", "target_url="+s.TargetURL)
 	}
-	_, err := g.run(ctx, args...)
+	out, err := g.run(ctx, args...)
+	return statusPostError(out, err)
+}
+
+// httpStatus is gh's own report of the HTTP answer it got: "(HTTP 422)".
+var httpStatus = regexp.MustCompile(`\(HTTP (\d{3})\)`)
+
+// statusPostError is err with gh's words, and marked domain.ErrForgeRejected
+// only when gh reports a definite 4xx answer: then the status did not land.
+// A 5xx, a lost connection or a killed gh leaves it open.
+func statusPostError(out string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if m := httpStatus.FindAllStringSubmatch(out, -1); len(m) > 0 {
+		if code, _ := strconv.Atoi(m[len(m)-1][1]); code >= 400 && code < 500 {
+			return fmt.Errorf("%w (HTTP %d): %s", domain.ErrForgeRejected, code, out)
+		}
+	}
+	if out != "" {
+		return fmt.Errorf("%w: %s", err, out)
+	}
 	return err
 }
 

@@ -37,6 +37,22 @@ func (r *Repo) RemoteFetchURL(remote string) (string, error) {
 	return out, nil
 }
 
+// ResolvesToItself reports whether git reads url as url: git applies
+// url.<base>.insteadOf to every address it is handed, so an address that
+// get-url already rewrote can be rewritten a second time (#523 review). A
+// caller that maps url to a forge repository and then hands it back to git
+// must know git will talk to that same repository.
+func (r *Repo) ResolvesToItself(url string) (bool, error) {
+	if err := refuseOption(url); err != nil {
+		return false, redactErr(err, url)
+	}
+	out, err := r.run("ls-remote", "--get-url", url)
+	if err != nil {
+		return false, redactErr(err, url)
+	}
+	return out == url, nil
+}
+
 // LsRemote asks the repository at url for the current value of each ref in
 // refs, exactly as named ("HEAD", "refs/notes/warden"). A ref the remote does
 // not have is absent from the map. It writes nothing.
@@ -83,8 +99,9 @@ func (r *Repo) FetchPrivate(ctx context.Context, url, oid string) (ref string, r
 	var once sync.Once
 	release = func() {
 		once.Do(func() {
-			// Unconditional delete: the ref is this call's alone.
-			_, _ = r.run("update-ref", "-d", ref)
+			// The ref itself, never what it points at: were it turned into a
+			// symbolic ref, a plain -d would delete its target (a branch).
+			_, _ = r.run("update-ref", "--no-deref", "-d", ref)
 		})
 	}
 	_, err = r.runCtx(ctx, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",

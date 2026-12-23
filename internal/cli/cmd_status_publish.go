@@ -101,7 +101,7 @@ func reportStatusPublish(res service.StatusPublishResult, stdout, stderr io.Writ
 			_, _ = fmt.Fprintf(stderr, "warden: %s\n", res.Detail)
 		}
 	case service.StatusPublishPostUnknown:
-		_, _ = fmt.Fprintf(stderr, "warden: the post of %s success for %s in %s ended without an answer: %s. "+
+		_, _ = fmt.Fprintf(stderr, "warden: the post of %s success for %s in %s ended without a definite answer: %s. "+
 			"The note was read again and is unchanged, so a success that landed is right; run the command again to be sure it is there.\n",
 			res.Context, short(res.Commit), where, res.Detail)
 	case service.StatusPublishStale:

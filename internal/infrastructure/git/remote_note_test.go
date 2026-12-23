@@ -131,7 +131,7 @@ func TestRemoteNote_AFailedFetchLeavesNothing(t *testing.T) {
 func TestRemoteFetchURL_AppliesInsteadOf(t *testing.T) {
 	g := newRemoteNoteRig(t)
 	gitRun(t, g.local.Dir, "remote", "add", "origin", "gh:acme/widget.git")
-	sshHost := userAt("git", "github.com")
+	sshHost := atGitHub("git")
 	gitRun(t, g.local.Dir, "config", "url."+sshHost+":.insteadOf", "gh:")
 	got, err := g.local.RemoteFetchURL("origin")
 	if err != nil || got != sshHost+":acme/widget.git" {
@@ -205,7 +205,7 @@ func TestRedact(t *testing.T) {
 	for _, tc := range []struct{ in, url, want string }{
 		{"git ls-remote " + credURL("ssh", "git", "github.com/a/b.git") + ": refused", credURL("ssh", "git", "github.com/a/b.git"),
 			"git ls-remote ssh://<redacted>@github.com/a/b.git: refused"},
-		{"connect to " + userAt("git:pw1", "github.com"), credURL("ssh", "git:pw1", "github.com/a/b.git"), "connect to " + userAt("<redacted>", "github.com")},
+		{"connect to " + atGitHub("git:pw1"), credURL("ssh", "git:pw1", "github.com/a/b.git"), "connect to " + atGitHub("<redacted>")},
 		{"unable to access 'https://tok@h/a/b.git' (tok)", "https://tok@h/a/b.git", "unable to access 'https://<redacted>@h/a/b.git' (<redacted>)"},
 		{"x " + credURL("https", "u:p", "h/y"), "", "x https://<redacted>@h/y"},
 	} {
@@ -221,6 +221,45 @@ func credURL(scheme, userinfo, rest string) string {
 	return scheme + "://" + userinfo + "@" + rest
 }
 
-// userAt is user@host, assembled so no literal in the source reads as an
-// e-mail address to a scanner.
-func userAt(user, host string) string { return user + "@" + host }
+// atGitHub is user@github.com, assembled so no literal in the source reads
+// as an e-mail address to a scanner.
+func atGitHub(user string) string { return user + "@" + "github.com" }
+
+// #523 review: git applies url.<base>.insteadOf to an address it is handed,
+// so an address that was already rewritten can be rewritten again. ResolvesTo
+// says whether git reads url as itself.
+func TestResolvesToItself(t *testing.T) {
+	g := newRemoteNoteRig(t)
+	widget := atGitHub("git") + ":acme/widget.git"
+	ok, err := g.local.ResolvesToItself(widget)
+	if err != nil || !ok {
+		t.Fatalf("an address no rule rewrites: %v %v", ok, err)
+	}
+	gitRun(t, g.local.Dir, "config", "url."+atGitHub("git")+":acme/other.insteadOf", atGitHub("git")+":acme/widget")
+	if ok, err := g.local.ResolvesToItself(widget); err != nil || ok {
+		t.Fatalf("an address a second rule rewrites must not resolve to itself: %v %v", ok, err)
+	}
+}
+
+// #523 review: release deletes the private ref itself, never what it points
+// at: a private ref turned into a symbolic ref to a branch leaves the branch.
+func TestRemoteNote_ReleaseNeverFollowsASymbolicRef(t *testing.T) {
+	g := newRemoteNoteRig(t)
+	refs, err := g.local.LsRemote(context.Background(), g.remote, NotesRef)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, release, err := g.local.FetchPrivate(context.Background(), g.remote, refs[NotesRef])
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, g.local.Dir, "update-ref", "refs/heads/keep", "refs/remotes/origin/main")
+	gitRun(t, g.local.Dir, "symbolic-ref", ref, "refs/heads/keep")
+	release()
+	if _, err := g.local.runObjects("rev-parse", "--verify", "refs/heads/keep"); err != nil {
+		t.Fatalf("release deleted the branch the private ref pointed at: %v", err)
+	}
+	if out, _ := g.local.run("for-each-ref", PrivateRefPrefix); out != "" {
+		t.Fatalf("the private ref is still there: %s", out)
+	}
+}

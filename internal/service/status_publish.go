@@ -52,9 +52,10 @@ const (
 	// StatusPublishStale: the note changed, and posting error failed too:
 	// the success stays, and is stale.
 	StatusPublishStale StatusPublishOutcome = "note-changed-success-stale"
-	// StatusPublishPostUnknown: the success post was cut off (cancelled, or
-	// past its time limit), so whether it reached the forge is unknown; the
-	// note was unchanged when read again, so a success that landed is right.
+	// StatusPublishPostUnknown: the success post got no definite answer (it
+	// was cut off, or failed without a 4xx: a 5xx, a lost connection), so
+	// whether it reached the forge is unknown; the note was unchanged when
+	// read again, so a success that landed is right.
 	StatusPublishPostUnknown StatusPublishOutcome = "post-unknown"
 )
 
@@ -203,6 +204,16 @@ func (p *statusPublish) run(remote string, opts StatusPublishOptions, poster Sta
 		// The URL itself is not repeated: an https remote can carry a token.
 		return p.refuse(fmt.Sprintf("the URL of remote %q names no forge repository (owner/name on an ssh or https host), so the status would have no certain place to go", remote))
 	}
+	// get-url applied url.<base>.insteadOf once; git applies it again to
+	// every address it is handed. Only an address git reads as itself keeps
+	// the note, status: and the post in one repository (#523 review).
+	same, err := p.s.repo.ResolvesToItself(url)
+	if err != nil {
+		return p.refuse(fmt.Sprintf("the address of remote %q cannot be resolved: %v", remote, err))
+	}
+	if !same {
+		return p.refuse(fmt.Sprintf("git rewrites the address of remote %q a second time (url.<base>.insteadOf), so the note would be read from another repository than the one the status goes to", remote))
+	}
 	p.url, p.res.Repo = url, repo
 
 	// One ls-remote for everything this run reads from the remote, so the
@@ -254,13 +265,19 @@ func (p *statusPublish) run(remote string, opts StatusPublishOptions, poster Sta
 	cut := postCtx.Err() != nil
 	cancelPost()
 	switch {
-	case err != nil && !cut:
+	case err != nil && !cut && errors.Is(err, domain.ErrForgeRejected):
+		// A definite 4xx answer: the status did not land.
 		p.res.Outcome, p.res.Detail = StatusPublishForgeRefused, err.Error()
 		return p.res, nil
-	case err != nil:
+	case err != nil && cut:
 		// Cancelled or past its limit: the forge may have taken it. Not a
 		// refusal; confirm it like a post that answered.
 		p.res.Detail = "the success post was cut off (" + err.Error() + "); whether it reached the forge is unknown"
+		return p.confirm(poster, notes, blob, true)
+	case err != nil:
+		// A 5xx, a lost connection: no definite answer, so the success may
+		// have landed (#523 review).
+		p.res.Detail = "the forge gave no definite answer to the success post (" + err.Error() + "); whether it landed is unknown"
 		return p.confirm(poster, notes, blob, true)
 	}
 	return p.confirm(poster, notes, blob, false)
@@ -375,9 +392,15 @@ func (p *statusPublish) confirm(poster StatusPoster, notes, blob string, unknown
 // unchanged, so it counts as changed: the status must never stand on a
 // check that could not be repeated.
 func (p *statusPublish) noteNow(ctx context.Context, notes, blob string) (now string, changed bool) {
-	refs, err := p.lsRemote(ctx, git.NotesRef)
+	mergeRef := git.MergeRefPrefix + p.res.Commit
+	refs, err := p.lsRemote(ctx, git.NotesRef, mergeRef)
 	if err != nil {
 		return "could not be read again: " + err.Error(), true
+	}
+	// A merge ref that appeared since the check makes this a named-commit
+	// run after all (§2.4), which gets no status (#523 review).
+	if refs[mergeRef] != "" {
+		return "the remote now holds " + mergeRef + ": a merge result, which gets no status", true
 	}
 	current := refs[git.NotesRef]
 	switch current {

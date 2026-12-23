@@ -160,7 +160,10 @@ check that refused and posts nothing:
 
 - **The repository is the remote's.** The status goes to the repository the
   fetch URL of `--remote` names (`owner/name` on an ssh or https host), named
-  explicitly to `gh`, never `gh`'s own default. A URL it cannot map is refused.
+  explicitly to `gh`, never `gh`'s own default. A URL it cannot map is refused,
+  and so is one that git's `url.<base>.insteadOf` would rewrite a second time
+  when handed back to git: the note must come from the repository the status
+  goes to.
 - **The note is the remote's.** It reads the remote's `refs/notes/warden`
   (`git ls-remote`), fetches that notes commit into a private ref of its own
   (`refs/warden/private/…`, unique per run, deleted on every way out), and
@@ -185,7 +188,8 @@ It writes nothing to the remote: no anchor ref, no notes. If the forge does not
 know the commit, the forge refuses the status and the command says so.
 
 After posting, it reads the remote note again. If the note changed, is gone,
-or cannot be read again, it posts `error` under the same name ("the warden
+cannot be read again, or the remote now holds `refs/warden/merge/<sha>`, it
+posts `error` under the same name ("the warden
 note changed while the status was posted") and exits 1. If that post fails
 too, the `success` stays: the command says so, naming the commit, the status
 name and the note's new state, and never retries. Overwrite it by hand or with
@@ -193,8 +197,9 @@ a gate run.
 
 Once the `success` post has started, an interruption (Ctrl-C, SIGTERM) no
 longer stops the run: the post may already be on the forge, so the re-read
-and any `error` post still happen, each under its own 30-second limit. A post
-cut off before the forge answered is reported as **unknown**, not refused:
+and any `error` post still happen, each under its own 30-second limit. Only a
+definite 4xx answer is a refusal. A post cut off before the forge answered,
+or failed without one (a 5xx, a lost connection), is reported as **unknown**:
 the note is read again, `error` is posted only if it changed, and otherwise
 the command exits 1 saying a success that landed is right. Every network call
 before the post has a time limit too (two minutes each), so a remote that

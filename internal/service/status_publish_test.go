@@ -390,12 +390,92 @@ func TestPublishStatus_ARetiredKeyOnlyWhenPinned(t *testing.T) {
 func TestPublishStatus_TheForgeRefuses(t *testing.T) {
 	r := newPublishRig(t, statusOn)
 	c := r.noted(nil)
-	r.poster.failOn = map[string]error{"success": errors.New("HTTP 422: No commit found for SHA")}
+	r.poster.failOn = map[string]error{"success": fmt.Errorf("%w (HTTP 422): No commit found for SHA", domain.ErrForgeRejected)}
 	res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
 	if res.Outcome != StatusPublishForgeRefused || !strings.Contains(res.Detail, "No commit found") {
 		t.Fatalf("result %+v, want forge-refused with the forge's words", res)
 	}
 }
+
+// #523 review: an error that is not a definite 4xx answer (a 5xx, a lost
+// connection) leaves open whether the success landed: unknown, confirmed
+// like any other post, error posted only if the note changed.
+func TestPublishStatus_APostErrorThatIsNotARefusal(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replace bool
+		outcome StatusPublishOutcome
+		states  []string
+	}{
+		{"the note unchanged", false, StatusPublishPostUnknown, nil},
+		{"the note replaced", true, StatusPublishNoteChanged, []string{"error"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newPublishRig(t, statusOn)
+			c := r.noted(nil)
+			cut := &cuttingPoster{fakePoster: r.poster, err: errors.New("gh: Bad Gateway (HTTP 502)"), cut: func() {
+				if tc.replace {
+					gitIn(r.t, r.dir, "notes", "--ref=warden", "remove", c)
+					r.writeNote(c, signAs(r.t, r.svc, attestRecord(c, "replaced")))
+					r.publish()
+				}
+			}}
+			res, err := r.svc.PublishStatus(context.Background(), StatusPublishOptions{Commit: c, Keys: []string{r.key()}}, cut)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res.Outcome != tc.outcome || !strings.Contains(res.Detail, "502") {
+				t.Fatalf("outcome %s detail %q, want %s naming the forge's answer", res.Outcome, res.Detail, tc.outcome)
+			}
+			var states []string
+			for _, p := range r.poster.posts {
+				states = append(states, p.state)
+			}
+			if strings.Join(states, ",") != strings.Join(tc.states, ",") {
+				t.Fatalf("posts %v, want %v", states, tc.states)
+			}
+		})
+	}
+}
+
+// #523 review: a merge ref that appears on the remote between the check and
+// the re-read makes the commit a named-commit run after all: treated like a
+// changed note, error posted over the success.
+func TestPublishStatus_AMergeRefAppearsWhileItPosts(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	r.poster.onPost = func(p post) {
+		if p.state == "success" {
+			gitIn(r.t, r.dir, "push", "-q", "--no-verify", "origin", c+":refs/warden/merge/"+c)
+		}
+	}
+	res := r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}})
+	if res.Outcome != StatusPublishNoteChanged || !strings.Contains(res.NoteNow, "merge") {
+		t.Fatalf("result %+v, want note-changed naming the merge ref", res)
+	}
+	if len(r.poster.posts) != 2 || r.poster.posts[1].state != "error" {
+		t.Fatalf("posts %+v, want success then error", r.poster.posts)
+	}
+}
+
+// #523 review: git applies url.<base>.insteadOf to the address it is handed,
+// so the address get-url returned can be rewritten a second time: the note
+// and status: would come from one repository and the success go to another.
+// Refused.
+func TestPublishStatus_RefusesAnAddressGitRewritesAgain(t *testing.T) {
+	r := newPublishRig(t, statusOn)
+	c := r.noted(nil)
+	// Two chained rules: get-url applies the first (gh: → the forge
+	// address), and git, handed that address, applies the second.
+	gh := userAt("git", "github.com")
+	gitIn(t, r.dir, "remote", "set-url", "origin", "gh:acme/widget.git")
+	gitIn(t, r.dir, "config", "url."+gh+":.insteadOf", "gh:")
+	gitIn(t, r.dir, "config", "url."+gh+":acme/other.insteadOf", gh+":acme/widget")
+	wantPublishRefused(t, r.run(StatusPublishOptions{Commit: c, Keys: []string{r.key()}}), r.poster, "rewrites")
+}
+
+// userAt is user@host, assembled so no literal reads as an e-mail address.
+func userAt(user, host string) string { return user + "@" + host }
 
 // §2.3: a note replaced between the check and the re-read gets error posted
 // over the success; if that post fails too, the success stays and the result
@@ -613,7 +693,10 @@ func TestPublishStatus_APostWithAnUnknownOutcome(t *testing.T) {
 // nothing recorded (whether it landed is unknown).
 type cuttingPoster struct {
 	*fakePoster
-	cut  func()
+	cut func()
+	// err, when set, is what the cut-off post returns; otherwise the
+	// context's error, as a killed gh would.
+	err  error
 	done bool
 }
 
@@ -621,6 +704,9 @@ func (c *cuttingPoster) PublishStatusTo(ctx context.Context, repo domain.ForgeRe
 	if state == "success" && !c.done {
 		c.done = true
 		c.cut()
+		if c.err != nil {
+			return c.err
+		}
 		return ctx.Err()
 	}
 	return c.fakePoster.PublishStatusTo(ctx, repo, sha, state, statusContext, description)

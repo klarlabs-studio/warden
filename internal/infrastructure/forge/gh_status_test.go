@@ -2,6 +2,11 @@ package forge
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -124,5 +129,45 @@ func TestPublishStatusToNamesTheRepositoryExplicitly(t *testing.T) {
 	}
 	if err := NewGH(t.TempDir()).PublishStatusTo(context.Background(), domain.ForgeRepo{}, "abc", "success", "c", "d"); err == nil {
 		t.Fatal("a status with no repository must be refused")
+	}
+}
+
+// #523 review: only a definite 4xx answer is a refusal. A 5xx, a lost
+// connection or anything else leaves open whether the status landed, so it
+// must not read as refused.
+func TestPublishStatusTo_OnlyA4xxIsARejection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("fake gh is a shell script")
+	}
+	repo := domain.ForgeRepo{Host: "github.com", Owner: "acme", Name: "widget"}
+	for _, tc := range []struct {
+		name, stderr string
+		exit         int
+		rejected     bool
+	}{
+		{"422", "gh: Validation Failed (HTTP 422)", 1, true},
+		{"401", "gh: Bad credentials (HTTP 401)", 1, true},
+		{"404", "gh: Not Found (HTTP 404)", 1, true},
+		{"502", "gh: Bad Gateway (HTTP 502)", 1, false},
+		{"connection lost", "Post \"https://api.github.com/repos/acme/widget/statuses/x\": read: connection reset by peer", 1, false},
+		{"killed", "", 137, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			script := "#!/bin/sh\nprintf '%s\\n' \"$GH_FAKE_STDERR\" >&2\nexit \"$GH_FAKE_EXIT\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil { //nolint:gosec // test fixture must be executable
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("GH_FAKE_STDERR", tc.stderr)
+			t.Setenv("GH_FAKE_EXIT", strconv.Itoa(tc.exit))
+			err := NewGH(t.TempDir()).PublishStatusTo(context.Background(), repo, "abc", "success", "warden/gate", "d")
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if got := errors.Is(err, domain.ErrForgeRejected); got != tc.rejected {
+				t.Fatalf("rejected = %v, want %v: %v", got, tc.rejected, err)
+			}
+		})
 	}
 }
