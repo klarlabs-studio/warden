@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,9 @@ type reuseRig struct {
 	passes *memPasses
 	blob   string
 	noNote bool
+	// foreign makes the note read back differ from the one the run wrote
+	// (another run id): another writer in between.
+	foreign bool
 	// haveNote is set once the first gate wrote its note; the fake's own
 	// wroteNote is then reset to see whether the retry writes one.
 	haveNote bool
@@ -57,12 +61,19 @@ func newReuseRig(t *testing.T) *reuseRig {
 	rig := &reuseRig{git: g, kernel: k, passes: &memPasses{}, blob: "blob1"}
 	r := newRunner(t, g, k, fakeApprover{approve: true}, prePushCfg())
 	r.Signer = newFakeSigner(t)
+	// git's hook input names the tip: only a push git is making reuses.
+	r.Settings.ExpectedPushTip = "sha1"
+	// The CLI's default proof key, as every real pre-push sets it.
+	r.Settings.ProofKey = domain.ProofKeyCommit
 	r.GatePasses = rig.passes
 	r.ReadNoteOf = func(string) (*domain.RunRecord, string, error) {
 		if (!g.wroteNote && !rig.haveNote) || rig.noNote {
 			return nil, "", nil
 		}
 		rec := g.note
+		if rig.foreign {
+			rec.RunID = "run_other"
+		}
 		return &rec, rig.blob, nil
 	}
 	rig.r = r
@@ -189,7 +200,10 @@ func TestGateReuse_AnythingElseRunsTheGate(t *testing.T) {
 			rig.git.note.CommitSHA = "sha9"
 			rig.r.sign(&rig.git.note)
 		},
-		"--attest-only": func(_ *testing.T, rig *reuseRig) { rig.r.Settings.AttestOnly = true },
+		"--attest-only":                         func(_ *testing.T, rig *reuseRig) { rig.r.Settings.AttestOnly = true },
+		"run by hand, without git's hook input": func(_ *testing.T, rig *reuseRig) { rig.r.Settings.ExpectedPushTip = "" },
+		"--proof-key tree":                      func(_ *testing.T, rig *reuseRig) { rig.r.Settings.ProofKey = domain.ProofKeyTree },
+		"a runner id":                           func(_ *testing.T, rig *reuseRig) { rig.r.Settings.RunnerID = "kiln-box-1" },
 		"the push now rewrites history": func(_ *testing.T, rig *reuseRig) {
 			rig.git.rewritesHistory = true
 			cfg := prePushCfg()
@@ -228,3 +242,149 @@ func TestGateReuse_NoPassWhenAStepRewroteTheBranch(t *testing.T) {
 type errTest string
 
 func (e errTest) Error() string { return string(e) }
+
+// #533 review, point 1: the note and the pass are bound to the commit the
+// gate checked. A commit that lands in the checkout after the checks gets
+// neither, and git's push is stopped.
+func TestGateReuse_ACommitAfterTheChecksGetsNoNoteAndNoPass(t *testing.T) {
+	rig := newReuseRig(t)
+	rig.git.headAfterFF = "sha9"
+	_, err := rig.r.Run(context.Background(), domain.PrePush)
+	if !errors.Is(err, ErrBranchMoved) {
+		t.Fatalf("want ErrBranchMoved, got %v", err)
+	}
+	if rig.git.wroteNote || rig.git.notesPushed || rig.git.pushed || rig.passes.saves != 0 {
+		t.Fatalf("wrote a note %v, pushed notes %v, pushed %v, saved %d passes",
+			rig.git.wroteNote, rig.git.notesPushed, rig.git.pushed, rig.passes.saves)
+	}
+}
+
+// #533 review, point 6: the pass names the note this run wrote. A note that
+// is another run's by the time it is read back gets no pass.
+func TestGateReuse_NoPassForANoteThisRunDidNotWrite(t *testing.T) {
+	rig := newReuseRig(t)
+	rig.foreign = true
+	if _, err := rig.r.Run(context.Background(), domain.PrePush); err != nil {
+		t.Fatal(err)
+	}
+	if rig.passes.saves != 0 {
+		t.Fatalf("saved %d passes for a note this run did not write", rig.passes.saves)
+	}
+}
+
+// #533 review, point 4: a cancelled run never lets the push through on a
+// reused pass, whether it is cancelled before the reuse or while it
+// publishes.
+func TestGateReuse_ACancelledRunDoesNotPass(t *testing.T) {
+	t.Run("before", func(t *testing.T) {
+		rig := newReuseRig(t)
+		rig.first(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		res, err := rig.r.Run(ctx, domain.PrePush)
+		if err != nil || res.ReusedGate != nil || res.Outcome == domain.OutcomePassed || rig.git.notesPushed {
+			t.Fatalf("a cancelled run must abort: outcome %s, reused %+v, notes pushed %v, err %v",
+				res.Outcome, res.ReusedGate, rig.git.notesPushed, err)
+		}
+	})
+	t.Run("while publishing", func(t *testing.T) {
+		rig := newReuseRig(t)
+		rig.first(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		rig.git.afterPushNotes = cancel
+		res, err := rig.r.Run(ctx, domain.PrePush)
+		if err != nil || res.Outcome != domain.OutcomeAborted || res.GitCompletesPush {
+			t.Fatalf("a run cancelled while publishing must abort, got %s (git completes %v), err %v", res.Outcome, res.GitCompletesPush, err)
+		}
+	})
+}
+
+// #533 review, point 3: strict@1 judges this push's signals. A commit that
+// passed without a declared agent and is pushed again from an agent's
+// environment runs the gate, which then requires the trace.
+func TestGateReuse_StrictJudgesThisPushsAgentSignals(t *testing.T) {
+	r, git := authorshipRun(t, "strict", nil, nil, false)
+	passes := &memPasses{}
+	r.GatePasses = passes
+	r.Settings.ExpectedPushTip = "sha1"
+	r.Settings.ProofKey = domain.ProofKeyCommit
+	haveNote := false
+	r.ReadNoteOf = func(string) (*domain.RunRecord, string, error) {
+		if !git.wroteNote && !haveNote {
+			return nil, "", nil
+		}
+		rec := git.note
+		return &rec, "blob1", nil
+	}
+	if _, err := r.Run(context.Background(), domain.PrePush); err != nil {
+		t.Fatal(err)
+	}
+	if passes.saves != 1 {
+		t.Fatalf("the first push must save a pass, saved %d", passes.saves)
+	}
+	haveNote, git.wroteNote = true, false
+	r.Environ = func() []string { return []string{"CLAUDE_CODE_CHILD_SESSION=1"} }
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if res.ReusedGate != nil {
+		t.Fatal("a push from an agent's environment reused a pass without the required trace")
+	}
+	if !errors.Is(err, ErrAgentTraceRequired) {
+		t.Fatalf("the gate must run and require the trace, got %v", err)
+	}
+}
+
+// #533 review, point 9: a reused push's status describes the note's own
+// steps and says it was reused; a step the note records as skipped is not
+// shown as run.
+func TestGateReuse_StatusDescribesTheNotesSteps(t *testing.T) {
+	rec := &domain.RunRecord{StepsRun: []domain.StepName{"review", "test"},
+		StepOutcomes: map[domain.StepName]domain.StepObservation{"review": {Outcome: domain.StepSkipped}, "test": {Outcome: domain.StepExecuted}}}
+	got := reusedStatusDescription(rec)
+	if !strings.Contains(got, "reused") || !strings.Contains(got, "review: skipped") {
+		t.Fatalf("description %q must say reused and name the skipped step", got)
+	}
+	if got := reusedStatusDescription(&domain.RunRecord{StepsRun: []domain.StepName{"test"}}); strings.Contains(got, "(test") {
+		t.Fatalf("without recorded outcomes the steps must not be listed as run: %q", got)
+	}
+	rig := newReuseRig(t)
+	cfg := prePushCfg()
+	cfg.Status = domain.StatusConfig{Enabled: boolPtr(true)}
+	rig.r.Configs = fakeConfigs{cfg: cfg}
+	forge := &fakeForge{available: true}
+	rig.r.Forge = forge
+	rig.first(t)
+	forge.statuses = nil
+	if _, reused := rig.second(t); !reused {
+		t.Fatal("the same push must reuse the pass")
+	}
+	if len(forge.statuses) != 1 || !strings.Contains(forge.statuses[0].description, "reused") || forge.statuses[0].state != StatusSuccess {
+		t.Fatalf("statuses = %+v", forge.statuses)
+	}
+}
+
+// countingApprover approves and counts how often it was asked.
+type countingApprover struct{ asked *int }
+
+func (a countingApprover) Approve(context.Context, ApprovalRequest) (Decision, error) {
+	*a.asked++
+	return Decision{Approved: true, Principal: "test"}, nil
+}
+
+// #533 review, point 10: an approval given for the first push also counts
+// for its retry within the hour; the retry does not ask again.
+func TestGateReuse_TheFirstPushsApprovalCountsForItsRetry(t *testing.T) {
+	rig := newReuseRig(t)
+	asked := 0
+	rig.r.Approver = countingApprover{asked: &asked}
+	rig.r.Configs = fakeConfigs{cfg: approvalCfg()}
+	rig.first(t)
+	if asked != 1 {
+		t.Fatalf("the first push must ask for approval once, asked %d", asked)
+	}
+	if _, reused := rig.second(t); !reused {
+		t.Fatal("the same push must reuse the pass")
+	}
+	if asked != 1 {
+		t.Fatalf("the retry asked for approval again (%d)", asked)
+	}
+}

@@ -44,7 +44,7 @@ func (g *GatePasses) Lookup(q domain.GatePassQuery, now time.Time) (domain.GateP
 	if !g.usable() {
 		return domain.GatePass{}, false
 	}
-	f, err := os.Open(g.path(q.Branch, q.Remote))
+	f, err := openRegular(g.path(q.Branch, q.Remote))
 	if err != nil {
 		return domain.GatePass{}, false
 	}
@@ -83,7 +83,7 @@ func (g *GatePasses) Save(pass domain.GatePass) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(g.dir, 0o700); err != nil {
+	if err := realDir(g.dir); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(g.dir, "gate-pass-*")
@@ -106,3 +106,11 @@ type gatePassError string
 func (e gatePassError) Error() string { return string(e) }
 
 const errNoGatePassStore = gatePassError("no gate-pass store: no signer, or the warden binary could not be read")
+
+// PublicKey is the key passes in this store are signed and checked with.
+func (g *GatePasses) PublicKey() string {
+	if g == nil || g.signer == nil {
+		return ""
+	}
+	return g.signer.PublicKey()
+}

@@ -190,3 +190,20 @@ reuse of this machine's own fresh pass, never of a note.
 
 - 2026-12-23: Proposed.
 - 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §6.
+- 2026-12-23: Implementation notes from the review of #533, narrowing the
+  decision, not widening it:
+  - **Which key signs a pass.** Passes are signed and checked with this
+    machine's own per-user key, whatever signs the notes. A checkout can
+    select an SSH key for notes in `.warden.yaml`; whoever writes the
+    checkout could name their own key there, so it must never sign a pass.
+    Without a per-user key there is no reuse. The note itself is still
+    checked against the note signer.
+  - **Which commit a note binds.** The note, and so the pass, binds the
+    commit the gate checked. If HEAD moved after the checks, nothing is
+    written and the push stops.
+  - **When reuse is not offered.** Only for a push git is making (its hook
+    input names the tip), never for a cancelled run, never with
+    `--proof-key` or a runner id, and only when a profile's trace
+    requirement for declared agents still holds for this push's signals.
+  - **What the pass names.** The note this run wrote (same run id and
+    signature), not whatever note is read back.

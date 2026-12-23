@@ -89,14 +89,20 @@ type fakeGit struct {
 	unmergedRemoteErr error
 	notesPushed       bool
 	pushNotesErr      error
-	anchorsPushed     []string
-	anchorErr         error
-	anchored          []string
-	wroteNote         bool
-	writeNoteErr      error
-	note              domain.RunRecord
-	ffErr             error
-	mergeBaseErr      error
+	// afterPushNotes runs after a notes push: the stand-in for what happens
+	// while warden publishes (a cancellation, another writer).
+	afterPushNotes func()
+	// headAfterFF moves HEAD after a successful fast-forward: a commit made
+	// in the checkout while the gate finishes.
+	headAfterFF   string
+	anchorsPushed []string
+	anchorErr     error
+	anchored      []string
+	wroteNote     bool
+	writeNoteErr  error
+	note          domain.RunRecord
+	ffErr         error
+	mergeBaseErr  error
 	// diffBases records every base DiffStats was asked for, in order. The
 	// fallback bug was invisible precisely because nothing asserted on this:
 	// the old double ignored its argument and answered the same stats for any
@@ -194,7 +200,19 @@ func (g *fakeGit) SeedWorktreeFromBranch(ref string, _ bool) (Worktree, error) {
 	g.seededAt = append(g.seededAt, ref)
 	return g.wt, nil
 }
-func (g *fakeGit) FastForwardTo(_, _, _ string) error { return g.ffErr }
+
+// FastForwardTo moves HEAD to sha, as the real branch move does, and then
+// to headAfterFF when a test scripts a commit landing in between.
+func (g *fakeGit) FastForwardTo(_, sha, _ string) error {
+	if g.ffErr != nil {
+		return g.ffErr
+	}
+	g.head = sha
+	if g.headAfterFF != "" {
+		g.head = g.headAfterFF
+	}
+	return nil
+}
 func (g *fakeGit) Push(_, _ string, force domain.PushForce) error {
 	g.pushed = true
 	g.pushForce = force
@@ -275,6 +293,9 @@ func (g *fakeGit) NotedCommit(sha string) (AnchorCandidate, bool, error) {
 	return AnchorCandidate{}, false, nil
 }
 func (g *fakeGit) PushNotes(string) error {
+	if g.afterPushNotes != nil {
+		defer g.afterPushNotes()
+	}
 	if g.pushNotesErr != nil {
 		return g.pushNotesErr
 	}

@@ -139,8 +139,10 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 		runner.Signer = signer
 		if gitDir, err := repo.GitDir(); err == nil {
 			factory.WithPredictions(cache.OpenPredictions(gitDir, version, signer))
-			runner.GatePasses = cache.OpenGatePasses(gitDir, version, signer)
-			runner.ReadNoteOf = readNoteOf(repo)
+			if passes := openGatePasses(gitDir, version); passes != nil {
+				runner.GatePasses = passes
+				runner.ReadNoteOf = readNoteOf(repo)
+			}
 		}
 	}
 	svc := &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}
@@ -744,4 +746,17 @@ func readNoteOf(repo *git.Repo) application.NoteReader {
 		}
 		return obj.Record, blob, nil
 	}
+}
+
+// openGatePasses opens the gate-pass store signed with this machine's own
+// per-user key (ADR 0016 §2), never the signer the checkout's configuration
+// selects: whoever can write the checkout can name their own SSH key there,
+// and must not be able to sign a pass with it. Without a per-user key there
+// is no store, and no reuse.
+func openGatePasses(gitDir, version string) *cache.GatePasses {
+	user := loadSigner()
+	if user == nil {
+		return nil
+	}
+	return cache.OpenGatePasses(gitDir, version, user)
 }

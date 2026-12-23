@@ -31,12 +31,15 @@ type ReusedGate struct {
 // gateReuseAllowed reports whether this run may reuse, or record, a gate
 // pass at all: a plain pre-push of the branch, with the note published by
 // the run. --attest-only pushes nothing, a named commit is on no branch, a
-// composed or kept-local note is the caller's, and without a signer, a store
-// and a note reader there is nothing to stand on.
+// composed or kept-local note is the caller's, a proof key other than the
+// default commit key or a runner id asks for a note this run would write
+// differently, and without a signer, a
+// store and a note reader there is nothing to stand on.
 func (r *Runner) gateReuseAllowed() bool {
 	s := r.Settings
 	return r.GatePasses != nil && r.ReadNoteOf != nil && r.Signer != nil &&
-		!s.AttestOnly && s.Commit == "" && !s.KeepNoteLocal && s.ComposeRecord == nil
+		!s.AttestOnly && s.Commit == "" && !s.KeepNoteLocal && s.ComposeRecord == nil &&
+		(s.ProofKey == "" || s.ProofKey == domain.ProofKeyCommit) && s.RunnerID == ""
 }
 
 // gatePassQuery is what a pass for this push must match: the commit and its
@@ -82,9 +85,17 @@ func (r *Runner) reusablePass(q domain.GatePassQuery) (domain.GatePass, *domain.
 // reuseGate is the pre-push run that reuses a passed gate: no step runs and
 // no note is written. It publishes the notes and the status again, as a pass
 // does, so a note or status lost with the transport is retried, and leaves
-// the push to git. ok is false when the gate must run.
+// the push to git. ok is false when the gate must run. A run cancelled while
+// publishing returns an aborted result, which stops git's push.
 func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, branch, seedTip string, cfg domain.Config) (RunResult, bool) {
-	if !r.gateReuseAllowed() {
+	// A run already cancelled reuses nothing: the gate's own path aborts it
+	// before any push.
+	if ctx.Err() != nil {
+		return RunResult{}, false
+	}
+	// Only a push git is making: its hook input names the tip. A gate run by
+	// hand is asked to run.
+	if !r.gateReuseAllowed() || r.Settings.ExpectedPushTip == "" {
 		return RunResult{}, false
 	}
 	// Only a push git would complete: warden opening a PR, or a rewrite that
@@ -101,6 +112,12 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 	}
 	pass, rec, ok := r.reusablePass(q)
 	if !ok {
+		return RunResult{}, false
+	}
+	// A profile that requires a trace for a declared agent judges the
+	// signals of THIS push: the environment may now declare an agent the
+	// first push did not. The note's trace must satisfy it, or the gate runs.
+	if !r.authorshipStillHolds(resolved, cfg, rec) {
 		return RunResult{}, false
 	}
 	provenance := "local"
@@ -128,29 +145,73 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 		ReusedGate:       &ReusedGate{Commit: seedTip, NoteBlob: pass.NoteBlob, PassedAt: pass.CreatedAt},
 	}
 	if cfg.Status.IsEnabled() {
-		run := r.newRun(domain.PrePush, resolved, branch)
 		var warn string
-		res.Status, warn = r.publishGateStatus(ctx, cfg.Status, provenance, seedTip, run, rec)
+		res.Status, warn = r.publishStatus(ctx, cfg.Status, provenance, seedTip, StatusSuccess, reusedStatusDescription(rec))
 		if warn != "" {
 			res.Warnings = append(res.Warnings, warn)
 		}
 	}
+	// Cancelled while publishing: the pass must not let git's push through.
+	// The run aborts, as the gate does when cancelled before its push.
+	if ctx.Err() != nil {
+		return RunResult{Hook: domain.PrePush, Outcome: domain.OutcomeAborted, Message: "run cancelled before push"}, true
+	}
 	return res, true
+}
+
+// authorshipStillHolds applies the profile's trace requirement for declared
+// agents (strict@1) to this push's signals and the reused note's trace.
+func (r *Runner) authorshipStillHolds(resolved domain.ResolvedPolicy, cfg domain.Config, rec *domain.RunRecord) bool {
+	p, ok, err := runProfile(resolved)
+	if err != nil {
+		return false
+	}
+	if !ok || !p.RequiresTraceForDeclaredAgents() {
+		return true
+	}
+	signals, err := r.observeAuthorship(rec.CoversFrom, rec.CommitSHA)
+	if err != nil {
+		return false
+	}
+	return requireTraceForDeclaredAgent(p, signals, rec.AgentTrace, cfg) == nil
+}
+
+// reusedStatusDescription describes the reused note's own steps, never the
+// current policy's: a step the note records as cached or skipped is not
+// shown as run, and "reused" says no step ran now.
+func reusedStatusDescription(rec *domain.RunRecord) string {
+	head := "warden gate passed, reused"
+	if len(rec.StepsRun) == 0 {
+		return head
+	}
+	notes := map[domain.StepName]domain.OutcomeNote{}
+	for step, obs := range rec.StepOutcomes {
+		if obs.Outcome != "" && obs.Outcome != domain.StepExecuted {
+			notes[step] = domain.OutcomeNote{Outcome: obs.Outcome}
+		}
+	}
+	if rec.StepOutcomes == nil {
+		// Without recorded outcomes the note does not say which steps ran.
+		return head + " (steps as recorded in the note)"
+	}
+	return head + " (" + domain.DescribeSteps(rec.StepsRun, notes) + ")"
 }
 
 // recordGatePass saves the pass after a passing pre-push whose note was
 // written and whose push git completes. Best-effort, like the prediction
-// cache: a pass that is not saved only costs the next reuse.
-func (r *Runner) recordGatePass(resolved domain.ResolvedPolicy, branch, commit, spanBase string) {
-	if !r.gateReuseAllowed() {
+// cache: a pass that is not saved only costs the next reuse. The note read
+// back must be the one this run wrote (its run id and signature); a note
+// that changed in between gets no pass.
+func (r *Runner) recordGatePass(resolved domain.ResolvedPolicy, branch, commit, spanBase string, written *domain.RunRecord) {
+	if !r.gateReuseAllowed() || written == nil || written.Signature == "" {
 		return
 	}
 	q, ok := r.gatePassQuery(resolved, branch, commit)
 	if !ok || q.PushBase != spanBase {
 		return
 	}
-	_, blob, err := r.ReadNoteOf(commit)
-	if err != nil || blob == "" {
+	rec, blob, err := r.ReadNoteOf(commit)
+	if err != nil || rec == nil || blob == "" || rec.RunID != written.RunID || rec.Signature != written.Signature {
 		return
 	}
 	_ = r.GatePasses.Save(domain.GatePass{

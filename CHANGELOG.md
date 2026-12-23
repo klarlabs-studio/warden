@@ -19,8 +19,16 @@ All notable changes to warden are documented here. The format follows
   published again, and git completes the push. The run says `reused, no
   steps run` and names the note, and the JSON summary carries
   `reused_gate`. Anything else runs the gate. The pass is a signed local
-  record under `.git/warden/gate-passes/`, never published or read by
-  `verify`.
+  record under `.git/warden/gate-passes/`, signed with this machine's own
+  key, never published or read by `verify`. An approval given for the
+  first push counts for its retry.
+
+### Fixed
+
+- **A note is bound to the commit the gate checked.** If HEAD moved
+  after the checks (a commit made in the checkout while the gate
+  finished), the note was bound to the new HEAD, a commit that never ran
+  the checks. warden now writes no note and stops the push.
 
 ## [0.50.0] - 2026-12-23
 

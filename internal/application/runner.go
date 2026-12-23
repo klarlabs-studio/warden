@@ -610,6 +610,10 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	var spanBase string
 	// gitCompletes records that warden left the push to git — see delegateToGit.
 	var gitCompletes bool
+	// checked is the commit the push closure validated: the worktree's HEAD
+	// after every step. The note, and a gate pass, may only ever be bound to
+	// this commit, never to whatever HEAD is when the note is written.
+	var checked string
 	var pushForce domain.PushForce
 	// discardWarning carries a WARDEN_ALLOW_DISCARD override up to the caller so
 	// delivery can print which commits were force-pushed over.
@@ -635,6 +639,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		if err != nil {
 			return domain.StepResult{}, err
 		}
+		checked = finalSHA
 		// AttestOnly stops here: the checks have run against this tree and the
 		// note is written below, but the branch is already where it belongs. See
 		// Settings.AttestOnly — moving or pushing it from CI would race the next
@@ -714,6 +719,16 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// commit. The same SHA is the note key. If HEAD can't be read the record stays
 	// unbound and no note is written (best-effort provenance never fails the gate).
 	finalSHA, shaErr := r.tip()
+	// The branch may have moved after the push closure validated it (a
+	// commit made in the checkout while the gate finished). The note binds
+	// the commit it names, so it must be the commit that was checked:
+	// otherwise a commit that never ran the steps would get a signed note,
+	// and a gate pass, for checks it never had. Nothing is written or
+	// pushed, and git's push is stopped.
+	if shaErr == nil && checked != "" && finalSHA != checked {
+		return r.result(run, ""), fmt.Errorf("%w: HEAD moved to %s after the gate checked %s; no note was written, push again",
+			ErrBranchMoved, short12(finalSHA), short12(checked))
+	}
 	// Attach the SBOM before signing so the dependency digests are covered by the
 	// signature. It is read from finalSHA's tree — the commit the note attests —
 	// and not from the worktree, where a step may have generated or rewritten a
@@ -854,7 +869,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			// The pass a retry of this push may reuse (ADR 0016): only for a
 			// push git completes, so no step rewrote the branch.
 			if gitCompletes {
-				r.recordGatePass(resolved, branch, finalSHA, spanBase)
+				r.recordGatePass(resolved, branch, finalSHA, spanBase, record)
 			}
 		}
 	}

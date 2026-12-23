@@ -71,6 +71,18 @@ func statusNotPublished(reason StatusReason) *StatusPublication {
 // state and a fixed reason, for a caller to read.
 func (r *Runner) publishGateStatus(ctx context.Context, cfg domain.StatusConfig, provenance, sha string,
 	run *domain.Run, record *domain.RunRecord) (published *StatusPublication, warning string) {
+	state, desc := gateStatus(run, record)
+	published, warning = r.publishStatus(ctx, cfg, provenance, sha, state, desc)
+	if warning == "" && published != nil && published.State == StatusPending {
+		warning = partialStatusWarning(cfg.StatusContext())
+	}
+	return published, warning
+}
+
+// publishStatus posts state and desc for sha under the configured context,
+// after the checks every warden/gate status needs: the note published, a
+// forge client, and the commit reachable on the remote.
+func (r *Runner) publishStatus(ctx context.Context, cfg domain.StatusConfig, provenance, sha, state, desc string) (published *StatusPublication, warning string) {
 	const ungated = ". This commit will read as ungated to branch protection until it is."
 	// The note's own warning already says it did not reach the remote; a
 	// status vouching for it would point at nothing the forge can read.
@@ -91,13 +103,9 @@ func (r *Runner) publishGateStatus(ctx context.Context, cfg domain.StatusConfig,
 			"gate passed but its commit status was NOT published: the commit could not be made reachable on " +
 				r.Settings.Remote + " (" + err.Error() + ")" + ungated
 	}
-	state, desc := gateStatus(run, record)
 	if err := r.Forge.PublishStatus(ctx, sha, state, cfg.StatusContext(), desc); err != nil {
 		return statusNotPublished(StatusReasonPostFailed),
 			"gate passed but its commit status was NOT published: " + err.Error() + ungated
-	}
-	if state == StatusPending {
-		return statusPosted(state), partialStatusWarning(cfg.StatusContext())
 	}
 	return statusPosted(state), ""
 }

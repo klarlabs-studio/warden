@@ -1881,7 +1881,12 @@ runs again instead if anything differs:
   `pr.enabled`).
 
 The pass is a signed local record under `.git/warden/gate-passes/`. It is
-never published, and `verify`, doctor and CI never read it.
+never published, and `verify`, doctor and CI never read it. It is signed with this
+machine's own key, never with a key the checkout's `.warden.yaml` selects.
+
+An approval given for the first push (a rule with `require_approval`) also
+counts for its retry within the hour: the same commit and the same push,
+so warden does not ask again.
 
 What helps with long gates:
 
