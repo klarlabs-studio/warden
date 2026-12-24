@@ -336,3 +336,26 @@ func TestAttach_NoLiveRun(t *testing.T) {
 		t.Errorf("attach with no run: code=%d err=%q", code, errb)
 	}
 }
+
+// A missing note is what warden observed; why it is missing, it did not
+// observe. The old text named two developer bypasses as the causes, which is
+// wrong for a commit the forge made (an update-branch merge, a merge commit)
+// and reads as an accusation. Both reports, single commit and range, must
+// leave the forge case open and must not state a bypass as the cause.
+func TestNoNoteMessage_LeavesTheForgeCaseOpen(t *testing.T) {
+	var b bytes.Buffer
+	printVerify(&b, service.VerifyResult{}, false)
+	single := b.String()
+	ranged := reasonHint(domain.ReasonMissing)
+	for name, msg := range map[string]string{"verify": single, "verify --range": ranged} {
+		if !strings.Contains(msg, "no warden note") {
+			t.Errorf("%s: %q lost the observed fact", name, msg)
+		}
+		if !strings.Contains(msg, "the forge made") {
+			t.Errorf("%s: %q does not name a commit the forge made as a possible cause", name, msg)
+		}
+		if strings.Contains(msg, "(pushed with --no-verify, or made outside warden)") {
+			t.Errorf("%s: %q still names only developer bypasses", name, msg)
+		}
+	}
+}

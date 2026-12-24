@@ -81,7 +81,7 @@ Each commit in the range is classified, and the gate fails on the first problem:
 
 | Reason | Meaning |
 |---|---|
-| `missing` | no `refs/notes/warden` record (a `--no-verify` push, or a commit made outside warden) |
+| `missing` | no `refs/notes/warden` record: no gate recorded this commit (a `--no-verify` push, a commit made outside warden, or one the forge made, such as an update-branch merge) |
 | `broken-chain` | a note exists but does not attest this commit — its evidence chain is broken, empty, or transplanted |
 | `unsigned` | `require-signed`/`key` was set but the note is unsigned or its signature does not verify |
 | `untrusted` | the signature verifies but the signer is not in the pinned `key` set |

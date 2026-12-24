@@ -6,6 +6,16 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `warden verify` and `verify --range` no longer name a developer bypass
+  as the cause of a missing note. A commit without a note now reads "no
+  warden note: no gate recorded this commit (a push with --no-verify, a
+  commit made outside warden, or one the forge made, such as an
+  update-branch merge)". The note's absence is what warden observed;
+  the old text claimed a cause it had not, which was wrong for a merge
+  commit the forge made (#545).
+
 ## [0.52.0] - 2026-12-24
 
 v0.52.0 lets a machine put its pre-push gates in a queue. A new user

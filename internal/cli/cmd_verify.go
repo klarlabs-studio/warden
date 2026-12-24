@@ -436,8 +436,7 @@ func printVerify(w io.Writer, res service.VerifyResult, pinned bool) {
 	// Record is the exact discriminator: VerifyWithPolicy returns an ERROR when
 	// the note cannot be read, so a nil Record means absent, never unreadable.
 	if res.Record == nil {
-		_, _ = fmt.Fprintf(w, "unverified %s — no warden note (pushed with --no-verify, "+
-			"or made outside warden); run the checks\n", short(res.SHA))
+		_, _ = fmt.Fprintf(w, "unverified %s — %s; run the checks\n", short(res.SHA), noNoteHint)
 		return
 	}
 	// Give a specific reason when a pinned key is what failed.
@@ -478,6 +477,15 @@ func gateDepth(opts service.RangeVerifyOptions) string {
 	}
 }
 
+// noNoteHint is what both verify reports say about a commit without a note.
+// The absence is observed; its cause is not. A push with --no-verify, a commit
+// made outside warden and a commit the forge made (an update-branch merge, a
+// merge commit) all look the same here, so the text names all three and
+// asserts none.
+const noNoteHint = "no warden note: no gate recorded this commit " +
+	"(a push with --no-verify, a commit made outside warden, " +
+	"or one the forge made, such as an update-branch merge)"
+
 // reasonHint turns a machine reason into a one-line explanation for the human
 // report.
 func reasonHint(r domain.VerifyReason) string {
@@ -485,7 +493,7 @@ func reasonHint(r domain.VerifyReason) string {
 	case domain.ReasonExternal:
 		return "attestation kind does not satisfy the external-run policy"
 	case domain.ReasonMissing:
-		return "no warden note (pushed with --no-verify, or made outside warden)"
+		return noNoteHint
 	case domain.ReasonUnreadable:
 		return "warden note is present but could not be decoded (malformed JSON — a hand-edit, or `git notes merge` concatenating two records); restore the blob, re-committing will not fix it"
 	case domain.ReasonBrokenChain:
