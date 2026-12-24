@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
@@ -292,5 +293,28 @@ func TestWorkspacePool_Default(t *testing.T) {
 	}
 	if got := NewWorkspacePool(3).Size(); got != 3 {
 		t.Fatalf("pool size %d, want 3", got)
+	}
+}
+
+// Review of ADR 0019: a workspace command whose step budget ends while it
+// waits for a pool slot was stopped by that budget: the folded result is
+// marked and says it timed out.
+func TestWorkspaceStep_BudgetEndingInTheSlotWaitIsATimeout(t *testing.T) {
+	dir, sel := workspaceFixture(t, domain.Workspace{Path: "a", Name: "a", Ecosystem: "go"})
+	pool := NewWorkspacePool(1)
+	if err := pool.acquire(context.Background()); err != nil { // another step holds the only slot
+		t.Fatal(err)
+	}
+	defer pool.release()
+	const budget = 200 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	step := NewWorkspaceStep("test", domain.PerWorkspaceStep{Each: "true"}, pool, false)
+	res, err := step.Run(ctx, application.StepContext{WorktreeDir: dir, Selection: selectionOf(sel), Timeout: budget, Budget: time.Now().Add(budget)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.StepFail || !res.TimedOut || len(res.Findings) == 0 || !strings.Contains(res.Findings[0].Message, "timed out") {
+		t.Errorf("a budget that ended in the slot wait: %+v", res)
 	}
 }

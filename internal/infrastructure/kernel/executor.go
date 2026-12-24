@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	axidomain "go.klarlabs.de/axi/domain"
 
@@ -60,7 +61,14 @@ func (e stepExecutor) Execute(ctx context.Context, _ any, _ axidomain.Capability
 
 	// A per-step timeout cancels the step's context so a wedged command/agent
 	// can't hang the whole gate.
+	// The step learns when its own budget runs out, and whether a deadline of
+	// the caller's ends first, so it can tell its own kill from anything else
+	// at the moment its command ends (ADR 0019).
 	if sc.Timeout > 0 {
+		sc.Budget = time.Now().Add(sc.Timeout)
+		if pd, ok := ctx.Deadline(); ok && !pd.After(sc.Budget) {
+			sc.BudgetCutByCaller = true
+		}
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, sc.Timeout)
 		defer cancel()

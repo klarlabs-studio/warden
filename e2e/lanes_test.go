@@ -2,7 +2,9 @@ package e2e
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,9 +15,10 @@ import (
 // #545: a fast lane, a required lane and an expensive optional lane, built only
 // from what warden already has (pre-commit and pre-push steps, timeouts,
 // advisory steps, signed notes). Each scene states what somebody who sees
-// only the RESULT gets, as warden behaves today. Two scenes pin a gap on
-// purpose (a timeout and a tool's own time limit both read as `fail` in the
-// timings); when that changes, they must change with it, and say so.
+// only the RESULT gets, as warden behaves today. The gaps are pinned on
+// purpose (a dropped required step and a skipped one pass plain verify), and
+// a tool's own time limit reads as `fail` in the timings, since warden did
+// not stop it (ADR 0019, decision 4).
 //
 // The steps are shell one-liners with fixed sleeps and exits, so the scenario
 // needs no toolchain. One WARDEN_CONFIG_DIR serves every call, so one key
@@ -141,17 +144,37 @@ func TestGoldenFleet_LanesShowEachStateAsItIsToday(t *testing.T) {
 		t.Errorf("a forge-style merge without a note: %d %s", code, out)
 	}
 
-	// Timed out on warden's own budget: the gate fails and writes no note.
-	// GAP (#545): the timings say `fail`, the same as an assertion failure;
-	// only the finding line says it timed out.
+	// Timed out on warden's own budget: the gate fails and writes no note,
+	// and the timings say timed_out, not fail (ADR 0019), in the printed table
+	// and in --timings-json.
 	overBudget := strings.Replace(strings.Replace(lanesBase, "slow: \"30s\"", "slow: \"1s\"", 1), "sleep 1", "sleep 5", 1)
 	l.commitFiles("slow over its budget", map[string]string{".warden.yaml": overBudget})
-	out, code = l.run("run", "pre-push", "--attest-only")
+	timingsJSON := filepath.Join(t.TempDir(), "timings.json")
+	out, code = l.run("run", "pre-push", "--attest-only", "--timings-json", timingsJSON)
 	if code != 1 || !strings.Contains(out, "timed out after 1s") || l.headHasNote() {
 		t.Fatalf("a step over its budget: %d note=%v\n%s", code, l.headHasNote(), out)
 	}
-	if got := timingLine(out, "slow"); got != "fail" {
-		t.Errorf("slow timing = %q; the #545 gap says fail. If this changed, update the scene and the docs:\n%s", got, out)
+	if got := timingLine(out, "slow"); got != "timed_out" {
+		t.Errorf("slow timing = %q, want timed_out:\n%s", got, out)
+	}
+	var doc struct {
+		Timings domain.RunTimings `json:"timings"`
+	}
+	data, err := os.ReadFile(timingsJSON)
+	if err != nil || json.Unmarshal(data, &doc) != nil {
+		t.Fatalf("--timings-json: %v\n%s", err, data)
+	}
+	found := false
+	for _, s := range doc.Timings.Steps {
+		if s.Step == "slow" {
+			found = true
+			if s.Status != domain.TimingTimedOut {
+				t.Errorf("--timings-json says %q for slow, want timed_out", s.Status)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("--timings-json has no entry for slow:\n%s", data)
 	}
 
 	// Timed out on the tool's own limit (go test's ten minutes): to warden

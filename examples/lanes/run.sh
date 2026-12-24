@@ -63,7 +63,7 @@ git checkout -q main
 git -c user.name=forge merge -q --no-ff --no-verify -m "Merge branch 'side'" side
 show warden verify --key "$KEY"
 
-scene "5. timed out on warden's budget: no note. GAP: the timings say 'fail', like an assertion failure"
+scene "5. timed out on warden's budget: no note; the timings say 'timed_out', not 'fail' (ADR 0019)"
 config "fast, unit, slow, mutation" "sleep 5" "1s"; commit "slow over its budget"
 show warden run pre-push --attest-only
 

@@ -15,12 +15,15 @@ type fakeStep struct {
 	status   domain.StepStatus
 	findings []domain.Finding
 	ran      bool
+	// sc is the step context the step was run with.
+	sc application.StepContext
 }
 
 func (s *fakeStep) Name() domain.StepName { return s.name }
 
-func (s *fakeStep) Run(_ context.Context, _ application.StepContext) (domain.StepResult, error) {
+func (s *fakeStep) Run(_ context.Context, sc application.StepContext) (domain.StepResult, error) {
 	s.ran = true
+	s.sc = sc
 	return domain.StepResult{Step: s.name, Status: s.status, Findings: s.findings, Summary: "ran"}, nil
 }
 

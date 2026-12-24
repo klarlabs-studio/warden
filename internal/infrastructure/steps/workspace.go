@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
@@ -146,12 +147,13 @@ func (s WorkspaceStep) runOne(ctx context.Context, sc application.StepContext, l
 		sc.OnOutput = func(line string) { parent("[" + label + "] " + line) }
 	}
 	if err := s.pool.acquire(ctx); err != nil {
-		return workspaceRun{res: shell.resultFor(ctx, sc, nil, err, false)}
+		// The budget may have ended while the command waited for a slot.
+		return workspaceRun{res: shell.resultFor(sc, nil, budgeted(sc, err, time.Now()), false)}
 	}
 	out, err, contended := shell.runIn(ctx, sc, sc.WorktreeDir, script)
 	s.pool.release()
 	note, err := splitCleanup(err)
-	return workspaceRun{res: shell.resultFor(ctx, sc, out, err, contended), cleanupNote: note}
+	return workspaceRun{res: shell.resultFor(sc, out, err, contended), cleanupNote: note}
 }
 
 // fold combines the commands' results into the step's one result.
@@ -176,6 +178,9 @@ func (s WorkspaceStep) fold(sc application.StepContext, sel *domain.WorkspaceSel
 			continue
 		}
 		res.Status = domain.StepFail
+		// The step's own budget stopped it if it stopped any of its commands
+		// (ADR 0019): the folded result carries the mark the timings read.
+		res.TimedOut = res.TimedOut || run.res.TimedOut
 		failingBlockers = append(failingBlockers, run.res.Blocker)
 		header := fmt.Sprintf("batch over %d workspace(s): %s", len(targets), strings.Join(workspacePaths(targets), ", "))
 		if mode == domain.WorkspaceModeEach {

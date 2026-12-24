@@ -282,3 +282,37 @@ per_workspace:
 		t.Fatalf("want 2 test.workspace records, got %d: %s", n, data)
 	}
 }
+
+// Review of ADR 0019: a per-workspace step that its own budget stopped reads
+// timed_out in the timings, not fail: the folded result carries the mark.
+func TestGoldenFleet_PerWorkspaceStepOverItsBudgetIsTimedOut(t *testing.T) {
+	r := newExecRepo(t, execConfig)
+	r.stage(map[string]string{
+		"packages/ui/index.ts": "export const ui = 2;\n",
+		".warden.yaml":         strings.Replace(execConfig, `'echo {workspace.path} >> "$LOG"'`, `'sleep 5'`, 1) + "timeouts:\n  test: \"1s\"\n",
+	})
+	timings := filepath.Join(r.t.TempDir(), "timings.json")
+	out, code := r.wardenEnv([]string{"LOG=" + r.log}, "run", "pre-commit", "--timings-json", timings)
+	if code != 1 || !strings.Contains(out, "timed out after 1s") {
+		t.Fatalf("a per-workspace step over its budget: %d\n%s", code, out)
+	}
+	var doc struct {
+		Timings domain.RunTimings `json:"timings"`
+	}
+	data, err := os.ReadFile(timings)
+	if err != nil || json.Unmarshal(data, &doc) != nil {
+		t.Fatalf("--timings-json: %v\n%s", err, data)
+	}
+	found := false
+	for _, s := range doc.Timings.Steps {
+		if s.Step == "test" {
+			found = true
+			if s.Status != domain.TimingTimedOut {
+				t.Errorf("--timings-json says %q for test, want timed_out", s.Status)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("--timings-json has no entry for test:\n%s", data)
+	}
+}

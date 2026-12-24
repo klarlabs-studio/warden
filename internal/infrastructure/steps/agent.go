@@ -70,11 +70,35 @@ func (s AgentStep) Run(ctx context.Context, sc application.StepContext) (domain.
 	}
 
 	out, err := s.invoke(ctx, command, sc)
+	err = budgeted(sc, err, time.Now())
 	var boundary *domain.AgentBoundaryObservation
 	if sc.AgentBoundary.Active() {
 		// The runner fills in isolation and the tree guard; the environment is
 		// the step's own observation.
 		boundary = &domain.AgentBoundaryObservation{EnvAllowlisted: sc.AgentBoundary.EnvAllowlist}
+	}
+	if stoppedByBudget(err) {
+		// The step's own budget ran out and ended the agent (ADR 0019): say
+		// so, as a shell step does, so the timings read timed_out. Decided
+		// from when the agent ended, never from the context afterwards. It is
+		// still a failure.
+		return domain.StepResult{
+			Step:   s.name,
+			Status: domain.StepFail,
+			Findings: []domain.Finding{{
+				Severity: domain.SeverityHigh,
+				Rule:     domain.RuleStepTimeout,
+				Message:  string(s.name) + " timed out after " + sc.Timeout.String(),
+				Why: "The step exceeded its configured timeout and was stopped, so the agent never reached a " +
+					"verdict about your change. Either the agent hangs, or the budget is too tight for this repo.",
+				Fix: &domain.Fix{Command: "# raise the budget in .warden.yaml, e.g. timeouts: { " +
+					string(s.name) + ": \"10m\" }"},
+			}},
+			Summary:       string(s.name) + " timed out",
+			TimedOut:      true,
+			AgentBoundary: boundary,
+			Agent:         sc.Agent,
+		}, nil
 	}
 	if err != nil {
 		// A genuinely failed agent run (after retries) is reported as a finding

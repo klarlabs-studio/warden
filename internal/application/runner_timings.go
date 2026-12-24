@@ -147,6 +147,9 @@ func (t *timingRecorder) stepTiming(step domain.StepName, batch int) domain.Step
 	d := domain.DurationMillis(sp.start, sp.end)
 	if sp.hasResult {
 		st.Status = domain.TimingStatus(sp.result.Status)
+		if st.Status == domain.TimingFail && sp.result.TimedOut {
+			st.Status = domain.TimingTimedOut // ADR 0019: still a failure, named
+		}
 		st.Outcome = sp.result.ObservedOutcome()
 		if st.Outcome == domain.StepAdvisory {
 			st.Status = domain.TimingAdvisory

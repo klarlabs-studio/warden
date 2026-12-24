@@ -68,6 +68,12 @@ type StepContext struct {
 	// Timeout is the step's max run duration; zero means no limit. A step that
 	// exceeds it has its context cancelled and fails.
 	Timeout time.Duration
+	// Budget is when the step's own timeout runs out, as the executor applied
+	// it; zero when none (ADR 0019). BudgetCutByCaller is set when a deadline
+	// of the caller's ends at or before it: an expiry is then the caller's,
+	// never the step's own.
+	Budget            time.Time
+	BudgetCutByCaller bool
 	// Commands maps shell-backed steps (lint, test) to their command line.
 	Commands map[string]string
 	// Diagnostics is the repo-relative SARIF file this step's command
@@ -172,4 +178,14 @@ type PredictionCache interface {
 	// Record saves a pass and returns when it was recorded (its expiry is
 	// that time plus domain.PredictionTTL); false when nothing was saved.
 	Record(domain.StepName, string, domain.ExecutionContract) (time.Time, bool)
+}
+
+// StoppedByBudget reports whether a command that failed and ended at ended was
+// stopped by the step's own budget (ADR 0019): it ended only once that budget
+// had run out, and no deadline of the caller's came first. It is decided from
+// when the command ended, never from the context afterwards, so a command
+// that failed by itself just before the deadline is not read as stopped by
+// it. The one source for the step's "timed out" line and its timing status.
+func (sc StepContext) StoppedByBudget(ended time.Time) bool {
+	return !sc.Budget.IsZero() && !sc.BudgetCutByCaller && !ended.Before(sc.Budget)
 }

@@ -75,7 +75,7 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 	out, observed, err, contended := s.runInObserved(ctx, sc, sc.WorktreeDir, command)
 	ended := time.Now()
 	cleanupNote, err := splitCleanup(err)
-	res := s.resultFor(ctx, sc, out, err, contended)
+	res := s.resultFor(sc, out, err, contended)
 	// Kept for an advisory step's summary; bounded, since every command step
 	// carries it to the end of the run.
 	res.Output = keepEnds(string(out), keptOutputLimit)
@@ -183,7 +183,7 @@ func silentFailureWhy(err error) string {
 // interpretation (see SecurityScanStep) can still fall back to exactly this
 // behavior when its own interpretation is unavailable — one definition of what
 // a failing command means, not two that can drift.
-func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, out []byte, err error, contended bool) domain.StepResult {
+func (s ShellStep) resultFor(sc application.StepContext, out []byte, err error, contended bool) domain.StepResult {
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		summary := string(s.name) + " failed"
@@ -195,17 +195,18 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 		// out of English.
 		var rule, why string
 		var fix *domain.Fix
+		timedOut := stoppedByBudget(err)
 		envFail, missingToolchain := detectEnvFailure(string(out), sc.WorktreeDir)
 		switch {
-		// A cancelled context means the per-step timeout fired: say so plainly,
-		// since the command's own output rarely explains a kill.
-		case ctx.Err() == context.DeadlineExceeded:
+		// The step's own budget stopped the command: say so plainly, since the
+		// command's own output rarely explains a kill.
+		case timedOut:
 			msg = string(s.name) + " timed out after " + sc.Timeout.String()
 			if trimmed := strings.TrimSpace(string(out)); trimmed != "" {
 				msg += "\n" + trimmed
 			}
 			summary = string(s.name) + " timed out"
-			rule = "step/timeout"
+			rule = domain.RuleStepTimeout
 			why = "The step exceeded its configured timeout and was killed, so it never reached a " +
 				"verdict about your change. Either the command genuinely hangs, or the budget is " +
 				"too tight for this repo."
@@ -308,6 +309,7 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 			}},
 			Summary:  summary,
 			Blocker:  blocker,
+			TimedOut: timedOut,
 			ExitCode: exitCode(err),
 			Signal:   signalOf(err),
 			// The command's own result, unless it never got to run because
@@ -372,12 +374,14 @@ func (s ShellStep) runInObserved(ctx context.Context, sc application.StepContext
 			proc.Isolate(cmd)
 			out, err = runCaptured(cmd, sc)
 		}
+		err = budgeted(sc, err, time.Now())
+		afterCommand()
 		if err == nil || !isContention(string(out)) {
 			return out, observed, err, false
 		}
 		// A cancelled/timed-out context must surface as itself, not as contention.
 		if ctx.Err() != nil || time.Now().After(deadline) {
-			return out, observed, err, ctx.Err() == nil
+			return out, observed, budgeted(sc, err, time.Now()), ctx.Err() == nil
 		}
 		if attempt == 0 && sc.OnOutput != nil {
 			// Say why the step appears to hang — once, not on every retry.
@@ -385,7 +389,9 @@ func (s ShellStep) runInObserved(ctx context.Context, sc application.StepContext
 		}
 		select {
 		case <-ctx.Done():
-			return out, observed, err, false
+			// The budget may have ended during the wait: the step was then
+			// stopped by it, whatever the last attempt said.
+			return out, observed, budgeted(sc, err, time.Now()), false
 		case <-time.After(contentionPoll):
 		}
 	}
@@ -487,3 +493,34 @@ func (s ShellStep) reportShortfalls(sc application.StepContext, res *domain.Step
 		sc.OnOutput("warden: " + string(s.name) + " container bounds " + line)
 	}
 }
+
+// budgetKill is a command error that the step's own budget caused: the
+// command ended only once that budget had run out (ADR 0019).
+type budgetKill struct{ err error }
+
+// budgeted marks err as the step's own budget's doing when that budget had
+// run out by ended, the moment the step stopped trying (ADR 0019). It is the
+// one place a step's error becomes a timeout: after its command, during a
+// wait for a lock, during a wait for a workspace slot, and for an agent. A
+// deadline of the caller's or a plain cancel is left as it is
+// (StepContext.StoppedByBudget).
+func budgeted(sc application.StepContext, err error, ended time.Time) error {
+	var kill *budgetKill
+	if err == nil || errors.As(err, &kill) || !sc.StoppedByBudget(ended) {
+		return err
+	}
+	return &budgetKill{err: err}
+}
+
+// stoppedByBudget reports whether budgeted marked err.
+func stoppedByBudget(err error) bool {
+	var kill *budgetKill
+	return errors.As(err, &kill)
+}
+
+func (b *budgetKill) Error() string { return b.err.Error() }
+func (b *budgetKill) Unwrap() error { return b.err }
+
+// afterCommand runs right after a step's command ends and its budget is
+// judged. Tests use it to let the deadline pass before the result is built.
+var afterCommand = func() {}

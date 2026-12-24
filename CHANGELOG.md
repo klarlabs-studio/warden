@@ -6,6 +6,29 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A step warden stopped because its `timeouts:` budget ran out reads
+  `timed_out` in the timings instead of `fail`: in the printed table, in
+  `--timings-json` and in a note's timings (ADR 0019, #545). It is still a
+  failure: the gate fails and writes no note, exactly as before; only the
+  name of the outcome changes. A tool's own time limit (go test's ten
+  minutes) is a plain non-zero exit to warden and stays `fail`. This holds
+  for agent steps too: an agent stopped by its budget now says "review
+  timed out after N" instead of "review agent (…) failed: context deadline
+  exceeded", while an agent that fails by itself stays a plain failure. A runner
+  that records timings can now count timeouts per step and tell a machine
+  that is too slow from a broken change.
+
+  **Upgrade notes.** `timed_out` is a new value of an existing field: no
+  configuration key, no new field, and the note's signed payload is
+  unchanged. Wardens from 0.49.0 keep the word when they read a note, and
+  its timings signature still verifies. kiln releases before 0.15.0 do not
+  read warden's timings at all; a kiln built from main between kiln#192
+  and kiln#358 drops the whole timings document on a status it does not
+  know; from 0.15.0 kiln records `timed_out`. This change is released only
+  after kiln v0.15.0 is on the boxes.
+
 ### Added
 
 - `examples/lanes/run.sh` and a README section, "Fast, required and

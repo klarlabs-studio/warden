@@ -129,6 +129,10 @@ var blockerReasons = map[Blocker]string{
 // BlockerNone (where there is nothing to explain — the step ran).
 func (b Blocker) Reason() string { return blockerReasons[b] }
 
+// RuleStepTimeout is the finding rule a step gets when warden stopped it
+// because its timeouts: budget ran out.
+const RuleStepTimeout = "step/timeout"
+
 // StepResult is the normalized outcome of running one step, whether native or
 // subprocess-backed.
 type StepResult struct {
@@ -187,6 +191,13 @@ type StepResult struct {
 	// observation, not the configured value: strict@3 signs it (see
 	// Run.StepDeadlines).
 	Deadline time.Duration
+	// TimedOut reports that the step's own budget stopped it (ADR 0019): set
+	// by warden's step code from StepContext.StoppedByBudget at the moment
+	// its command ended, never from a finding, so a tool's own report (a
+	// SARIF ruleId, a custom step's rule) cannot claim it. The step's "timed
+	// out" line, the advisory ending and the timing status all read it.
+	// Local only, like ExitCode.
+	TimedOut bool `json:"-"`
 	// ExitCode is the command's exit status when a command step failed with
 	// one; zero otherwise. Local output only (an advisory step's summary,
 	// ADR 0017), so it is kept off every wire format.

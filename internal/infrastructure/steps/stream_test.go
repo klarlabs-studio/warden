@@ -91,7 +91,8 @@ func TestShellStep_TimeoutReported(t *testing.T) {
 	sc := application.StepContext{
 		WorktreeDir: t.TempDir(),
 		Commands:    map[string]string{"test": "sleep 5"},
-		Timeout:     50 * time.Millisecond, // used only for the message string
+		Timeout:     50 * time.Millisecond,
+		Budget:      time.Now().Add(50 * time.Millisecond), // as the executor sets it
 	}
 	res, err := NewShellStep(domain.StepTest, "test").Run(ctx, sc)
 	if err != nil {
@@ -100,7 +101,59 @@ func TestShellStep_TimeoutReported(t *testing.T) {
 	if res.Status != domain.StepFail {
 		t.Fatalf("status = %s, want fail on timeout", res.Status)
 	}
-	if len(res.Findings) != 1 || !strings.Contains(res.Findings[0].Message, "timed out") {
-		t.Errorf("expected a timeout finding, got %+v", res.Findings)
+	if !res.TimedOut || len(res.Findings) != 1 || !strings.Contains(res.Findings[0].Message, "timed out") {
+		t.Errorf("expected a timeout, marked and said: %+v", res)
+	}
+}
+
+// Review of ADR 0019: a command that failed by itself just before its
+// deadline is no timeout, even when the deadline passes before the result is
+// built: neither the mark nor the line says so.
+func TestShellStep_AFailureJustBeforeTheDeadlineIsNoTimeout(t *testing.T) {
+	const budget = 300 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	sc := application.StepContext{
+		WorktreeDir: t.TempDir(),
+		Commands:    map[string]string{"test": "echo nope; exit 1"},
+		Timeout:     budget,
+		Budget:      time.Now().Add(budget),
+	}
+	orig := afterCommand
+	afterCommand = func() { time.Sleep(budget + 100*time.Millisecond) } // the deadline passes in between
+	t.Cleanup(func() { afterCommand = orig })
+	res, err := NewShellStep(domain.StepTest, "test").Run(ctx, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TimedOut {
+		t.Error("marked as stopped by its budget")
+	}
+	if strings.Contains(res.Findings[0].Message, "timed out") {
+		t.Errorf("the line says timed out: %q", res.Findings[0].Message)
+	}
+}
+
+// Review of ADR 0019: a deadline of the caller's that ends first is not the
+// step's own budget: neither the mark nor the line says timed out.
+func TestShellStep_ACallersDeadlineIsNoTimeout(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	sc := application.StepContext{
+		WorktreeDir:       t.TempDir(),
+		Commands:          map[string]string{"test": "sleep 5"},
+		Timeout:           5 * time.Minute,
+		Budget:            time.Now().Add(5 * time.Minute),
+		BudgetCutByCaller: true,
+	}
+	res, err := NewShellStep(domain.StepTest, "test").Run(ctx, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TimedOut {
+		t.Error("marked as stopped by its own budget")
+	}
+	if strings.Contains(res.Findings[0].Message, "timed out") {
+		t.Errorf("the line says timed out: %q", res.Findings[0].Message)
 	}
 }

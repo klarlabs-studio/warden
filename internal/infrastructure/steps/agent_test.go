@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
@@ -249,5 +250,56 @@ func TestAgentStep_ExitZeroIsNotAPass(t *testing.T) {
 		if res.Summary != want || strings.Contains(res.Summary, "passed") {
 			t.Errorf("summary = %q, want %q", res.Summary, want)
 		}
+	}
+}
+
+// ADR 0019, option A: an agent step warden stopped because its budget ran out
+// is named so, like a shell step: a step/timeout finding, which the timings
+// read as timed_out. It still fails.
+func TestAgentStep_StoppedByItsBudgetIsATimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("command assumes a POSIX shell")
+	}
+	const budget = 300 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), budget) // as the executor applies it
+	defer cancel()
+	res, err := NewAgentStep(domain.StepReview, "review").Run(ctx, application.StepContext{
+		WorktreeDir:  t.TempDir(),
+		Agent:        "faux",
+		AgentCommand: "sleep 5",
+		Timeout:      budget,
+		Budget:       time.Now().Add(budget), // as the executor sets it
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.StepFail || !res.TimedOut {
+		t.Fatalf("result %+v: want a failed step stopped by its budget", res)
+	}
+	if !strings.Contains(res.Findings[0].Message, "review timed out after 300ms") {
+		t.Errorf("message %q does not say it timed out", res.Findings[0].Message)
+	}
+}
+
+// The opposite case: an agent that fails by itself, with its budget not yet
+// spent, is a failure and no timeout, however close the deadline.
+func TestAgentStep_FailingBeforeTheDeadlineIsNoTimeout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("command assumes a POSIX shell")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := NewAgentStep(domain.StepReview, "review").Run(ctx, application.StepContext{
+		WorktreeDir:  t.TempDir(),
+		Agent:        "faux",
+		AgentCommand: "sleep 0.2; exit 1",
+		Timeout:      5 * time.Second,
+		Budget:       time.Now().Add(5 * time.Second),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.StepFail || res.TimedOut {
+		t.Errorf("result %+v: want a plain failure, not a timeout", res)
 	}
 }

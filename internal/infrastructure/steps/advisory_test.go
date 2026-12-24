@@ -35,8 +35,13 @@ func TestAdvisoryStep(t *testing.T) {
 		Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: "unchecked error"}},
 	}
 	timedOut := domain.StepResult{
-		Step: domain.StepReview, Status: domain.StepFail, Summary: "review timed out", CommandVerdict: true,
+		Step: domain.StepReview, Status: domain.StepFail, Summary: "review timed out", CommandVerdict: true, TimedOut: true,
 		Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: "review timed out after 1s", Rule: "step/timeout"}},
+	}
+	// A tool's own report that only names the rule is not warden's kill.
+	ruleOnly := domain.StepResult{
+		Step: domain.StepReview, Status: domain.StepFail, Summary: "review failed", CommandVerdict: true,
+		Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: "from a SARIF report", Rule: "step/timeout"}},
 	}
 	passing := domain.StepResult{
 		Step: domain.StepReview, Status: domain.StepPass, Summary: "review passed",
@@ -57,6 +62,7 @@ func TestAdvisoryStep(t *testing.T) {
 		{"a missing program is shown and passes the gate", failing, []string{"review: did not run (missing toolchain), advisory", "a.go:3 unchecked error"}, "passed"},
 		{"a failing exit is shown with its status", exited, []string{"review: exit 1, advisory", "unchecked error"}, "passed"},
 		{"a time-out", timedOut, []string{"review: timed out, advisory"}, "passed"},
+		{"a rule name alone is no time-out", ruleOnly, []string{"review: failed without an exit status, advisory"}, "timed out"},
 		{"exit 0 is not reported as passed, and its output is shown", passing, []string{"review: exit 0, advisory", "low b.go:7 a smaller finding"}, "passed"},
 		{"a staged prediction did not run now", predicted, []string{"review: exit 0 on an earlier run (cached, not run now), advisory"}, "passed"},
 		{"nor did a cache hit", cached, []string{"review: exit 0 on an earlier run (cached, not run now), advisory"}, "passed"},
