@@ -87,8 +87,13 @@ func (r *Repository) CheckReadable() error {
 // HooksDeprecation is the notice for a .warden.yaml that sets hooks: (#474).
 const HooksDeprecation = "`hooks:` in .warden.yaml is deprecated and has no effect: hooks are installed per clone with `warden init --hooks` and `warden hooks enable|disable`. Remove the key; a later minor release will stop accepting it (#474)."
 
-// Deprecations names the deprecated keys the repository's own .warden.yaml
-// sets, as notices to show the user. The key counts whatever its value: an
+// PrePushPrefixIgnored is the notice for a .warden.yaml that sets
+// pre_push_prefix: (#542).
+const PrePushPrefixIgnored = "`pre_push_prefix:` in .warden.yaml is ignored: a repository cannot choose what wraps its own gate. It is a user setting, in config.yaml in warden's user config directory (#542)."
+
+// Deprecations names the keys the repository's own .warden.yaml sets that
+// have no effect (a deprecated one, or one only the user may set), as notices
+// to show the user. The key counts whatever its value: an
 // empty or all-false hooks: is as inert as any other. A file that cannot be
 // read or parsed reports nothing here; loading it reports why.
 func (r *Repository) Deprecations() []string {
@@ -100,10 +105,14 @@ func (r *Repository) Deprecations() []string {
 	if yaml.Unmarshal(data, &doc) != nil || len(doc.Content) == 0 {
 		return nil
 	}
+	var notes []string
 	if mapValue(doc.Content[0], "hooks") != nil {
-		return []string{HooksDeprecation}
+		notes = append(notes, HooksDeprecation)
 	}
-	return nil
+	if mapValue(doc.Content[0], "pre_push_prefix") != nil {
+		notes = append(notes, PrePushPrefixIgnored)
+	}
+	return notes
 }
 
 // maxExtends bounds the extends chain so a misconfiguration can't loop forever.

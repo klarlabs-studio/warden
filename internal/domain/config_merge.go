@@ -117,6 +117,8 @@ func (c Config) OverlayOnto(base Config) Config {
 	}
 	// Extends is resolved by the loader; the merged result no longer extends.
 	out.Extends = ""
+	// pre_push_prefix is ignored wherever a repository sets it (#542).
+	out.PrePushPrefix = nil
 	return out
 }
 

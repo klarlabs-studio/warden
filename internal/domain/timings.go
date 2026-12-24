@@ -108,6 +108,10 @@ type TimingsReport struct {
 	// CommitSHA is the commit the run's note attests, when it wrote one.
 	CommitSHA string      `json:"commit_sha,omitempty"`
 	Timings   *RunTimings `json:"timings"`
+	// QueuedMS is how long the gate waited for the user's gate prefix before
+	// its steps started (#542). It is not part of Timings (validation), and
+	// never in a note. Absent when there was no prefix: additive, so v1.
+	QueuedMS *int64 `json:"queued_ms,omitempty"`
 }
 
 // FormatTimingInstant renders an instant in UTC with millisecond precision,

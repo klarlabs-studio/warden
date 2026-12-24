@@ -37,6 +37,13 @@ type Config struct {
 
 	Hooks HookConfig `yaml:"hooks"`
 
+	// PrePushPrefix is accepted and IGNORED (#542). The gate prefix is the
+	// user's own setting, in warden's per-user configuration: a repository
+	// must not choose what wraps its own gate. The key is read so a file that
+	// names it still loads, and the user is told once that it has no effect.
+	// Kept out of every digest (json:"-") and never written back (omitempty).
+	PrePushPrefix any `yaml:"pre_push_prefix,omitempty" json:"-"`
+
 	Execution ExecutionConfig `yaml:"execution"`
 
 	// Commands maps a built-in shell-backed step to the command it runs.

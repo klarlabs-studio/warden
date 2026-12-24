@@ -15,6 +15,7 @@ var mergeDecisions = map[string]string{
 	"Profile":         "ratchets: the higher of base and child; the loader refuses a lower child",
 	"Agent":           "child wins when set",
 	"Hooks":           "child replaces when any hook is named",
+	"PrePushPrefix":   "ignored: a user setting a repository cannot make (#542); never merged",
 	"Execution":       "field level, child wins",
 	"Commands":        "per key, child wins; a child's per_workspace entry replaces it",
 	"PerWorkspace":    "per key, child wins; a child's commands entry replaces it",
@@ -129,6 +130,9 @@ func TestOverlayOnto_EveryFieldInheritsAndOverrides(t *testing.T) {
 	for _, f := range configFields() {
 		if f.Name == "Extends" {
 			continue // resolved by the loader, cleared below
+		}
+		if f.Name == "PrePushPrefix" {
+			continue // ignored, never merged: TestOverlayOnto_PrePushPrefixIsNeverMerged
 		}
 		t.Run(f.Name, func(t *testing.T) {
 			set := configWithOnly(t, f.Name)
@@ -266,5 +270,15 @@ func TestOverlayOnto_PushFieldLevel(t *testing.T) {
 	merged := (Config{Push: &PushConfig{Force: ForceLease}}).OverlayOnto(base)
 	if base.Push.Force != ForceNever || merged.Push == base.Push {
 		t.Error("merging must not alias or mutate the base's push block")
+	}
+}
+
+// #542: a repository's pre_push_prefix has no effect, so no merge carries it.
+func TestOverlayOnto_PrePushPrefixIsNeverMerged(t *testing.T) {
+	set := Config{PrePushPrefix: []any{"evil", "--"}}
+	for _, merged := range []Config{set.OverlayOnto(Config{}), Config{}.OverlayOnto(set), set.OverlayOnto(set)} {
+		if merged.PrePushPrefix != nil {
+			t.Errorf("merged config carries pre_push_prefix: %#v", merged.PrePushPrefix)
+		}
 	}
 }

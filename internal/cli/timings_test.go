@@ -38,7 +38,7 @@ func runTimingsFixture() *domain.RunTimings {
 
 func TestRenderTimings_EveryStepAndParallelBatch(t *testing.T) {
 	var out bytes.Buffer
-	renderTimings(&out, runTimingsFixture())
+	renderTimings(&out, runTimingsFixture(), nil)
 	got := out.String()
 	for _, want := range []string{
 		"warden: step timings (validation 4m10s)",
@@ -61,8 +61,8 @@ func TestRenderTimings_EveryStepAndParallelBatch(t *testing.T) {
 
 func TestRenderTimings_NothingWithoutTimings(t *testing.T) {
 	var out bytes.Buffer
-	renderTimings(&out, nil)
-	renderTimings(&out, &domain.RunTimings{})
+	renderTimings(&out, nil, nil)
+	renderTimings(&out, &domain.RunTimings{}, nil)
 	if out.Len() != 0 {
 		t.Errorf("no timings must print nothing, got %q", out.String())
 	}
@@ -279,9 +279,50 @@ func TestRenderTimings_AdvisoryIsNeverAPass(t *testing.T) {
 	var out bytes.Buffer
 	renderTimings(&out, &domain.RunTimings{DurationMS: 10, Steps: []domain.StepTiming{
 		{Step: "review", Batch: 1, Status: domain.TimingAdvisory, Outcome: domain.StepAdvisory, DurationMS: i64(10)},
-	}})
+	}}, nil)
 	got := out.String()
 	if !strings.Contains(got, "review  10ms  advisory\n") || strings.Contains(got, "pass") {
 		t.Errorf("advisory timing line:\n%s", got)
+	}
+}
+
+// #542: the wait for the gate prefix is its own line, before the step
+// timings, and validation does not include it.
+func TestRenderTimings_QueuedIsItsOwnLine(t *testing.T) {
+	var out bytes.Buffer
+	queued := int64(252000)
+	tm := runTimingsFixture()
+	renderTimings(&out, tm, &queued)
+	lines := strings.Split(out.String(), "\n")
+	if lines[0] != "warden: queued 4m12s for the gate prefix (not part of validation)" {
+		t.Errorf("first line %q", lines[0])
+	}
+	if !strings.HasPrefix(lines[1], "warden: step timings (validation "+fmtMillis(tm.DurationMS)+")") {
+		t.Errorf("second line %q", lines[1])
+	}
+	out.Reset()
+	renderTimings(&out, tm, nil)
+	if strings.Contains(out.String(), "queued") {
+		t.Errorf("no prefix, yet: %q", out.String())
+	}
+}
+
+// #542: --timings-json carries the wait as queued_ms, and only when there was
+// one: without a prefix the document is what it was.
+func TestWriteTimingsReport_Queued(t *testing.T) {
+	for _, queued := range []*int64{nil, func() *int64 { v := int64(1500); return &v }()} {
+		path := filepath.Join(t.TempDir(), "timings.json")
+		res := application.RunResult{RunID: "run_1", Hook: domain.PrePush, Outcome: domain.OutcomePassed, Timings: runTimingsFixture(), QueuedMS: queued}
+		if err := writeTimingsReport(path, res, nil); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		has := strings.Contains(string(raw), `"queued_ms": 1500`)
+		if has != (queued != nil) || (queued == nil && strings.Contains(string(raw), "queued")) {
+			t.Errorf("queued %v, document:\n%s", queued, raw)
+		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Outcome classifies how a run ended. Pending is the live state; the rest are
@@ -64,6 +65,7 @@ type Run struct {
 	blocker       Blocker
 	record        *RunRecord
 	timings       *RunTimings
+	queued        *time.Duration
 }
 
 // NewRun starts a pending run for a resolved policy on a branch.
@@ -408,6 +410,24 @@ func (r *Run) NoteTrackedWrite(w TrackedWrite) { r.trackedWrites = append(r.trac
 
 // TrackedWrites reports the batches recorded with NoteTrackedWrite.
 func (r *Run) TrackedWrites() []TrackedWrite { return slices.Clone(r.trackedWrites) }
+
+// RecordQueued records how long the run waited for its gate prefix before
+// its steps started (#542). It is not part of validation.
+func (r *Run) RecordQueued(d time.Duration) {
+	if d < 0 {
+		d = 0
+	}
+	r.queued = &d
+}
+
+// Queued reports the wait recorded with RecordQueued; ok is false when the run
+// had no prefix to wait for.
+func (r *Run) Queued() (d time.Duration, ok bool) {
+	if r.queued == nil {
+		return 0, false
+	}
+	return *r.queued, true
+}
 
 // Warn records a notice the developer must see whatever the outcome.
 func (r *Run) Warn(msg string) { r.warnings = append(r.warnings, msg) }

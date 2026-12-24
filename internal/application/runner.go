@@ -115,6 +115,10 @@ type RunResult struct {
 	// infrastructure failure still says where its time went. Nil when
 	// validation did not start.
 	Timings *domain.RunTimings
+	// QueuedMS is how long the gate waited for the user's gate prefix before
+	// its steps started (#542), outside Timings' validation. Nil when there was
+	// no prefix to wait for.
+	QueuedMS *int64
 	// TimingsUnsigned, when set, says why the note's timings were written
 	// unsigned under a signed record (see Runner.signTimings). A notice, not a
 	// warning: nothing about the run or its note is degraded.
@@ -186,7 +190,10 @@ type Runner struct {
 	// StepLogs is optional: when set, a failed step's complete output is kept
 	// in an owner-only file for a local run (#531). Nil keeps none.
 	StepLogs StepLogStore
-	Settings Settings
+	// GateQueue, when set, is the user's gate prefix (#542): the pre-push
+	// gate's steps wait for it. Nil means none, and nothing changes.
+	GateQueue GateQueue
+	Settings  Settings
 	// Now and NewID are injected for deterministic tests.
 	Now   func() time.Time
 	NewID func() string
@@ -713,7 +720,15 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// this machine's own signer.
 	sels := newWorkspaceSelections()
 	sels.trustedKeys = cfg.TrustedKeys
+	// The user's gate prefix (#542) admits the steps and is let go when they
+	// are over: it never runs them, and nothing it does decides the result.
+	release, err := r.enterGateQueue(ctx, run, sc.AttestOnly)
+	if err != nil {
+		return RunResult{}, err
+	}
+	defer release()
 	kernel, err := r.runValidation(ctx, run, resolved, sc, push, wt, sels)
+	release()
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -1056,6 +1071,7 @@ func (r *Runner) result(run *domain.Run, patch string) RunResult {
 	return RunResult{
 		RunID:       string(run.ID()),
 		Timings:     run.Timings(),
+		QueuedMS:    queuedMillis(run),
 		ReusedSteps: run.ExecutionReuses(),
 		StepNotes:   run.StepNotes(),
 		StepLabels:  run.StepLabels(),
