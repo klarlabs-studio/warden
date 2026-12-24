@@ -81,3 +81,15 @@ func TestGateQueueFor_UnusableSaysWhy(t *testing.T) {
 		})
 	}
 }
+
+// #546: the user's cancel statuses reach the prefix unchanged.
+func TestGateQueueFor_PassesTheCancelExits(t *testing.T) {
+	q := gateQueueFor(userConfig(t, "pre_push_prefix: [queue-tool, --]\npre_push_prefix_cancel_exits: [9]\n"), "/usr/local/bin/warden", false, nil)
+	p, ok := q.(*gateprefix.Prefix)
+	if !ok {
+		t.Fatalf("queue is %T", q)
+	}
+	if !slices.Equal(p.CancelExits, []int{9}) {
+		t.Errorf("cancel exits %v, want [9]", p.CancelExits)
+	}
+}

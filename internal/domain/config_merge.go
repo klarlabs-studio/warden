@@ -119,6 +119,7 @@ func (c Config) OverlayOnto(base Config) Config {
 	out.Extends = ""
 	// pre_push_prefix is ignored wherever a repository sets it (#542).
 	out.PrePushPrefix = nil
+	out.PrePushPrefixCancelExits = nil
 	return out
 }
 

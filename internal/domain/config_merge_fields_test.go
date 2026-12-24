@@ -11,41 +11,42 @@ import (
 // inherits through `extends:` — the omission that once let a child's signing,
 // forge, agent_trace, status and push blocks vanish without a trace.
 var mergeDecisions = map[string]string{
-	"Extends":         "resolved by the loader; cleared in the result",
-	"Profile":         "ratchets: the higher of base and child; the loader refuses a lower child",
-	"Agent":           "child wins when set",
-	"Hooks":           "child replaces when any hook is named",
-	"PrePushPrefix":   "ignored: a user setting a repository cannot make (#542); never merged",
-	"Execution":       "field level, child wins",
-	"Commands":        "per key, child wins; a child's per_workspace entry replaces it",
-	"PerWorkspace":    "per key, child wins; a child's commands entry replaces it",
-	"Workspaces":      "field level, child wins; global unions",
-	"Timeouts":        "per key, child wins",
-	"Cache":           "per key, child wins",
-	"PredictiveCache": "child replaces when set",
-	"Diagnostics":     "per key, child wins",
-	"SymlinkDeps":     "child wins when set",
-	"MaterializeDeps": "child replaces when set (deprecated)",
-	"Writes":          "union",
-	"CommitScoped":    "union",
-	"TreeSafe":        "child replaces when set",
-	"Advisory":        "child replaces when set",
-	"AgentCommands":   "per key, child wins",
-	"Steps":           "per hook union",
-	"Parallel":        "child wins when set",
-	"Notify":          "child wins when set",
-	"NotifyAfter":     "child wins when set",
-	"Risk":            "field level, child wins",
-	"SecurityScan":    "field level; mode cannot weaken",
-	"PR":              "child replaces when set",
-	"Status":          "field level, child wins",
-	"Push":            "field level, child wins",
-	"TrustedKeys":     "union",
-	"RetiredKeys":     "union by key; the base bound wins",
-	"Forge":           "field level, child wins (accept_authored included)",
-	"Signing":         "field level, child wins; required only ratchets up",
-	"AgentTrace":      "field level, child wins; required only ratchets up",
-	"Rules":           "base then child",
+	"Extends":                  "resolved by the loader; cleared in the result",
+	"Profile":                  "ratchets: the higher of base and child; the loader refuses a lower child",
+	"Agent":                    "child wins when set",
+	"Hooks":                    "child replaces when any hook is named",
+	"PrePushPrefix":            "ignored: a user setting a repository cannot make (#542); never merged",
+	"PrePushPrefixCancelExits": "ignored: a user setting a repository cannot make (#546); never merged",
+	"Execution":                "field level, child wins",
+	"Commands":                 "per key, child wins; a child's per_workspace entry replaces it",
+	"PerWorkspace":             "per key, child wins; a child's commands entry replaces it",
+	"Workspaces":               "field level, child wins; global unions",
+	"Timeouts":                 "per key, child wins",
+	"Cache":                    "per key, child wins",
+	"PredictiveCache":          "child replaces when set",
+	"Diagnostics":              "per key, child wins",
+	"SymlinkDeps":              "child wins when set",
+	"MaterializeDeps":          "child replaces when set (deprecated)",
+	"Writes":                   "union",
+	"CommitScoped":             "union",
+	"TreeSafe":                 "child replaces when set",
+	"Advisory":                 "child replaces when set",
+	"AgentCommands":            "per key, child wins",
+	"Steps":                    "per hook union",
+	"Parallel":                 "child wins when set",
+	"Notify":                   "child wins when set",
+	"NotifyAfter":              "child wins when set",
+	"Risk":                     "field level, child wins",
+	"SecurityScan":             "field level; mode cannot weaken",
+	"PR":                       "child replaces when set",
+	"Status":                   "field level, child wins",
+	"Push":                     "field level, child wins",
+	"TrustedKeys":              "union",
+	"RetiredKeys":              "union by key; the base bound wins",
+	"Forge":                    "field level, child wins (accept_authored included)",
+	"Signing":                  "field level, child wins; required only ratchets up",
+	"AgentTrace":               "field level, child wins; required only ratchets up",
+	"Rules":                    "base then child",
 }
 
 func TestOverlayOnto_EveryConfigFieldHasAMergeDecision(t *testing.T) {
@@ -132,6 +133,9 @@ func TestOverlayOnto_EveryFieldInheritsAndOverrides(t *testing.T) {
 			continue // resolved by the loader, cleared below
 		}
 		if f.Name == "PrePushPrefix" {
+			continue // ignored, never merged: TestOverlayOnto_PrePushPrefixIsNeverMerged
+		}
+		if f.Name == "PrePushPrefixCancelExits" {
 			continue // ignored, never merged: TestOverlayOnto_PrePushPrefixIsNeverMerged
 		}
 		t.Run(f.Name, func(t *testing.T) {
@@ -275,10 +279,13 @@ func TestOverlayOnto_PushFieldLevel(t *testing.T) {
 
 // #542: a repository's pre_push_prefix has no effect, so no merge carries it.
 func TestOverlayOnto_PrePushPrefixIsNeverMerged(t *testing.T) {
-	set := Config{PrePushPrefix: []any{"evil", "--"}}
+	set := Config{PrePushPrefix: []any{"evil", "--"}, PrePushPrefixCancelExits: []any{9}}
 	for _, merged := range []Config{set.OverlayOnto(Config{}), Config{}.OverlayOnto(set), set.OverlayOnto(set)} {
 		if merged.PrePushPrefix != nil {
 			t.Errorf("merged config carries pre_push_prefix: %#v", merged.PrePushPrefix)
+		}
+		if merged.PrePushPrefixCancelExits != nil {
+			t.Errorf("merged config carries pre_push_prefix_cancel_exits: %#v", merged.PrePushPrefixCancelExits)
 		}
 	}
 }

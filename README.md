@@ -1714,6 +1714,39 @@ warden: gate prefix ended before the gate finished (exit 137); the gate's result
 - The wait is shown apart from validation, and is in `--timings-json` as
   `queued_ms`. It is never written into a note.
 
+**A wait the queue cancels.** Many queue programs let an operator cancel a
+waiting entry, to let an urgent job go first, and then exit with a status
+of their own. Without more, warden takes that as a failed prefix and runs the
+gate at once, outside the queue: the opposite of what the cancel was for.
+Name the statuses that mean "cancelled" (your program's documentation lists
+them):
+
+```yaml
+pre_push_prefix: [queue-tool, wait, --]
+pre_push_prefix_cancel_exits: [9]
+```
+
+If the prefix ends with a listed status **before** it let its command run,
+no step starts, no note is written, and the push fails, as Ctrl-C would end
+it:
+
+```
+warden: gate prefix cancelled (exit 9); no gate ran, push again to requeue
+```
+
+- Push again to queue again.
+- Only a plain exit status counts. A prefix killed by a signal, and every
+  status you did not list, still runs the gate without the prefix.
+- Once the prefix let its command run, the gate is admitted. A listed status
+  after that, even one that comes before warden looked, is the prefix's end,
+  not a cancel: the gate runs and its result is its own.
+- Whole numbers from 1 to 255. Anything else makes warden refuse the file,
+  and the gate runs without the prefix, saying why. Like `pre_push_prefix`,
+  the key is yours only: in `.warden.yaml` it is ignored with one notice.
+- A warden older than the one that knows this key refuses a `config.yaml`
+  that names it, and runs its gates without the prefix, saying why. Upgrade
+  every warden on the machine before adding the key.
+
 ```
 warden: queued 4m12s for the gate prefix (not part of validation)
 warden: step timings (validation 1m3s)

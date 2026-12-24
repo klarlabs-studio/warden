@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,6 +50,11 @@ type Prefix struct {
 	Grace time.Duration
 	// Poll is how often the ready file is looked for.
 	Poll time.Duration
+	// CancelExits are the prefix's exit statuses that mean the wait was
+	// cancelled from the queue's side (#546), named by the user. A prefix
+	// that ends with one before it admitted the gate runs no gate. Any other
+	// end keeps the fail-open notice.
+	CancelExits []int
 }
 
 // ownerOK reports whether a ready file belongs to this user. A file of
@@ -101,7 +107,16 @@ func (p *Prefix) Enter(ctx context.Context, repo string) (application.GateSlot, 
 			s.end()
 			return nil, ctx.Err()
 		case <-s.done:
+			// The ready file decides, not the exit: a prefix that admitted
+			// the gate and then ended, with any status, ran no cancel. The
+			// gate runs, and Release says how the prefix ended.
+			if ready(file) {
+				return s, nil
+			}
 			s.cleanup()
+			if p.cancelled(s.exitErr) {
+				return nil, &application.GateQueueCancelled{How: exitText(s.exitErr)}
+			}
 			return failed(exitText(s.exitErr)), nil
 		case <-tick.C:
 			if ready(file) {
@@ -109,6 +124,20 @@ func (p *Prefix) Enter(ctx context.Context, repo string) (application.GateSlot, 
 			}
 		}
 	}
+}
+
+// cancelled reports whether a prefix's end is one of the exit statuses the
+// user named as a cancel. Only a plain exit counts: a prefix killed by a
+// signal, or one that could not be waited for, never does.
+func (p *Prefix) cancelled(err error) bool {
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return false
+	}
+	if _, bySignal := signalOf(ee); bySignal {
+		return false
+	}
+	return slices.Contains(p.CancelExits, ee.ExitCode())
 }
 
 func (p *Prefix) output() io.Writer {

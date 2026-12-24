@@ -91,6 +91,10 @@ const HooksDeprecation = "`hooks:` in .warden.yaml is deprecated and has no effe
 // pre_push_prefix: (#542).
 const PrePushPrefixIgnored = "`pre_push_prefix:` in .warden.yaml is ignored: a repository cannot choose what wraps its own gate. It is a user setting, in config.yaml in warden's user config directory (#542)."
 
+// PrePushPrefixCancelExitsIgnored is the notice for a .warden.yaml that sets
+// pre_push_prefix_cancel_exits: (#546).
+const PrePushPrefixCancelExitsIgnored = "`pre_push_prefix_cancel_exits:` in .warden.yaml is ignored: which exits of the gate prefix mean cancelled is a user setting, in config.yaml in warden's user config directory (#546)."
+
 // Deprecations names the keys the repository's own .warden.yaml sets that
 // have no effect (a deprecated one, or one only the user may set), as notices
 // to show the user. The key counts whatever its value: an
@@ -111,6 +115,9 @@ func (r *Repository) Deprecations() []string {
 	}
 	if mapValue(doc.Content[0], "pre_push_prefix") != nil {
 		notes = append(notes, PrePushPrefixIgnored)
+	}
+	if mapValue(doc.Content[0], "pre_push_prefix_cancel_exits") != nil {
+		notes = append(notes, PrePushPrefixCancelExitsIgnored)
 	}
 	return notes
 }

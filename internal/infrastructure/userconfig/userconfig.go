@@ -29,6 +29,11 @@ type Settings struct {
 	// steps wait behind (#542). A list, never a shell string; "<repo>" is
 	// its only placeholder. Empty means no prefix.
 	PrePushPrefix []string `yaml:"pre_push_prefix"`
+	// PrePushPrefixCancelExits are the prefix's exit statuses that mean the
+	// wait was cancelled from the queue's side (#546): then no gate runs and
+	// the push fails, as a cancelled push does. Whole numbers 1 to 255. Unset,
+	// every prefix failure runs the gate without it.
+	PrePushPrefixCancelExits []int `yaml:"pre_push_prefix_cancel_exits"`
 }
 
 // Load reads the settings in dir. No file is no settings. A file warden cannot
@@ -69,6 +74,11 @@ func Load(dir string) (Settings, error) {
 	}
 	if len(s.PrePushPrefix) > 0 && s.PrePushPrefix[0] == "" {
 		return Settings{}, fmt.Errorf("%s: pre_push_prefix starts with an empty program", path)
+	}
+	for _, code := range s.PrePushPrefixCancelExits {
+		if code < 1 || code > 255 {
+			return Settings{}, fmt.Errorf("%s: pre_push_prefix_cancel_exits holds %d; an exit status that means cancelled is 1 to 255", path, code)
+		}
 	}
 	return s, nil
 }
