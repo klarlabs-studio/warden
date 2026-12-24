@@ -6,6 +6,55 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-24
+
+v0.52.0 lets a machine put its pre-push gates in a queue. A new user
+setting, `pre_push_prefix`, names a program that runs its arguments as a
+command once a slot is free, such as a load gate or a job queue. The
+pre-push gate's steps wait behind it. warden knows nothing about the
+program, the program never runs the gate, and whatever it does, the gate
+runs and its result is its own (#542).
+
+**Upgrade notes.**
+
+1. **Nothing changes unless you write the setting.** Without
+   `config.yaml` in warden's user config directory, a run is the same as
+   under 0.51.0. No repository, CI job or Kiln box has to change anything.
+2. **Upgrade, then re-pin your hooks in every clone:
+   `warden hooks repin v0.52.0`.** A hook pinned to an older release keeps
+   running that release when no `warden` is on `PATH`, and an older
+   warden does not read the setting.
+3. **The setting is yours, never a repository's.** Put it only in
+   `config.yaml` in warden's user config directory (on macOS
+   `~/Library/Application Support/warden/`). A `.warden.yaml` that names
+   `pre_push_prefix:` loads under 0.52.0, with the key ignored and one
+   notice, but an older warden refuses it as an unknown key and so blocks
+   every commit there. Keep it out of repositories.
+
+Also expect, once the setting is made:
+
+- **Only the pre-push gate's steps wait.** Not pre-commit, not
+  `--attest-only` (so never on Kiln boxes or in CI), not a gate reused
+  after a failed push, and not a warden started inside a gate's step.
+- **One more process during a gate:** `warden hold --ready FILE`, started
+  by the program, holds the slot until the steps are over.
+- **New lines:** `warden: queued 4m12s for the gate prefix (not part of
+  validation)` before the step timings, and one line when the program fails
+  (`gate prefix failed (exit N), running the gate without it`) or ends during
+  the gate. `--timings-json` gains `queued_ms`, only when there was a wait.
+  Nothing new is written into a note.
+- **A long wait can cost git's connection.** git connects before the
+  pre-push hook, and a remote may close a connection that stays idle. The
+  gate still passes and its note is published, but git reports `fatal: the
+  remote end hung up unexpectedly`. Push again: the same push reuses the
+  passed gate and does not wait again. Over SSH, `ServerAliveInterval 60`
+  for the remote's host keeps the connection open.
+
+**Going back to 0.51.0.** Reinstall 0.51.0 and run
+`warden hooks repin v0.51.0`. 0.51.0 does not read `config.yaml`, so the
+setting simply has no effect there; delete it if you like. Notes written by
+0.52.0 keep verifying under 0.51.0: their format did not change.
+
 ### Added
 
 - **A user-level command prefix for the pre-push gate's steps (#542).**
@@ -19,6 +68,13 @@ All notable changes to warden are documented here. The format follows
   a gate's step. A `.warden.yaml` that sets the key still loads; the key is
   ignored with one notice. The wait is shown as its own line and as
   `queued_ms` in `--timings-json`, never in a note. Unset, nothing changes.
+
+### Documentation
+
+- **ADR 0018: hybrid post-quantum signatures, accepted as "not now" (#481).**
+  Notes and attestations keep Ed25519 signatures. The ADR names the triggers
+  that reopen the decision, 2027-06-30 at the latest, and sketches the design
+  for when one fires. Nothing in warden changes.
 
 ## [0.51.0] - 2026-12-23
 
