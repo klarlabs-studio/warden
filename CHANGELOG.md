@@ -6,6 +6,20 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `examples/lanes/run.sh` and a README section, "Fast, required and
+  optional lanes": a fast pre-commit lane, a required pre-push lane and
+  advisory steps, built only from existing settings, in a throwaway
+  repository with its own key. It shows what a reader of the result gets
+  for a fresh pass and for stale, missing, timed-out, skipped,
+  wrong-candidate and changed-policy runs. The gaps that exist today are
+  shown, not hidden: a timeout reads `fail` in the timings, and a dropped
+  required step or a skipped one passes plain `verify` without a profile or
+  protected requirements. The golden-fleet scenario
+  `TestGoldenFleet_LanesShowEachStateAsItIsToday` runs the same scenes
+  (#545).
+
 ### Fixed
 
 - `warden verify` and `verify --range` no longer name a developer bypass

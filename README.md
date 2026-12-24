@@ -990,6 +990,40 @@ are then written unsigned, and the run says so. A run that ends in an
 infrastructure error still writes its timings, with the outcome `error`.
 Timings are metadata and never change whether a commit verifies (ADR 0009).
 
+### Fast, required and optional lanes
+
+A repository can give developers seconds of feedback on every commit and
+still run its expensive checks, without one weakening the other. Nothing
+new is needed for it:
+
+- **Fast lane:** `steps.pre_commit` lists only the quick checks, each with a
+  budget in `timeouts:`.
+- **Required lane:** `steps.pre_push` decides the push. Its note binds the
+  one commit it checked, and `warden verify --key` accepts that commit only.
+- **Optional lane:** `advisory:` steps run on every push and are shown, and
+  never decide it. They never read as passed, and `verify --requirements`
+  and `--min-profile` refuse them as required steps (ADR 0017).
+- **Scheduled lane:** a runner such as Kiln runs `warden run pre-push
+  --attest-only` on its own schedule. warden has no scheduler.
+
+[`examples/lanes/run.sh`](examples/lanes/run.sh) builds a throwaway
+repository (its own HOME, config directory and key; nothing outside it is
+touched) and shows each state a reader of the result can meet:
+
+| State | What the result says |
+|---|---|
+| fresh pass | the steps pass, the advisory one reads `advisory`; `verify` exit 0 |
+| stale (a later commit) | `verify` exit 1, "no warden note" |
+| missing (a merge the forge made) | `verify` exit 1, "no warden note: no gate recorded this commit (…, or one the forge made, such as an update-branch merge)"; `--merge-result` attests such a merge before it is made |
+| timed out on warden's budget | the gate fails and writes no note; the run says "timed out after 1s", **but the timings say `fail`**, like an assertion failure |
+| timed out on the tool's own limit | the gate fails and writes no note; to warden a plain non-zero exit, **told apart only by the tool's text** |
+| a known-wrong candidate | the gate fails and writes no note; `verify` exit 1 |
+| changed policy (a required step dropped) | **the gate passes and plain `verify` accepts it**; `warden why` shows the steps that ran. Only protected `--requirements` refuse a weaker policy, and they need container steps |
+| skipped (`review` with no agent) | the run says "review: skipped, no agent configured" and the timings `pass, skipped`, but **without a profile the note lists it like a step that ran**; `warden why` says outcomes are not recorded |
+
+The rows in bold are gaps today, kept visible on purpose. The same scenes
+run as `TestGoldenFleet_LanesShowEachStateAsItIsToday`.
+
 ### Tree-scoped proofs
 
 A proof is bound to one commit. When a new commit has exactly the tree of a
