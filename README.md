@@ -1714,6 +1714,11 @@ warden: gate prefix ended before the gate finished (exit 137); the gate's result
 - The wait is shown apart from validation, and is in `--timings-json` as
   `queued_ms`. It is never written into a note.
 
+```
+warden: queued 4m12s for the gate prefix (not part of validation)
+warden: step timings (validation 1m3s)
+```
+
 **A wait the queue cancels.** Many queue programs let an operator cancel a
 waiting entry, to let an urgent job go first, and then exit with a status
 of their own. Without more, warden takes that as a failed prefix and runs the
@@ -1746,11 +1751,6 @@ warden: gate prefix cancelled (exit 9); no gate ran, push again to requeue
 - A warden older than the one that knows this key refuses a `config.yaml`
   that names it, and runs its gates without the prefix, saying why. Upgrade
   every warden on the machine before adding the key.
-
-```
-warden: queued 4m12s for the gate prefix (not part of validation)
-warden: step timings (validation 1m3s)
-```
 
 **A long wait and git's connection.** git connects to the remote *before* it
 runs the pre-push hook, and that connection sits idle while the gate waits.
