@@ -6,6 +6,30 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `examples/lanes/run.sh` and a README section, "Fast, required and
+  optional lanes": a fast pre-commit lane, a required pre-push lane and
+  advisory steps, built only from existing settings, in a throwaway
+  repository with its own key. It shows what a reader of the result gets
+  for a fresh pass and for stale, missing, timed-out, skipped,
+  wrong-candidate and changed-policy runs. The gaps that exist today are
+  shown, not hidden: a timeout reads `fail` in the timings, and a dropped
+  required step or a skipped one passes plain `verify` without a profile or
+  protected requirements. The golden-fleet scenario
+  `TestGoldenFleet_LanesShowEachStateAsItIsToday` runs the same scenes
+  (#545).
+
+### Fixed
+
+- `warden verify` and `verify --range` no longer name a developer bypass
+  as the cause of a missing note. A commit without a note now reads "no
+  warden note: no gate recorded this commit (a push with --no-verify, a
+  commit made outside warden, or one the forge made, such as an
+  update-branch merge)". The note's absence is what warden observed;
+  the old text claimed a cause it had not, which was wrong for a merge
+  commit the forge made (#545).
+
 ## [0.52.0] - 2026-12-24
 
 v0.52.0 lets a machine put its pre-push gates in a queue. A new user
