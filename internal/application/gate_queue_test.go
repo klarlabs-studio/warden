@@ -214,3 +214,28 @@ func TestRepoNameOf(t *testing.T) {
 		}
 	}
 }
+
+// #542 review: git opens its connection before the pre-push hook, so a long
+// wait for the prefix can leave it idle until the remote closes it, and git's
+// own push fails after the gate passed and its note was published. The next
+// push of the same commit reuses that pass (ADR 0016) and never enters the
+// prefix: no second wait, no steps.
+func TestGateQueue_APushThatReusesAPassedGateNeverQueues(t *testing.T) {
+	rig := newReuseRig(t)
+	q := &fakeQueue{kernel: rig.kernel}
+	rig.r.GateQueue = q
+	rig.first(t)
+	if q.entered != 1 || q.released != 1 {
+		t.Fatalf("the first push entered the prefix %d and released it %d times, want once each", q.entered, q.released)
+	}
+	res, reused := rig.second(t)
+	if !reused {
+		t.Fatalf("the retry did not reuse the pass: %+v", res)
+	}
+	if q.entered != 1 {
+		t.Errorf("the retry entered the prefix again (%d entries)", q.entered)
+	}
+	if res.QueuedMS != nil {
+		t.Errorf("the retry reports a wait of %d ms", *res.QueuedMS)
+	}
+}

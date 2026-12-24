@@ -1685,6 +1685,33 @@ warden: queued 4m12s for the gate prefix (not part of validation)
 warden: step timings (validation 1m3s)
 ```
 
+**A long wait and git's connection.** git connects to the remote *before* it
+runs the pre-push hook, and that connection sits idle while the gate waits.
+The remote, or something on the way, may close it. The gate still passes and
+warden publishes the note over its own connections, but git's own push then
+fails, for example:
+
+```
+fatal: the remote end hung up unexpectedly
+```
+
+The commit is gated and its note is on the remote; only the branch is not.
+**Push again**: the same push of the same commit reuses the passed gate (see
+[Pushing again after git's push failed](docs/adr/0016-reuse-a-passed-gate-after-a-failed-push.md)),
+runs no steps and does not wait for the prefix again:
+
+```
+warden: gate passed at … for 363aedaf5860; reused, no steps run (note 6139a39714db)
+```
+
+To keep an SSH connection open through a long wait, let ssh send keepalives
+for the remote's host in `~/.ssh/config`:
+
+```
+Host github.com
+  ServerAliveInterval 60
+```
+
 ### Container execution
 
 ```yaml
