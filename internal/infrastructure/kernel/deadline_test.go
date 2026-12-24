@@ -31,3 +31,50 @@ func TestExecutorRecordsTheDeadlineItApplied(t *testing.T) {
 		}
 	}
 }
+
+// ADR 0019: the executor, which applies the deadline, tells the step when its
+// own budget runs out, and whether a deadline of the caller's ends first. The
+// step decides from that at the moment its command ends.
+func TestExecutorGivesTheStepItsBudget(t *testing.T) {
+	for name, tc := range map[string]struct {
+		timeout, parent time.Duration
+		wantBudget, cut bool
+	}{
+		"no timeout":                          {0, 0, false, false},
+		"its own budget":                      {5 * time.Minute, 0, true, false},
+		"a later deadline of the caller's":    {100 * time.Millisecond, 5 * time.Minute, true, false},
+		"an earlier deadline of the caller's": {5 * time.Minute, 100 * time.Millisecond, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			step := &fakeStep{name: domain.StepLint, status: domain.StepPass}
+			policy := policyFor(domain.StepLint)
+			if tc.timeout > 0 {
+				policy.Timeouts = map[domain.StepName]time.Duration{domain.StepLint: tc.timeout}
+			}
+			k, err := newFactory(step).New(policy, application.StepContext{}, new([]domain.Finding), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			if tc.parent > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.parent)
+				defer cancel()
+			}
+			before := time.Now()
+			if _, err := k.Execute(ctx, domain.StepLint); err != nil {
+				t.Fatal(err)
+			}
+			got := step.sc
+			if got.Budget.IsZero() == tc.wantBudget {
+				t.Fatalf("budget %v, want set=%v", got.Budget, tc.wantBudget)
+			}
+			if tc.wantBudget && (got.Budget.Before(before.Add(tc.timeout)) || got.Budget.After(time.Now().Add(tc.timeout))) {
+				t.Errorf("budget %v is not the step's own timeout from its start", got.Budget)
+			}
+			if got.BudgetCutByCaller != tc.cut {
+				t.Errorf("cut by caller = %v, want %v", got.BudgetCutByCaller, tc.cut)
+			}
+		})
+	}
+}

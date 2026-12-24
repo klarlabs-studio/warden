@@ -164,10 +164,17 @@ func TestGoldenFleet_LanesShowEachStateAsItIsToday(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &doc) != nil {
 		t.Fatalf("--timings-json: %v\n%s", err, data)
 	}
+	found := false
 	for _, s := range doc.Timings.Steps {
-		if s.Step == "slow" && s.Status != domain.TimingTimedOut {
-			t.Errorf("--timings-json says %q for slow, want timed_out", s.Status)
+		if s.Step == "slow" {
+			found = true
+			if s.Status != domain.TimingTimedOut {
+				t.Errorf("--timings-json says %q for slow, want timed_out", s.Status)
+			}
 		}
+	}
+	if !found {
+		t.Errorf("--timings-json has no entry for slow:\n%s", data)
 	}
 
 	// Timed out on the tool's own limit (go test's ten minutes): to warden

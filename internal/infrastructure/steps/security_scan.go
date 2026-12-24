@@ -103,7 +103,7 @@ func (s SecurityScanStep) Run(ctx context.Context, sc application.StepContext) (
 		// The scan produced nothing warden can read — it crashed, was killed by
 		// the step timeout, or wrote a report shape this version does not know.
 		// Gate on the exit code, which is what warden did before delta gating.
-		return s.shell.resultFor(ctx, sc, out, runErr, contended), nil
+		return s.shell.resultFor(sc, out, runErr, contended), nil
 	}
 
 	gating := report.Gating(scan.Threshold)
@@ -120,7 +120,7 @@ func (s SecurityScanStep) Run(ctx context.Context, sc application.StepContext) (
 			// The scanner failed for a reason that is not a finding warden can
 			// see (`-fail-on-degraded`, a plugin error). Keep failing: "I could
 			// not check" is not "the tree is clean".
-			return s.shell.resultFor(ctx, sc, out, runErr, contended), nil
+			return s.shell.resultFor(sc, out, runErr, contended), nil
 		}
 		return s.pass(fmt.Sprintf("%s passed", s.name), warnings), nil
 	}

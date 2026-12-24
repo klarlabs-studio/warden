@@ -268,11 +268,12 @@ func TestAgentStep_StoppedByItsBudgetIsATimeout(t *testing.T) {
 		Agent:        "faux",
 		AgentCommand: "sleep 5",
 		Timeout:      budget,
+		Budget:       time.Now().Add(budget), // as the executor sets it
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != domain.StepFail || !res.StoppedByBudget() {
+	if res.Status != domain.StepFail || !res.TimedOut {
 		t.Fatalf("result %+v: want a failed step stopped by its budget", res)
 	}
 	if !strings.Contains(res.Findings[0].Message, "review timed out after 300ms") {
@@ -293,11 +294,12 @@ func TestAgentStep_FailingBeforeTheDeadlineIsNoTimeout(t *testing.T) {
 		Agent:        "faux",
 		AgentCommand: "sleep 0.2; exit 1",
 		Timeout:      5 * time.Second,
+		Budget:       time.Now().Add(5 * time.Second),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != domain.StepFail || res.StoppedByBudget() {
+	if res.Status != domain.StepFail || res.TimedOut {
 		t.Errorf("result %+v: want a plain failure, not a timeout", res)
 	}
 }

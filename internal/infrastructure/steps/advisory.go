@@ -93,12 +93,8 @@ func advisoryEnding(res domain.StepResult) string {
 		}
 		return "exit 0"
 	}
-	rule := ""
-	if len(res.Findings) > 0 {
-		rule = res.Findings[0].Rule
-	}
 	switch {
-	case rule == domain.RuleStepTimeout:
+	case res.TimedOut:
 		return "timed out"
 	case res.Blocker != domain.BlockerNone:
 		why := string(res.Blocker)

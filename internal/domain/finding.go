@@ -191,6 +191,13 @@ type StepResult struct {
 	// observation, not the configured value: strict@3 signs it (see
 	// Run.StepDeadlines).
 	Deadline time.Duration
+	// TimedOut reports that the step's own budget stopped it (ADR 0019): set
+	// by warden's step code from StepContext.StoppedByBudget at the moment
+	// its command ended, never from a finding, so a tool's own report (a
+	// SARIF ruleId, a custom step's rule) cannot claim it. The step's "timed
+	// out" line, the advisory ending and the timing status all read it.
+	// Local only, like ExitCode.
+	TimedOut bool `json:"-"`
 	// ExitCode is the command's exit status when a command step failed with
 	// one; zero otherwise. Local output only (an advisory step's summary,
 	// ADR 0017), so it is kept off every wire format.
@@ -351,17 +358,4 @@ func (n OutcomeNote) String() string {
 		return string(n.Outcome)
 	}
 	return string(n.Outcome) + ", " + n.Reason
-}
-
-// StoppedByBudget reports whether warden stopped the step because its
-// timeouts: budget ran out (ADR 0019). It reads the finding warden itself
-// wrote for that kill, never a tool's own output: a tool's own time limit is
-// a plain non-zero exit to warden.
-func (r StepResult) StoppedByBudget() bool {
-	for _, f := range r.Findings {
-		if f.Rule == RuleStepTimeout {
-			return true
-		}
-	}
-	return false
 }

@@ -75,7 +75,7 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 	out, observed, err, contended := s.runInObserved(ctx, sc, sc.WorktreeDir, command)
 	ended := time.Now()
 	cleanupNote, err := splitCleanup(err)
-	res := s.resultFor(ctx, sc, out, err, contended)
+	res := s.resultFor(sc, out, err, contended)
 	// Kept for an advisory step's summary; bounded, since every command step
 	// carries it to the end of the run.
 	res.Output = keepEnds(string(out), keptOutputLimit)
@@ -183,7 +183,7 @@ func silentFailureWhy(err error) string {
 // interpretation (see SecurityScanStep) can still fall back to exactly this
 // behavior when its own interpretation is unavailable — one definition of what
 // a failing command means, not two that can drift.
-func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, out []byte, err error, contended bool) domain.StepResult {
+func (s ShellStep) resultFor(sc application.StepContext, out []byte, err error, contended bool) domain.StepResult {
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		summary := string(s.name) + " failed"
@@ -195,11 +195,13 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 		// out of English.
 		var rule, why string
 		var fix *domain.Fix
+		var kill *budgetKill
+		timedOut := errors.As(err, &kill)
 		envFail, missingToolchain := detectEnvFailure(string(out), sc.WorktreeDir)
 		switch {
-		// A cancelled context means the per-step timeout fired: say so plainly,
-		// since the command's own output rarely explains a kill.
-		case ctx.Err() == context.DeadlineExceeded:
+		// The step's own budget stopped the command: say so plainly, since the
+		// command's own output rarely explains a kill.
+		case timedOut:
 			msg = string(s.name) + " timed out after " + sc.Timeout.String()
 			if trimmed := strings.TrimSpace(string(out)); trimmed != "" {
 				msg += "\n" + trimmed
@@ -308,6 +310,7 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 			}},
 			Summary:  summary,
 			Blocker:  blocker,
+			TimedOut: timedOut,
 			ExitCode: exitCode(err),
 			Signal:   signalOf(err),
 			// The command's own result, unless it never got to run because
@@ -372,6 +375,12 @@ func (s ShellStep) runInObserved(ctx context.Context, sc application.StepContext
 			proc.Isolate(cmd)
 			out, err = runCaptured(cmd, sc)
 		}
+		// Decided here, at the moment the command ended, from the step's own
+		// budget (ADR 0019): never from the context afterwards.
+		if err != nil && sc.StoppedByBudget(time.Now()) {
+			err = &budgetKill{err: err}
+		}
+		afterCommand()
 		if err == nil || !isContention(string(out)) {
 			return out, observed, err, false
 		}
@@ -487,3 +496,14 @@ func (s ShellStep) reportShortfalls(sc application.StepContext, res *domain.Step
 		sc.OnOutput("warden: " + string(s.name) + " container bounds " + line)
 	}
 }
+
+// budgetKill is a command error that the step's own budget caused: the
+// command ended only once that budget had run out (ADR 0019).
+type budgetKill struct{ err error }
+
+func (b *budgetKill) Error() string { return b.err.Error() }
+func (b *budgetKill) Unwrap() error { return b.err }
+
+// afterCommand runs right after a step's command ends and its budget is
+// judged. Tests use it to let the deadline pass before the result is built.
+var afterCommand = func() {}

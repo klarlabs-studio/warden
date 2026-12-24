@@ -146,12 +146,12 @@ func (s WorkspaceStep) runOne(ctx context.Context, sc application.StepContext, l
 		sc.OnOutput = func(line string) { parent("[" + label + "] " + line) }
 	}
 	if err := s.pool.acquire(ctx); err != nil {
-		return workspaceRun{res: shell.resultFor(ctx, sc, nil, err, false)}
+		return workspaceRun{res: shell.resultFor(sc, nil, err, false)}
 	}
 	out, err, contended := shell.runIn(ctx, sc, sc.WorktreeDir, script)
 	s.pool.release()
 	note, err := splitCleanup(err)
-	return workspaceRun{res: shell.resultFor(ctx, sc, out, err, contended), cleanupNote: note}
+	return workspaceRun{res: shell.resultFor(sc, out, err, contended), cleanupNote: note}
 }
 
 // fold combines the commands' results into the step's one result.

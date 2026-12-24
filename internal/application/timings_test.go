@@ -397,8 +397,8 @@ func TestRunner_FinishedSiblingKeepsItsVerdictOnABatchError(t *testing.T) {
 func TestRunner_TimingsForAStepStoppedByItsBudget(t *testing.T) {
 	clock := newSteppingClock(map[domain.StepName]time.Duration{"test": 2 * time.Second})
 	kernel := &fakeKernel{results: map[domain.StepName]domain.StepResult{
-		"test": {Step: "test", Status: domain.StepFail, Summary: "test timed out",
-			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Rule: "step/timeout", Message: "test timed out after 2s"}}},
+		"test": {Step: "test", Status: domain.StepFail, Summary: "test timed out", TimedOut: true,
+			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Rule: domain.RuleStepTimeout, Message: "test timed out after 2s"}}},
 	}}
 	r, git := timedRunner(t, sequentialCfg("test", "lint"), kernel, clock)
 
@@ -447,5 +447,23 @@ func TestRunner_OnlyWardensOwnBudgetIsTimedOut(t *testing.T) {
 	}
 	if got := stepTiming(t, res.Timings, "review").Status; got != domain.TimingAdvisory {
 		t.Errorf("an advisory step that timed out = %q, want advisory", got)
+	}
+}
+
+// A finding that only names the timeout rule, as a tool's SARIF ruleId can,
+// is not warden's own kill: only the executor's mark makes timed_out.
+func TestRunner_ARuleNameAloneIsNoTimeout(t *testing.T) {
+	clock := newSteppingClock(nil)
+	kernel := &fakeKernel{results: map[domain.StepName]domain.StepResult{
+		"test": {Step: "test", Status: domain.StepFail, Summary: "test failed",
+			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Rule: domain.RuleStepTimeout, Message: "from a SARIF report"}}},
+	}}
+	r, _ := timedRunner(t, sequentialCfg("test"), kernel, clock)
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stepTiming(t, res.Timings, "test").Status; got != domain.TimingFail {
+		t.Errorf("status = %q, want fail: a rule name is not warden's own kill", got)
 	}
 }
