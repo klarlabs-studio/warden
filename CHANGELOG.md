@@ -6,6 +6,75 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-23
+
+v0.51.0 lets a repository run any reviewer before a push without letting it
+stop the push, and makes a failed gate easier to read. `commands.review`
+runs the command the configuration names, and `advisory: [step]` shows a
+step's result without letting it decide (ADR 0017). A failed step now says
+how it ended (its exit status or signal) and where its whole output is. An
+agent step that ran no longer reads as "passed". A step that writes beside
+another in a parallel batch is named. Pushing again after git's own push
+failed reuses the passed gate instead of running it again (ADR 0016).
+
+**Upgrade notes. Do these in order.**
+
+1. **Upgrade warden everywhere first: developer machines, CI jobs, and the
+   warden Kiln runs.** An older warden refuses a configuration that uses
+   `advisory:`, and so blocks every commit in that repository.
+2. **Re-pin your hooks in every clone: `warden hooks repin v0.51.0`.** A
+   hook pinned to an older release keeps running that release when no
+   `warden` is on `PATH`.
+3. **Kiln must learn the word `advisory` before any repository adopts
+   `advisory:`.** warden writes it as a step's status and outcome in the
+   timings document, and Kiln today drops a timings document with a word it
+   does not know. Nothing breaks: the run's result is unchanged, only its
+   step timings are not recorded. Until then, leave `advisory:` out of
+   repositories that Kiln gates.
+4. **Only then let repositories use `commands.review` and `advisory:`.**
+   Under the `standard` and `strict` profiles, `review`, `intent` and
+   `document` stay agent steps: give a review command another step name.
+
+Also expect:
+
+- **No repository has to change anything.** Every new behaviour is either
+  opt-in (`commands.review`, `advisory:`) or output.
+- **An agent step that ran reads "ran, no verdict read"** for `intent`,
+  `review` and `document`, on every text surface: the run's lines, the
+  commit status, the PR comment, the live and attached views, and the
+  MCP and JSON progress summaries. No existing JSON value and nothing
+  signed changes: `step_outcomes` still says `executed`. A script that
+  matched "(claude) passed:" in a step summary must match the new text.
+- **A failed step's message names how it ended,** for example
+  `step test failed (exit 1)` or `step linux-test failed (killed by
+  SIGKILL)`. A script that matched the whole line `step X failed` must
+  allow the clause.
+- **Failed steps' full output stays on disk** under
+  `.git/warden/step-logs/`, for local runs only (never under
+  `--attest-only`, so not on Kiln boxes or in CI), owner-only, newest 20
+  runs, and **not redacted**. `warden clean` removes it, and exits 75 when
+  a gate is running.
+- **The local attach protocol gains one text field, `step_label`.** An
+  older `warden attach` ignores it; a newer one attached to an older run
+  falls back to the outcome fields.
+- **A parallel-write warning** appears when steps sharing one worktree in
+  a parallel batch change it. It never fails a run that passed before. A
+  tracked change still there when the push is attested is refused as
+  before, now naming the batch and the files. Fix it with `writes:` or
+  `parallel: false`.
+- **A pass is remembered for an hour** under `.git/warden/gate-passes/`, so
+  a second `git push` after a failed push reuses it. It is local, signed
+  with this machine's key, and never published.
+
+**Going back to 0.50.0.** Remove `advisory:` and any `commands.review`,
+`commands.intent` and `commands.document` from `.warden.yaml` first:
+0.50.0 refuses `advisory:`, and it ignores those commands and runs the
+agent. Then reinstall 0.50.0 and run `warden hooks repin v0.50.0`. Notes
+written by 0.51.0 keep verifying under 0.50.0: their format did not change,
+and an advisory step counts towards a required step under neither.
+`.git/warden/step-logs/` and `.git/warden/gate-passes/` are ignored by
+0.50.0, and can be deleted by hand.
+
 ### Added
 
 - **A command for the review step, and advisory steps (ADR 0017, #524).**
