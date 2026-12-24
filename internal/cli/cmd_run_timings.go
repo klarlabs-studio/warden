@@ -119,10 +119,14 @@ func parseRunArgs(args []string) (runOptions, error) {
 	return opts, nil
 }
 
-// renderTimings prints how long each step took, then each parallel batch. A
+// renderTimings prints how long the gate waited for its prefix (#542), when
+// it had one, then how long each step took, then each parallel batch. A
 // single-step batch is the step itself and is not repeated. Nothing is printed
 // for a run that timed nothing.
-func renderTimings(w io.Writer, tm *domain.RunTimings) {
+func renderTimings(w io.Writer, tm *domain.RunTimings, queuedMS *int64) {
+	if queuedMS != nil {
+		_, _ = fmt.Fprintf(w, "warden: queued %s for the gate prefix (not part of validation)\n", fmtMillis(*queuedMS))
+	}
 	if tm == nil || len(tm.Steps) == 0 {
 		return
 	}
@@ -166,11 +170,12 @@ func fmtMillis(ms int64) string {
 // run that ended in runErr reached no verdict and is reported as "error".
 func writeTimingsReport(path string, res application.RunResult, runErr error) error {
 	report := domain.TimingsReport{
-		Schema:  domain.TimingsSchema,
-		RunID:   res.RunID,
-		Hook:    res.Hook,
-		Outcome: res.Outcome,
-		Timings: res.Timings,
+		Schema:   domain.TimingsSchema,
+		RunID:    res.RunID,
+		Hook:     res.Hook,
+		Outcome:  res.Outcome,
+		Timings:  res.Timings,
+		QueuedMS: res.QueuedMS,
 	}
 	if runErr != nil {
 		report.Outcome = domain.TimingsOutcomeError

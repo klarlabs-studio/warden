@@ -87,9 +87,11 @@ func (p *Prefix) Enter(ctx context.Context, repo string) (application.GateSlot, 
 		_ = os.RemoveAll(dir)
 		return failed(startError(argv[0], err)), nil
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	s := &slotState{dir: dir, cmd: cmd, stdin: stdin, exited: exited, grace: p.grace()}
+	s := &slotState{dir: dir, cmd: cmd, stdin: stdin, done: make(chan struct{}), grace: p.grace()}
+	go func() {
+		s.exitErr = cmd.Wait()
+		close(s.done)
+	}()
 
 	tick := time.NewTicker(p.poll())
 	defer tick.Stop()
@@ -98,10 +100,9 @@ func (p *Prefix) Enter(ctx context.Context, repo string) (application.GateSlot, 
 		case <-ctx.Done():
 			s.end()
 			return nil, ctx.Err()
-		case err := <-exited:
-			s.ended = true
+		case <-s.done:
 			s.cleanup()
-			return failed(exitText(err)), nil
+			return failed(exitText(s.exitErr)), nil
 		case <-tick.C:
 			if ready(file) {
 				return s, nil
@@ -160,12 +161,12 @@ type slotState struct {
 	dir    string
 	cmd    *exec.Cmd
 	stdin  io.Closer
-	exited chan error
 	grace  time.Duration
-	// ended is set once the prefix's exit has been received from exited.
-	ended bool
-	// exitErr is how a prefix ended that a cancel stopped.
+	// done is closed once the prefix has ended; exitErr is then how.
+	done    chan struct{}
 	exitErr error
+	// released is set by Release, which acts once.
+	released bool
 }
 
 // failed is the slot of a prefix that did not admit the gate: the notice
@@ -177,40 +178,37 @@ func failed(why string) *slotState {
 func (s *slotState) Notice() string { return s.notice }
 
 // Release closes the helper's stdin and waits for the prefix to end. A prefix
-// that had already ended, or that ends with a failure, is said in one line;
-// the gate is over by now, and its result stands.
+// seen to have ended before its release, or one that ends with a failure, is
+// said in one line; the gate is over by now, and its result stands.
 func (s *slotState) Release() string {
-	if s.cmd == nil || s.ended {
+	if s.cmd == nil || s.released {
 		s.cleanup()
 		return ""
 	}
-	var early error
+	s.released = true
 	endedEarly := false
 	select {
-	case early = <-s.exited:
+	case <-s.done:
 		endedEarly = true
-		s.ended = true
 	default:
 	}
 	_ = s.stdin.Close()
-	var err error
-	if endedEarly {
-		err = early
-	} else {
+	if !endedEarly {
 		select {
-		case err = <-s.exited:
+		case <-s.done:
 		case <-time.After(s.grace):
 			killGroup(s.cmd)
-			err = <-s.exited
+			<-s.done
 		}
-		s.ended = true
 	}
 	s.cleanup()
 	switch {
 	case endedEarly:
-		return "gate prefix ended before the gate finished (" + exitText(early) + "); the gate's result is its own"
-	case err != nil:
-		return "gate prefix ended with " + exitText(err) + " after the gate; the gate's result is its own"
+		return "gate prefix ended before the gate finished (" + exitText(s.exitErr) + "); the gate's result is its own"
+	case s.exitErr != nil:
+		// It may have ended at its release or earlier, unseen: say only
+		// how it ended, not when.
+		return "gate prefix ended with " + exitText(s.exitErr) + "; the gate's result is its own"
 	}
 	return ""
 }
@@ -220,8 +218,8 @@ func (s *slotState) Release() string {
 func (s *slotState) end() {
 	killGroup(s.cmd)
 	_ = s.stdin.Close()
-	s.exitErr = <-s.exited
-	s.ended = true
+	<-s.done
+	s.released = true
 	s.cleanup()
 }
 

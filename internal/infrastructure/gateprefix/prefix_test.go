@@ -181,9 +181,11 @@ func TestPrefix_HelperKilledDuringTheGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = io.Copy(io.Discard, r) // EOF: the helper is gone
+	<-s.done                      // and warden has seen the prefix end
 	n := s.Release()
-	if !strings.Contains(n, "gate prefix ended") || !strings.Contains(n, "the gate's result is its own") {
-		t.Errorf("release notice %q, want one line that the prefix ended early", n)
+	// The prefix (sh) passes on its command's end: exit 128+9.
+	if n != "gate prefix ended before the gate finished (exit 137); the gate's result is its own" {
+		t.Errorf("release notice %q, want one line that the prefix ended early, and how", n)
 	}
 }
 
@@ -215,8 +217,9 @@ func TestPrefix_CancelWhileWaiting(t *testing.T) {
 	hpath, hopened := fifo(t, dir, "helper.fifo")
 	ppath, popened := fifo(t, dir, "prefix.fifo")
 	// The helper holds without ever writing the ready file: the prefix is
-	// still "waiting" as far as warden can tell.
-	helper := script(t, dir, "helper", `exec 3>"`+hpath+`"; echo $$ >&3; exec cat >/dev/null
+	// still "waiting" as far as warden can tell. It never reads its stdin, so
+	// only ending the whole process group ends it.
+	helper := script(t, dir, "helper", `exec 3>"`+hpath+`"; echo $$ >&3; exec tail -f /dev/null </dev/null
 `)
 	pre := script(t, dir, "prefix", `exec 4>"`+ppath+`"; echo $$ >&4; "$@"
 `)

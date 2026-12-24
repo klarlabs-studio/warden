@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -1222,5 +1223,56 @@ func TestGoldenFleet_FailedStepSaysHowItEndedAndKeepsItsOutput(t *testing.T) {
 				t.Error("step output reached the notes ref")
 			}
 		})
+	}
+}
+
+// #542: the user's gate prefix wraps the pre-push gate's steps, with the real
+// `warden hold` as its command. The artifacts say what happened: the step
+// itself checks that the prefix is alive while it runs, the prefix records
+// its arguments and its end, and --attest-only never starts it.
+func TestGoldenFleet_GatePrefixWrapsThePrePushSteps(t *testing.T) {
+	g := newGoldenRepo(t)
+	g.adopt()
+	tmp := t.TempDir()
+	life, args := filepath.Join(tmp, "life"), filepath.Join(tmp, "args")
+	prefix := filepath.Join(tmp, "prefix")
+	body := "#!/bin/sh\nwhile [ \"$1\" != -- ]; do printf '%s\\n' \"$1\" >> '" + args + "'; shift; done\nshift\n" +
+		"echo start >> '" + life + "'\n\"$@\"; rc=$?\necho end >> '" + life + "'\nexit $rc\n"
+	if err := os.WriteFile(prefix, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.yaml"), []byte("pre_push_prefix: ['"+prefix+"', 'gate:<repo>', --]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The step passes only while the prefix is alive: started, not ended.
+	cfg := "steps: { pre_push: [test] }\ncommands:\n  test: \"grep -q start '" + life + "' && ! grep -q end '" + life + "'\"\nrules: []\n"
+	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.git("add", ".warden.yaml")
+	g.git("commit", "--no-verify", "-m", "a step that needs the prefix alive")
+	env := []string{"WARDEN_CONFIG_DIR=" + cfgDir, "WARDEN_HOOK="}
+
+	out, code := g.wardenEnv(env, "run", "pre-push", "--attest-only")
+	if _, err := os.Stat(life); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("--attest-only started the prefix (exit %d):\n%s", code, out)
+	}
+	out, code = g.wardenEnv(env, "run", "pre-push")
+	if code != 0 && code != 3 {
+		t.Fatalf("exit %d, want a passing gate:\n%s", code, out)
+	}
+	if b, _ := os.ReadFile(life); string(b) != "start\nend\n" {
+		t.Errorf("prefix life %q, want it started before the step and ended after:\n%s", b, out)
+	}
+	if b, _ := os.ReadFile(args); string(b) != "gate:"+filepath.Base(g.dir)+"\n" {
+		t.Errorf("prefix arguments %q, want gate:<repo> filled in", b)
+	}
+	if !strings.Contains(out, "warden: queued ") || strings.Contains(out, "gate prefix failed") {
+		t.Errorf("output lacks the queued line, or blames the prefix:\n%s", out)
+	}
+	notes, err := exec.Command("git", "-C", g.dir, "notes", "--ref=warden", "show", "HEAD").CombinedOutput()
+	if err != nil {
+		t.Errorf("no note for the gated commit: %v %s", err, notes)
 	}
 }

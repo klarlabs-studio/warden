@@ -6,6 +6,20 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A user-level command prefix for the pre-push gate's steps (#542).**
+  `pre_push_prefix: [program, args…, --]` in `config.yaml` in warden's user
+  config directory puts the steps behind any program that runs its arguments
+  as a command, such as a queue or a load gate. The program runs `warden hold
+  --ready FILE`, never the gate: warden runs the steps once FILE appears, and
+  lets the program go when they are over. Whatever the program does, the gate
+  runs and its result is its own: a failure is one line, and the gate runs
+  without it. Not for pre-commit, `--attest-only`, or a warden started inside
+  a gate's step. A `.warden.yaml` that sets the key still loads; the key is
+  ignored with one notice. The wait is shown as its own line and as
+  `queued_ms` in `--timings-json`, never in a note. Unset, nothing changes.
+
 ## [0.51.0] - 2026-12-23
 
 v0.51.0 lets a repository run any reviewer before a push without letting it

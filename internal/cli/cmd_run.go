@@ -235,7 +235,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		// An infrastructure error reaches no verdict, but the time up to it
 		// was spent: report it before failing.
-		renderTimings(stdout, res.Timings)
+		renderTimings(stdout, res.Timings, res.QueuedMS)
 		reportTimings(opts.timingsPath, res, err, stderr)
 		return fail(stderr, err)
 	}
@@ -687,7 +687,7 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 		printFailureLogs(stderr, res)
 		// Beside the failure: a parallel write may be its cause (#535).
 		printRunWarnings(stderr, res)
-		renderTimings(stdout, res.Timings)
+		renderTimings(stdout, res.Timings, res.QueuedMS)
 		return exitForBlocker(res.Blocker)
 	}
 	printRunWarnings(stdout, res)
@@ -704,7 +704,7 @@ func runPreCommitExit(svc preCommitReporter, res application.RunResult, stdout, 
 		prePush = nil
 	}
 	_, _ = fmt.Fprintln(stdout, passLine(res.Policy.Steps, prePush, res.StepLabels))
-	renderTimings(stdout, res.Timings)
+	renderTimings(stdout, res.Timings, res.QueuedMS)
 	return 0
 }
 
@@ -741,7 +741,7 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
 	printFailureLogs(stdout, res)
 	renderAdvisories(stdout, res)
-	renderTimings(stdout, res.Timings)
+	renderTimings(stdout, res.Timings, res.QueuedMS)
 	if res.TimingsUnsigned != "" {
 		_, _ = fmt.Fprintf(stdout, "warden: %s\n", res.TimingsUnsigned)
 	}

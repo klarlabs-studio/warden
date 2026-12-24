@@ -1625,6 +1625,66 @@ commands:
 
 Warden says so in the failure message when it sees you haven't.
 
+### Waiting for a queue before the gate's steps (`pre_push_prefix`)
+
+On a machine where several repositories push at once, every pre-push gate
+starts its heavy steps together. If you already have a program that runs its
+arguments as a command once a slot is free (a semaphore, a load gate, a job
+queue), warden can put the pre-push gate's steps behind it. warden knows
+nothing about the program; leave the setting out and nothing changes.
+
+It is **your** setting, never the repository's. Put it in `config.yaml` in
+warden's user config directory, beside the signing key (on macOS
+`~/Library/Application Support/warden/`, on Linux `~/.config/warden/`;
+`WARDEN_CONFIG_DIR` moves it):
+
+```yaml
+pre_push_prefix: [queue-tool, wait, --label, "gate:<repo>", --]
+```
+
+- A list of arguments, never a shell string. `<repo>` is the only
+  placeholder; it becomes the repository's directory name (the same for
+  every linked worktree of it).
+- warden refuses the file if another user could have written it (a file or
+  directory writable by group or others, or owned by someone else) and runs
+  the gate without the prefix, saying why.
+- A `.warden.yaml` that sets `pre_push_prefix:` still loads; the key is
+  ignored, and warden says so once. A repository must not choose what wraps
+  its own gate.
+- Only the pre-push gate's steps wait: not pre-commit, `--attest-only`,
+  `verify`, a gate reused after a failed push, or a warden started inside a
+  gate's step (such as a test suite that runs warden: its gate is already
+  inside one that holds the slot).
+
+**The prefix never runs the gate.** warden starts
+`<prefix…> <warden> hold --ready <file>`, with `<file>` a new path in a
+private temporary directory. Once your program lets its command run, `warden
+hold` creates the file and holds until its stdin closes. warden then runs the
+steps itself, and afterwards closes that stdin, so the helper and your
+program end and the slot is free again.
+
+**The gate always runs, and its result is always its own.**
+
+```
+warden: gate prefix failed (exit 3), running the gate without it
+warden: gate prefix ended before the gate finished (exit 137); the gate's result is its own
+```
+
+- A program that isn't found, refuses, times out or exits without letting
+  its command run is one line, and the gate runs without it.
+- A ready file that isn't the helper's (a symlink, another owner's file) never
+  admits the gate. The helper will not create its file over it and exits
+  with an error; once your program ends, the gate runs without it.
+- warden sets no timeout of its own on the wait: your program's limit
+  decides. Ctrl-C ends your program and the helper, and no gate runs.
+- The wait is shown apart from validation, and is in `--timings-json` as
+  `queued_ms`. It is never written into a note.
+
+```
+warden: queued 4m12s for the gate prefix (not part of validation)
+warden: step timings (validation 1m3s)
+```
+
 ### Container execution
 
 ```yaml

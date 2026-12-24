@@ -130,6 +130,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 		Workspaces: workspace.NewRunSource(repo),
 		BuildCache: buildcache.Manager{},
 		StepLogs:   steplogs.Store{},
+		GateQueue:  gateQueue(),
 		Toolchain:  toolchain.Prober{},
 		Settings:   application.Settings{Version: version, Remote: DefaultRemote},
 	}
