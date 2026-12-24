@@ -95,3 +95,33 @@ func TestLoad_RefusesWhatOthersCanWrite(t *testing.T) {
 		t.Error("a symlinked config.yaml was followed")
 	}
 }
+
+// #546: the exit statuses that mean "the queue cancelled the wait" are a list
+// of whole numbers 1 to 255. Anything else is refused like any other setting
+// warden cannot read with certainty.
+func TestLoad_PrefixCancelExits(t *testing.T) {
+	dir := userDir(t)
+	write(t, dir, "pre_push_prefix: [queue-tool, --]\npre_push_prefix_cancel_exits: [9, 130]\n")
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(s.PrefixCancelExits, []int{9, 130}) {
+		t.Errorf("cancel exits %v, want [9 130]", s.PrefixCancelExits)
+	}
+	for name, body := range map[string]string{
+		"zero, a success": "pre_push_prefix: [q]\npre_push_prefix_cancel_exits: [0]\n",
+		"beyond 255":      "pre_push_prefix: [q]\npre_push_prefix_cancel_exits: [256]\n",
+		"negative":        "pre_push_prefix: [q]\npre_push_prefix_cancel_exits: [-1]\n",
+		"a word":          "pre_push_prefix: [q]\npre_push_prefix_cancel_exits: [cancelled]\n",
+		"a single number": "pre_push_prefix: [q]\npre_push_prefix_cancel_exits: 9\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := userDir(t)
+			write(t, dir, body)
+			if _, err := Load(dir); err == nil {
+				t.Errorf("Load accepted %q", body)
+			}
+		})
+	}
+}

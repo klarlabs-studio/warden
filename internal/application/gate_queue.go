@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -27,6 +28,24 @@ type GateQueue interface {
 	// prefix.
 	Enter(ctx context.Context, repo string) (GateSlot, error)
 }
+
+// ErrGateQueueCancelled is what Enter returns when the prefix ended with an
+// exit status the user named as "cancelled" (#546), before it admitted the
+// gate. No gate may run, as for a cancelled push.
+var ErrGateQueueCancelled = errors.New("gate prefix cancelled")
+
+// GateQueueCancelled is ErrGateQueueCancelled with how the prefix ended.
+type GateQueueCancelled struct {
+	// How is how the prefix ended, such as "exit 9".
+	How string
+}
+
+func (e *GateQueueCancelled) Error() string {
+	return "gate prefix cancelled (" + e.How + "); no gate ran, push again to requeue"
+}
+
+// Is makes errors.Is(err, ErrGateQueueCancelled) hold.
+func (e *GateQueueCancelled) Is(target error) bool { return target == ErrGateQueueCancelled }
 
 // GateSlot is the outcome of GateQueue.Enter.
 type GateSlot interface {

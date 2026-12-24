@@ -1276,3 +1276,60 @@ func TestGoldenFleet_GatePrefixWrapsThePrePushSteps(t *testing.T) {
 		t.Errorf("no note for the gated commit: %v %s", err, notes)
 	}
 }
+
+// #546: a queue wait cancelled from the queue's side, by an exit status the
+// user named, runs no gate. The step never starts, no note is written, the
+// push fails and the output says the gate did not run. The same exit, when the
+// user named no cancel statuses, keeps #542's fail-open behavior: the gate
+// runs without the prefix.
+func TestGoldenFleet_ACancelledGatePrefixRunsNoGate(t *testing.T) {
+	g := newGoldenRepo(t)
+	g.adopt()
+	tmp := t.TempDir()
+	ran := filepath.Join(tmp, "step-ran")
+	prefix := filepath.Join(tmp, "prefix")
+	if err := os.WriteFile(prefix, []byte("#!/bin/sh\nexit 9\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "steps: { pre_push: [test] }\ncommands:\n  test: \"touch '" + ran + "'\"\nrules: []\n"
+	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.git("add", ".warden.yaml")
+	g.git("commit", "--no-verify", "-m", "a step that leaves a mark")
+	user := func(body string) []string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return []string{"WARDEN_CONFIG_DIR=" + dir, "WARDEN_HOOK="}
+	}
+	hasNote := func() bool {
+		return exec.Command("git", "-C", g.dir, "notes", "--ref=warden", "show", "HEAD").Run() == nil
+	}
+
+	out, code := g.wardenEnv(user("pre_push_prefix: ['"+prefix+"', --]\npre_push_prefix_cancel_exits: [9]\n"), "run", "pre-push")
+	if code == 0 || code == 3 {
+		t.Fatalf("a cancelled wait passed the push: exit %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "gate prefix cancelled (exit 9); no gate ran, push again to requeue") {
+		t.Errorf("output does not say the gate did not run:\n%s", out)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the step ran after a cancelled wait:\n%s", out)
+	}
+	if hasNote() {
+		t.Error("a note was written for a gate that did not run")
+	}
+
+	out, code = g.wardenEnv(user("pre_push_prefix: ['"+prefix+"', --]\n"), "run", "pre-push")
+	if code != 0 && code != 3 {
+		t.Fatalf("without cancel statuses the gate must run without the prefix: exit %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "gate prefix failed (exit 9), running the gate without it") {
+		t.Errorf("output lacks the fail-open notice:\n%s", out)
+	}
+	if _, err := os.Stat(ran); err != nil || !hasNote() {
+		t.Errorf("the gate did not run, or wrote no note (step mark: %v, note: %v):\n%s", err, hasNote(), out)
+	}
+}

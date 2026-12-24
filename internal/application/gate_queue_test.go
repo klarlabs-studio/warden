@@ -239,3 +239,21 @@ func TestGateQueue_APushThatReusesAPassedGateNeverQueues(t *testing.T) {
 		t.Errorf("the retry reports a wait of %d ms", *res.QueuedMS)
 	}
 }
+
+// #546: a queue wait cancelled from the queue's side, by an exit status the
+// user named, runs no gate: no step starts and the run ends with the
+// cancellation, as a cancelled push does.
+func TestGateQueue_ACancelledPrefixRunsNoGate(t *testing.T) {
+	kernel := &fakeKernel{}
+	q := &fakeQueue{err: &GateQueueCancelled{How: "exit 9"}}
+	_, err := queuedRunner(t, kernel, q).Run(context.Background(), domain.PrePush)
+	if !errors.Is(err, ErrGateQueueCancelled) {
+		t.Fatalf("err = %v, want the queue's cancellation", err)
+	}
+	if err.Error() != "gate prefix cancelled (exit 9); no gate ran, push again to requeue" {
+		t.Errorf("message %q", err.Error())
+	}
+	if len(kernel.ran) != 0 {
+		t.Errorf("steps ran after a cancelled wait: %v", kernel.ran)
+	}
+}
