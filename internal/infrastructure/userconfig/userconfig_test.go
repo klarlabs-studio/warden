@@ -106,8 +106,8 @@ func TestLoad_PrefixCancelExits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(s.PrePushPrefixCancelExits, []int{9, 130}) {
-		t.Errorf("cancel exits %v, want [9 130]", s.PrePushPrefixCancelExits)
+	if !slices.Equal(s.PrefixCancelExits, []int{9, 130}) {
+		t.Errorf("cancel exits %v, want [9 130]", s.PrefixCancelExits)
 	}
 	for name, body := range map[string]string{
 		"zero, a success": "pre_push_prefix: [q]\npre_push_prefix_cancel_exits: [0]\n",

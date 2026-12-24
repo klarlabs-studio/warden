@@ -6,21 +6,6 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
-- A queue wait cancelled from the queue's side no longer runs the gate
-  outside the queue (#546). A new user setting,
-  `pre_push_prefix_cancel_exits` (in `config.yaml`, beside
-  `pre_push_prefix`), names the prefix's exit statuses that mean
-  "cancelled". When the prefix ends with one before it let its command
-  run, no step starts, no note is written and the push fails with "gate
-  prefix cancelled (exit N); no gate ran, push again to requeue". Every
-  other prefix failure, and every exit after the gate was admitted, keeps
-  #542's behaviour: the gate runs, and its result is its own. Unset,
-  nothing changes. In a repository's `.warden.yaml` the key is ignored
-  with one notice. An older warden refuses a `config.yaml` that names the
-  key and runs its gates without the prefix, so upgrade first.
-
 ### Added
 
 - `examples/lanes/run.sh` and a README section, "Fast, required and
@@ -44,6 +29,19 @@ All notable changes to warden are documented here. The format follows
   update-branch merge)". The note's absence is what warden observed;
   the old text claimed a cause it had not, which was wrong for a merge
   commit the forge made (#545).
+
+- A queue wait cancelled from the queue's side no longer runs the gate
+  outside the queue (#546). A new user setting,
+  `pre_push_prefix_cancel_exits` (in `config.yaml`, beside
+  `pre_push_prefix`), names the prefix's exit statuses that mean
+  "cancelled". When the prefix ends with one before it let its command
+  run, no step starts, no note is written and the push fails with "gate
+  prefix cancelled (exit N); no gate ran, push again to requeue". Every
+  other prefix failure, and every exit after the gate was admitted, keeps
+  #542's behaviour: the gate runs, and its result is its own. Unset,
+  nothing changes. In a repository's `.warden.yaml` the key is ignored
+  with one notice. An older warden refuses a `config.yaml` that names the
+  key and runs its gates without the prefix, so upgrade first.
 
 ## [0.52.0] - 2026-12-24
 
