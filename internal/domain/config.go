@@ -43,6 +43,9 @@ type Config struct {
 	// names it still loads, and the user is told once that it has no effect.
 	// Kept out of every digest (json:"-") and never written back (omitempty).
 	PrePushPrefix any `yaml:"pre_push_prefix,omitempty" json:"-"`
+	// PrePushPrefixCancelExits is accepted and IGNORED for the same reason
+	// (#546): the prefix's cancel statuses are the user's setting.
+	PrePushPrefixCancelExits any `yaml:"pre_push_prefix_cancel_exits,omitempty" json:"-"`
 
 	Execution ExecutionConfig `yaml:"execution"`
 
