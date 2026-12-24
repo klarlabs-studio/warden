@@ -187,3 +187,25 @@ func TestShellStep_CancellationBeatsContention(t *testing.T) {
 		t.Errorf("a cancelled run must not be reported as lock contention: %q", res.Summary)
 	}
 }
+
+// Review of ADR 0019: a step whose own budget ends while it waits out another
+// process's lock was stopped by that budget, though the command it last ran
+// failed for the lock: it is marked and said to time out.
+func TestShellStep_BudgetEndingInAContentionWaitIsATimeout(t *testing.T) {
+	const budget = 300 * time.Millisecond // shorter than one contention poll
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	sc := application.StepContext{
+		WorktreeDir: t.TempDir(),
+		Commands:    map[string]string{"lint": `echo "Error: parallel golangci-lint is running" >&2; exit 1`},
+		Timeout:     budget,
+		Budget:      time.Now().Add(budget),
+	}
+	res, err := NewShellStep(domain.StepLint, "lint").Run(ctx, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.TimedOut || !strings.Contains(res.Findings[0].Message, "timed out") {
+		t.Errorf("a budget that ended in the lock wait: TimedOut=%v %q", res.TimedOut, res.Findings[0].Message)
+	}
+}

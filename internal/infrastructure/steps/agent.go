@@ -70,14 +70,14 @@ func (s AgentStep) Run(ctx context.Context, sc application.StepContext) (domain.
 	}
 
 	out, err := s.invoke(ctx, command, sc)
-	ended := time.Now()
+	err = budgeted(sc, err, time.Now())
 	var boundary *domain.AgentBoundaryObservation
 	if sc.AgentBoundary.Active() {
 		// The runner fills in isolation and the tree guard; the environment is
 		// the step's own observation.
 		boundary = &domain.AgentBoundaryObservation{EnvAllowlisted: sc.AgentBoundary.EnvAllowlist}
 	}
-	if err != nil && sc.StoppedByBudget(ended) {
+	if stoppedByBudget(err) {
 		// The step's own budget ran out and ended the agent (ADR 0019): say
 		// so, as a shell step does, so the timings read timed_out. Decided
 		// from when the agent ended, never from the context afterwards. It is
