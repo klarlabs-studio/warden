@@ -6,6 +6,45 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-XX
+
+v0.53.0 names a timeout. A step warden stopped because its own budget ran
+out now reads `timed_out` in the timings instead of `fail` (ADR 0019). It
+still fails the gate and writes no note: only the name of the outcome
+changes. A runner that records timings can now tell a machine that is too
+slow from a broken change. The pre-push prefix can now name the exit
+statuses that mean its queue cancelled the wait, so a cancelled wait runs
+no gate instead of running one outside the queue. `verify` no longer
+blames a developer for a missing note it cannot explain. A new example
+shows fast, required and optional lanes built from today's settings,
+including the gaps that remain.
+
+**Upgrade notes. Do these in order.**
+
+1. **Upgrade warden everywhere first: developer machines, CI jobs, and
+   the warden that build machines run.** An older warden refuses a
+   `config.yaml` that names `pre_push_prefix_cancel_exits`, and then runs
+   its gates without the prefix.
+2. **Re-pin your hooks in every clone: `warden hooks repin v0.53.0`.**
+3. **Readers of warden's timings must know `timed_out`.** It is a new
+   value of an existing field. Wardens from 0.49.0 keep it, and the
+   note's timings signature still verifies. kiln reads it from 0.15.0;
+   kiln releases before 0.15.0 do not read warden's timings at all.
+   Another tool that maps the status to a fixed set should add the word.
+4. **Only then set `pre_push_prefix_cancel_exits`** (for example `[9]`
+   with a netrun queue) in each machine's `config.yaml`.
+
+Also expect:
+
+- **No repository has to change anything.** The new setting is per
+  machine and opt-in, and `timed_out` is output.
+- **A step that timed out says so in its summary line**, as before. An
+  agent step stopped by its budget now reads "review timed out after N"
+  instead of "context deadline exceeded".
+- **A missing note reads "no warden note: no gate recorded this commit
+  (…)"** instead of naming a bypass. A script matching the old text
+  must change.
+
 ### Changed
 
 - A step warden stopped because its `timeouts:` budget ran out reads
@@ -16,7 +55,9 @@ All notable changes to warden are documented here. The format follows
   minutes) is a plain non-zero exit to warden and stays `fail`. This holds
   for agent steps too: an agent stopped by its budget now says "review
   timed out after N" instead of "review agent (…) failed: context deadline
-  exceeded", while an agent that fails by itself stays a plain failure. A runner
+  exceeded", while an agent that fails by itself stays a plain failure. This
+  includes a per-workspace or batch step, and a step whose budget ran out
+  while it waited for another process's lock or for a workspace slot. A runner
   that records timings can now count timeouts per step and tell a machine
   that is too slow from a broken change.
 
@@ -37,9 +78,9 @@ All notable changes to warden are documented here. The format follows
   repository with its own key. It shows what a reader of the result gets
   for a fresh pass and for stale, missing, timed-out, skipped,
   wrong-candidate and changed-policy runs. The gaps that exist today are
-  shown, not hidden: a timeout reads `fail` in the timings, and a dropped
-  required step or a skipped one passes plain `verify` without a profile or
-  protected requirements. The golden-fleet scenario
+  shown, not hidden: a dropped required step or a skipped one passes plain
+  `verify` without a profile or protected requirements, and a tool's own
+  time limit reads `fail`. The golden-fleet scenario
   `TestGoldenFleet_LanesShowEachStateAsItIsToday` runs the same scenes
   (#545).
 
@@ -61,7 +102,7 @@ All notable changes to warden are documented here. The format follows
   run, no step starts, no note is written and the push fails with "gate
   prefix cancelled (exit N); no gate ran, push again to requeue". Every
   other prefix failure, and every exit after the gate was admitted, keeps
-  #542's behaviour: the gate runs, and its result is its own. Unset,
+  #542's behavior: the gate runs, and its result is its own. Unset,
   nothing changes. In a repository's `.warden.yaml` the key is ignored
   with one notice. An older warden refuses a `config.yaml` that names the
   key and runs its gates without the prefix, so upgrade first.
