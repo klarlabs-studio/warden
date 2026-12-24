@@ -390,3 +390,62 @@ func TestRunner_FinishedSiblingKeepsItsVerdictOnABatchError(t *testing.T) {
 		t.Errorf("lint was in flight and must be a timed error, got %+v", lint)
 	}
 }
+
+// ADR 0019: a step warden stopped because its budget ran out reads
+// timed_out, not fail. The gate still fails and writes no note; only the name
+// of the outcome changes.
+func TestRunner_TimingsForAStepStoppedByItsBudget(t *testing.T) {
+	clock := newSteppingClock(map[domain.StepName]time.Duration{"test": 2 * time.Second})
+	kernel := &fakeKernel{results: map[domain.StepName]domain.StepResult{
+		"test": {Step: "test", Status: domain.StepFail, Summary: "test timed out",
+			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Rule: "step/timeout", Message: "test timed out after 2s"}}},
+	}}
+	r, git := timedRunner(t, sequentialCfg("test", "lint"), kernel, clock)
+
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != domain.OutcomeFailed {
+		t.Fatalf("outcome = %s; a timeout still fails the gate", res.Outcome)
+	}
+	if git.wroteNote {
+		t.Error("a timed-out gate wrote a note")
+	}
+	test := stepTiming(t, res.Timings, "test")
+	wantDuration(t, test, 2000)
+	if test.Status != domain.TimingTimedOut {
+		t.Errorf("test status = %q, want timed_out", test.Status)
+	}
+	if lint := stepTiming(t, res.Timings, "lint"); lint.Status != domain.TimingNotRun {
+		t.Errorf("lint after a timeout = %q, want not_run", lint.Status)
+	}
+}
+
+// ADR 0019, decision 4: a failure warden did not stop is no timeout, whatever
+// the tool printed (go test's own ten-minute panic is a plain exit), and an
+// advisory step that timed out stays advisory.
+func TestRunner_OnlyWardensOwnBudgetIsTimedOut(t *testing.T) {
+	clock := newSteppingClock(nil)
+	kernel := &fakeKernel{results: map[domain.StepName]domain.StepResult{
+		"test": {Step: "test", Status: domain.StepFail, Summary: "test failed (exit 2)",
+			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Message: "panic: test timed out after 10m0s"}}},
+		"review": {Step: "review", Status: domain.StepPass, Outcome: domain.StepAdvisory,
+			Findings: []domain.Finding{{Severity: domain.SeverityHigh, Rule: "step/timeout", Message: "review timed out after 1s"}}},
+	}}
+	cfg := prePushCfg()
+	cfg.Steps["pre_push"] = []domain.StepName{"review", "test"}
+	cfg.Parallel = boolPtr(false)
+	r, _ := timedRunner(t, cfg, kernel, clock)
+
+	res, err := r.Run(context.Background(), domain.PrePush)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := stepTiming(t, res.Timings, "test").Status; got != domain.TimingFail {
+		t.Errorf("a tool's own limit = %q, want fail", got)
+	}
+	if got := stepTiming(t, res.Timings, "review").Status; got != domain.TimingAdvisory {
+		t.Errorf("an advisory step that timed out = %q, want advisory", got)
+	}
+}

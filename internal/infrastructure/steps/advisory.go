@@ -98,7 +98,7 @@ func advisoryEnding(res domain.StepResult) string {
 		rule = res.Findings[0].Rule
 	}
 	switch {
-	case rule == "step/timeout":
+	case rule == domain.RuleStepTimeout:
 		return "timed out"
 	case res.Blocker != domain.BlockerNone:
 		why := string(res.Blocker)

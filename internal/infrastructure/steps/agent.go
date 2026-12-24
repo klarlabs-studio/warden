@@ -76,6 +76,27 @@ func (s AgentStep) Run(ctx context.Context, sc application.StepContext) (domain.
 		// the step's own observation.
 		boundary = &domain.AgentBoundaryObservation{EnvAllowlisted: sc.AgentBoundary.EnvAllowlist}
 	}
+	if err != nil && ctx.Err() == context.DeadlineExceeded {
+		// warden's own budget for the step ran out and ended the agent (ADR
+		// 0019): say so, as a shell step does, so the timings read timed_out.
+		// It is still a failure.
+		return domain.StepResult{
+			Step:   s.name,
+			Status: domain.StepFail,
+			Findings: []domain.Finding{{
+				Severity: domain.SeverityHigh,
+				Rule:     domain.RuleStepTimeout,
+				Message:  string(s.name) + " timed out after " + sc.Timeout.String(),
+				Why: "The step exceeded its configured timeout and was stopped, so the agent never reached a " +
+					"verdict about your change. Either the agent hangs, or the budget is too tight for this repo.",
+				Fix: &domain.Fix{Command: "# raise the budget in .warden.yaml, e.g. timeouts: { " +
+					string(s.name) + ": \"10m\" }"},
+			}},
+			Summary:       string(s.name) + " timed out",
+			AgentBoundary: boundary,
+			Agent:         sc.Agent,
+		}, nil
+	}
 	if err != nil {
 		// A genuinely failed agent run (after retries) is reported as a finding
 		// rather than an operational error, so the pipeline decides the outcome.

@@ -990,6 +990,13 @@ are then written unsigned, and the run says so. A run that ends in an
 infrastructure error still writes its timings, with the outcome `error`.
 Timings are metadata and never change whether a commit verifies (ADR 0009).
 
+A step warden stopped because its `timeouts:` budget ran out reads
+`timed_out` instead of `fail` (ADR 0019). It is still a failure: the gate
+fails and writes no note, exactly as before. A tool's own time limit, such as
+go test's ten minutes, is a plain non-zero exit to warden and stays `fail`;
+give the tool's guard more room than the step's budget if you want warden's
+budget to be the one that fires.
+
 ### Fast, required and optional lanes
 
 A repository can give developers seconds of feedback on every commit and
@@ -1015,7 +1022,7 @@ touched) and shows each state a reader of the result can meet:
 | fresh pass | the steps pass, the advisory one reads `advisory`; `verify` exit 0 |
 | stale (a later commit) | `verify` exit 1, "no warden note" |
 | missing (a merge the forge made) | `verify` exit 1, "no warden note: no gate recorded this commit (…, or one the forge made, such as an update-branch merge)"; `--merge-result` attests such a merge before it is made |
-| timed out on warden's budget | the gate fails and writes no note; the run says "timed out after 1s", **but the timings say `fail`**, like an assertion failure |
+| timed out on warden's budget | the gate fails and writes no note; the run says "timed out after 1s", and the timings say `timed_out` (ADR 0019) |
 | timed out on the tool's own limit | the gate fails and writes no note; to warden a plain non-zero exit, **told apart only by the tool's text** |
 | a known-wrong candidate | the gate fails and writes no note; `verify` exit 1 |
 | changed policy (a required step dropped) | **the gate passes and plain `verify` accepts it**; `warden why` shows the steps that ran. Only protected `--requirements` refuse a weaker policy, and they need container steps |

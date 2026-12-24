@@ -205,7 +205,7 @@ func (s ShellStep) resultFor(ctx context.Context, sc application.StepContext, ou
 				msg += "\n" + trimmed
 			}
 			summary = string(s.name) + " timed out"
-			rule = "step/timeout"
+			rule = domain.RuleStepTimeout
 			why = "The step exceeded its configured timeout and was killed, so it never reached a " +
 				"verdict about your change. Either the command genuinely hangs, or the budget is " +
 				"too tight for this repo."

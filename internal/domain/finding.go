@@ -129,6 +129,10 @@ var blockerReasons = map[Blocker]string{
 // BlockerNone (where there is nothing to explain — the step ran).
 func (b Blocker) Reason() string { return blockerReasons[b] }
 
+// RuleStepTimeout is the finding rule a step gets when warden stopped it
+// because its timeouts: budget ran out.
+const RuleStepTimeout = "step/timeout"
+
 // StepResult is the normalized outcome of running one step, whether native or
 // subprocess-backed.
 type StepResult struct {
@@ -347,4 +351,17 @@ func (n OutcomeNote) String() string {
 		return string(n.Outcome)
 	}
 	return string(n.Outcome) + ", " + n.Reason
+}
+
+// StoppedByBudget reports whether warden stopped the step because its
+// timeouts: budget ran out (ADR 0019). It reads the finding warden itself
+// wrote for that kill, never a tool's own output: a tool's own time limit is
+// a plain non-zero exit to warden.
+func (r StepResult) StoppedByBudget() bool {
+	for _, f := range r.Findings {
+		if f.Rule == RuleStepTimeout {
+			return true
+		}
+	}
+	return false
 }

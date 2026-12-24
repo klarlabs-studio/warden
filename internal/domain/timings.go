@@ -35,6 +35,10 @@ const (
 	// TimingAdvisory: an advisory step ran (Config.Advisory, ADR 0017). Its
 	// result did not decide the gate, so the timings never call it a pass.
 	TimingAdvisory TimingStatus = "advisory"
+	// TimingTimedOut is a step warden stopped because its timeouts: budget ran
+	// out (ADR 0019). The step failed, as before; the timings say why. A tool's
+	// own time limit is a plain non-zero exit to warden and stays fail.
+	TimingTimedOut TimingStatus = "timed_out"
 )
 
 // TimingsOutcomeError is the outcome a timings report gives a run that ended
