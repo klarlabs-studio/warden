@@ -160,6 +160,163 @@ func TestVerifyNoteWithoutWarden(t *testing.T) {
 		})
 	}
 
+	verify := func(t *testing.T, note, key string) (int, string) {
+		t.Helper()
+		git("notes", "--ref=warden", "add", "-f", "-m", note, sha)
+		script, err := filepath.Abs("verify-note.sh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", script, sha, key)
+		cmd.Dir = dir
+		out, _ := cmd.CombinedOutput()
+		return cmd.ProcessState.ExitCode(), string(out)
+	}
+
+	// ssh-keygen reads a key file line by line and by its own rules, so a key
+	// that is not exactly one plain line could print one fingerprint and verify
+	// with another key. openssl skips what is not base64. Neither tool may see
+	// such a value. Each record is re-signed, so only the form is at fault.
+	otherKey := filepath.Join(t.TempDir(), "other")
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "", "-f", otherKey).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen: %v\n%s", err, out)
+	}
+	otherSigner, err := signing.LoadSSH(otherKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := sshSigner.PublicKey()
+	for name, pub := range map[string]string{
+		"second line":           good + "\n" + otherSigner.PublicKey(),
+		"second line first":     otherSigner.PublicKey() + "\n" + good,
+		"trailing newline":      good + "\n",
+		"carriage return":       good + "\r",
+		"tab":                   strings.Replace(good, " ", "\t", 1),
+		"tab in the comment":    good + " a\tb",
+		"two spaces":            strings.Replace(good, " ", "  ", 1),
+		"leading space":         " " + good,
+		"options prefix":        `namespaces="warden-provenance" ` + good,
+		"principal prefix":      "signer " + good,
+		"leading comment line":  "# a comment\n" + good,
+		"unknown key type":      strings.Replace(good, "ssh-ed25519", "ssh-other", 1),
+		"another type's name":   strings.Replace(good, "ssh-ed25519", "ssh-rsa", 1),
+		"key is not base64":     strings.Replace(good, "AAAA", "AA*A", 1),
+		"empty":                 "",
+		"a comment is accepted": good + " me on my laptop",
+	} {
+		t.Run("ssh key, "+name, func(t *testing.T) {
+			r := record()
+			r.Algorithm, r.PublicKey = sshSigner.Algorithm(), pub
+			p, err := r.SigningPayload()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r.Signature, err = sshSigner.Sign(p); err != nil {
+				t.Fatal(err)
+			}
+			note, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := noteRefused
+			if name == "a comment is accepted" {
+				want = noteVerified
+			}
+			if got, out := verify(t, string(note), sshSigner.Fingerprint()); got != want {
+				t.Fatalf("exit %d, want %d\n%s", got, want, out)
+			} else if want == noteRefused && !strings.Contains(out, "public key") {
+				t.Errorf("refused for another reason:\n%s", out)
+			}
+		})
+	}
+	// The value is not covered by the signature (signature) or is re-signed.
+	for _, tc := range []struct {
+		name string
+		edit func(r *domain.RunRecord)
+		sign bool // sign after the edit, so that the signature is not at fault
+	}{
+		{"signature with a newline", func(r *domain.RunRecord) { r.Signature += "\n" }, false},
+		{"signature with a newline inside", func(r *domain.RunRecord) { r.Signature = r.Signature[:8] + "\n" + r.Signature[8:] }, false},
+		{"signature with a space", func(r *domain.RunRecord) { r.Signature = " " + r.Signature }, false},
+		{"signature with text after it", func(r *domain.RunRecord) { r.Signature += "*" }, false},
+		{"key with a newline", func(r *domain.RunRecord) { r.PublicKey += "\n" }, true},
+		{"key with a second key", func(r *domain.RunRecord) { r.PublicKey += "\n" + r.PublicKey }, true},
+		{"commit with a newline", func(r *domain.RunRecord) { r.CommitSHA += "\n" }, true},
+		{"algorithm with a newline", func(r *domain.RunRecord) { r.Algorithm = "\n" }, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := record()
+			signEd(&r)
+			key := r.SignerFingerprint()
+			tc.edit(&r)
+			if tc.sign {
+				p, err := r.SigningPayload()
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, p))
+			}
+			note, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, out := verify(t, string(note), key); got != noteRefused {
+				t.Fatalf("exit %d, want %d\n%s", got, noteRefused, out)
+			}
+		})
+	}
+
+	// "verified" is about the record. The output must not read as "all steps
+	// passed", nor as covering blocks this signature does not cover.
+	t.Run("output names outcomes and what is not covered", func(t *testing.T) {
+		r := record()
+		r.StepsRun = []domain.StepName{"lint", "test", "review", "scan"}
+		r.Evidence = []domain.EvidenceEntry{
+			{Kind: "lint.pass", Hash: "h1"},
+			{Kind: "test.pass", Hash: "h2", PreviousHash: "h1"},
+			{Kind: "review.pass", Hash: "h3", PreviousHash: "h2"},
+			{Kind: "scan.advisory", Hash: "h4", PreviousHash: "h3"},
+		}
+		r.StepOutcomes = map[domain.StepName]domain.StepObservation{
+			"lint": {Outcome: domain.StepExecuted}, "test": {Outcome: domain.StepCached},
+			"review": {Outcome: domain.StepSkipped}, "scan": {Outcome: domain.StepAdvisory},
+		}
+		signEd(&r)
+		r.Timings, r.TreeScope = timings, &domain.TreeScope{}
+		note, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out := verify(t, string(note), r.SignerFingerprint())
+		if code != noteVerified {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		for _, want := range []string{
+			"steps recorded: lint (pass, executed), test (pass, cached), review (pass, skipped), scan (advisory)\n",
+			"not a pass of the check itself: review (pass, skipped), scan (advisory)\n",
+			"not covered by this check: timings, tree_scope\n",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("missing %q in:\n%s", want, out)
+			}
+		}
+	})
+	t.Run("output without recorded outcomes", func(t *testing.T) {
+		r := record()
+		r.StepsRun = append(r.StepsRun, "review") // planned, and no evidence of it
+		signEd(&r)
+		note, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out := verify(t, string(note), r.SignerFingerprint())
+		if code != noteVerified || !strings.Contains(out, "steps recorded: lint (pass), test (pass), review (no result)\n") ||
+			!strings.Contains(out, "not a pass of the check itself: review (no result)\n") ||
+			!strings.Contains(out, "does not say whether a step ran or was skipped") || strings.Contains(out, "not covered") {
+			t.Errorf("exit %d\n%s", code, out)
+		}
+	})
+
 	// A field this script does not know may weaken the claim. Signed, so the
 	// signature holds and only the field stands in the way of a pass.
 	t.Run("field from a newer warden", func(t *testing.T) {

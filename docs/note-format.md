@@ -50,6 +50,15 @@ read. It checks that:
    what `ssh-keygen -lf` prints.
 5. The note has no field that weakens its claim or that the script does not know.
 
+`public_key`, `signature`, `commit_sha` and `algorithm` must have exactly the
+form described here. A key or signature with a second line, a tab or anything
+else around it is refused before another tool reads it.
+
+After `verified:` the script prints what the note says of each step, names the
+steps that were skipped, advisory or have no result, and names the blocks
+(`timings`, `tree_scope`) that this check does not cover. A verified record is
+not the same as "every step passed".
+
 | exit | meaning |
 |---|---|
 | 0 | verified |

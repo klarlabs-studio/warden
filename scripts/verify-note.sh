@@ -25,10 +25,17 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 git notes --ref=warden show "$sha" >"$tmp/note" 2>/dev/null || refuse "no warden note on $sha"
 jq -es 'length == 1 and (.[0] | type == "object")' "$tmp/note" >/dev/null 2>&1 || refuse "the note is not one JSON object"
-field() { jq -r --arg f "$1" '.[$f] // ""' "$tmp/note"; }
+
+# A value reaches another tool only when all of it has the expected form. The
+# comparison is made inside jq, because the shell drops trailing newlines and
+# ssh-keygen and openssl read lines, tabs, options and comments their own way.
+matches() { jq -e --arg f "$1" --arg re "\\A($2)\\z" '.[$f] | type == "string" and test($re)' "$tmp/note" >/dev/null; }
+field() { jq -r --arg f "$1" '.[$f]' "$tmp/note"; }
+base64='([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?'
+sshtype='ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com'
 
 # 1. The note names this commit.
-[ "$(field commit_sha)" = "$sha" ] || refuse "the note does not name commit $sha"
+jq -e --arg sha "$sha" '.commit_sha == $sha' "$tmp/note" >/dev/null || refuse "the note does not name commit $sha"
 
 # 2. The evidence is there and its links hold.
 jq -e '.evidence as $e
@@ -43,12 +50,14 @@ jq -cj 'del(.signature, .timings, .tree_scope, .carried_original)' "$tmp/note" |
   sed -e 's/</\\u003c/g' -e 's/>/\\u003e/g' -e 's/&/\\u0026/g' \
     -e $'s/\xe2\x80\xa8/\\\\u2028/g' -e $'s/\xe2\x80\xa9/\\\\u2029/g' |
   tr -d '\n' >"$tmp/payload"
-[ -n "$(field signature)" ] || refuse "the note is not signed"
-field signature | openssl base64 -d -A >"$tmp/sig" || refuse "the signature is not base64"
+jq -e '(.signature // "") != ""' "$tmp/note" >/dev/null || refuse "the note is not signed"
+matches signature "$base64" || refuse "the signature is not one line of base64"
+field signature | openssl base64 -d -A >"$tmp/sig"
 
-case "$(field algorithm)" in
-"") # warden's own ed25519 key: 32 raw bytes, base64
-  field public_key | openssl base64 -d -A >"$tmp/raw" || refuse "the public key is not base64"
+case "$(jq -c '.algorithm // ""' "$tmp/note")" in
+'""') # warden's own ed25519 key: 32 raw bytes, base64
+  matches public_key "$base64" || refuse "the public key is not one line of base64"
+  field public_key | openssl base64 -d -A >"$tmp/raw"
   [ "$(wc -c <"$tmp/raw" | tr -d ' ')" = 32 ] || refuse "the public key is not an ed25519 key"
   signer=$(openssl dgst -sha256 -r "$tmp/raw" | cut -c1-16)
   # The fixed DER header of an ed25519 public key, then the key.
@@ -58,16 +67,19 @@ case "$(field algorithm)" in
   openssl pkeyutl -verify -rawin -pubin -inkey "$tmp/key.pem" \
     -in "$tmp/payload" -sigfile "$tmp/sig" >/dev/null 2>&1 || refuse "the signature does not verify"
   ;;
-ssh) # an OpenSSH signature (SSHSIG), namespace warden-provenance
+'"ssh"') # an OpenSSH signature (SSHSIG), namespace warden-provenance
   command -v ssh-keygen >/dev/null || { echo "ssh-keygen is not installed" >&2; exit 2; }
-  field public_key >"$tmp/key.pub"
-  signer=$(ssh-keygen -lf "$tmp/key.pub" | cut -d' ' -f2) || refuse "the public key is not an SSH key"
+  matches public_key "($sshtype) [A-Za-z0-9+/]+={0,2}( [^ [:cntrl:]][^[:cntrl:]]*)?" ||
+    refuse "the public key is not one line of the form: type base64 comment"
+  # Type and key only: both calls below then read the same two words.
+  jq -r '.public_key | split(" ")[:2] | join(" ")' "$tmp/note" >"$tmp/key.pub"
+  signer=$(ssh-keygen -lf "$tmp/key.pub" 2>/dev/null | cut -d' ' -f2) || refuse "the public key is not an SSH key"
   { echo "-----BEGIN SSH SIGNATURE-----"; openssl base64 -in "$tmp/sig"; echo "-----END SSH SIGNATURE-----"; } >"$tmp/sig.pem"
-  echo "signer namespaces=\"warden-provenance\" $(cut -d' ' -f1,2 "$tmp/key.pub")" >"$tmp/allowed"
+  echo "signer namespaces=\"warden-provenance\" $(cat "$tmp/key.pub")" >"$tmp/allowed"
   ssh-keygen -Y verify -f "$tmp/allowed" -I signer -n warden-provenance -s "$tmp/sig.pem" \
     <"$tmp/payload" >/dev/null 2>&1 || refuse "the signature does not verify"
   ;;
-*) refuse "unknown signature algorithm $(field algorithm)" ;;
+*) refuse "unknown signature algorithm $(jq -c .algorithm "$tmp/note")" ;;
 esac
 
 # 4. The signer is the one you trust.
@@ -85,4 +97,24 @@ other=$(jq -r 'keys_unsorted - ["run_id", "timestamp", "warden_version", "commit
 [ -z "$other" ] || unjudged "the note has $other"
 
 echo "verified: $sha, signed by $signer"
-echo "steps the note lists: $(jq -r '.steps_run // [] | join(", ")' "$tmp/note")"
+
+# What the record says of each step: the status in the evidence, then the
+# outcome when the note has one. The gate can pass without a step's own pass.
+steps=$(jq -r '. as $n
+  | ["pass", "fail", "needs_approval", "advisory"] as $status
+  | [.steps_run // [] | .[] as $s
+     | {s: $s,
+        status: ([$n.evidence[].kind | select(. as $k | $status | any($s + "." + . == $k))]
+                 | last // "no result" | ltrimstr($s + ".")),
+        outcome: ($n.step_outcomes[$s].outcome // null)}
+     | .text = .s + " (" + ([.status, .outcome] | map(select(. != null)) | unique_by(.) as $u
+                            | if ($u | length) == 1 then $u[0] else join(", ") end) + ")"
+     | .passed = (.status == "pass" and (.outcome | . == null or . == "executed" or . == "cached" or . == "predicted"))]
+  | "steps recorded: " + (map(.text) | join(", ")),
+    (map(select(.passed | not) | .text) | select(length > 0)
+      | "not a pass of the check itself: " + join(", "))' "$tmp/note")
+echo "$steps"
+jq -e 'has("step_outcomes")' "$tmp/note" >/dev/null ||
+  echo "the note does not say whether a step ran or was skipped"
+uncovered=$(jq -r '[("timings", "tree_scope") as $f | select(has($f)) | $f] | join(", ")' "$tmp/note")
+[ -z "$uncovered" ] || echo "not covered by this check: $uncovered"
