@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -231,7 +232,7 @@ func TestService_StepsListFallsBackToDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pre) != 1 || len(push) != 7 {
+	if len(pre) != 1 || !slices.Equal(push, []domain.StepName{domain.StepRebase, domain.StepTest, domain.StepLint, domain.StepCredentials}) {
 		t.Errorf("defaults expected, got pre=%v push=%v", pre, push)
 	}
 }
