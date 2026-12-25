@@ -1,0 +1,99 @@
+# ADR 0020 — verify names the steps a note skipped that the target branch requires
+
+- Status: **Accepted (owner, 2026-12-25)**
+- Date: 2026-12-24
+- Issue: #545 (second acceptance point: a dropped required step must not read as a fresh pass)
+
+## Context
+
+A note records the steps its gate ran (`steps_run`). The gate runs the steps that the **commit's own** `.warden.yaml` lists. So a change that removes `unit` from that file gates itself without `unit`. The note is honest about what ran, and `verify` passes it: nothing compares `steps_run` with anything.
+
+`why` shows the steps, but only to someone who reads it. `--min-profile` does not help, for two reasons:
+- it checks a profile's built-in required steps (`lint`, `test`, and `security-scan` under strict), never a repository's own steps such as `unit`;
+- a repository without a profile has nothing to check against.
+
+Only protected `--requirements` (container execution contracts) refuse a weaker policy today. They cover container steps only.
+
+To say "this note skipped a step that is required", verify needs a **reference policy**: a policy the commit under verification cannot edit.
+
+## Decision
+
+### 1. The reference is the target branch's policy, named by the caller
+
+`verify --against REF` names the branch the commit is to be judged against, for example `--against origin/main`. The reference policy is the pre-push step list that the config **at the tip of REF** resolves to, through its `extends:` chain.
+
+`verify --range BASE..HEAD` uses BASE as the reference with no flag needed. It already reads BASE's `profile:`, roster and forge policy from BASE, the trusted side, for the same reason.
+
+Without `--against` or `--range` there is no reference. verify then prints `no base policy to compare` and never reads the silence as a pass.
+
+### 2. Why the target tip, and neither the push base nor the merge base alone
+
+| Candidate | Where it fails |
+|---|---|
+| **the push base** (`covers_from`) | A branch drops `unit` in its first push. That push is named. Its second push has the first as its base, whose policy already lacks `unit`, so the line disappears and verify is silent again. |
+| **the merge base** of the commit and the target | The branch author chooses it. A branch forked from a target commit **older than the one that added `unit`** has a merge base whose policy never had `unit`, so nothing is named. Yet the branch merges into a target that requires `unit`, and its commits were gated without it. Forking from an old commit is enough; nobody has to edit the config. |
+| **the target tip** (chosen) | The branch cannot move it. It is the policy the merged result will be gated under. |
+
+The cost of the tip: a step the target **added after the branch forked** is named on the branch's notes too. That is true, not noise: those commits were not gated under the policy they merge into. Updating the branch (merge or rebase onto the target) clears it, as a forge's "branch must be up to date" rule does.
+
+verify prints the reference it used, as ref and commit, for example `reference: origin/main at 6fdb2716`. A reader can then see a stale local ref for what it is.
+
+### 3. What is compared
+
+- The reference's pre-push steps, **minus** those the reference's own `rules:` skip for this change. A rule's paths are matched against `diff(merge-base(REF, commit), commit)`. The rules come from the reference, never from the commit.
+- These are compared with the note's `steps_run`.
+- A step that is in the reference, but neither in `steps_run` nor skipped by a reference rule, is **missing**.
+- A step the note ran that the reference does not have is listed for information only (`extra`).
+
+### 4. What verify says
+
+| Output | Content |
+|---|---|
+| a named line | `steps the target policy runs that this note did not: unit (reference: origin/main at 6fdb2716)` |
+| `--json` | `"reference": {"ref": "origin/main", "sha": "…"}`, `"steps_missing_from_reference": ["unit"]`, `"steps_not_in_reference": [...]` |
+| exit code | **unchanged**. The line is a report. |
+
+Failing is opt-in: `--require-reference-steps` turns any missing step into a failure, with exit 1 and reason `reference-steps`. Under `--range`, the same flag applies to every commit. No profile turns it on. A profile's required steps are a fixed built-in set and cannot express "whatever this repository's target requires".
+
+### 5. Who controls the reference
+
+- **The branch:** the reference config is read at a commit on the target branch. The commit under verification cannot change it, and choosing a fork point does not change the target tip.
+- **Whoever can push to the target:** they control the reference, and branch protection governs that, as it governs everything else on the target.
+- **The caller:** names REF, so a caller with a stale or wrong REF gets an old reference. That is why verify prints the reference's commit. A CI job should name a ref it has just fetched.
+- **A note never chooses its own reference.** `covers_from` and anything else in the note are not used.
+
+## Cases
+
+| Case | What verify says with `--against origin/main` |
+|---|---|
+| **Two pushes.** A branch drops `unit` in push 1 and adds a commit in push 2. | Push 1's note: `unit` missing. Push 2's note: `unit` still missing. The reference is the target tip, not push 1. |
+| **A rebase.** The branch is rebased onto a newer target. | The rebased commits need new gates (a note binds one commit). Their notes are compared with the target tip at verify time. If the target dropped or added a step meanwhile, the comparison follows the target. |
+| **A step renamed on purpose.** `unit` becomes `unit-tests` on the branch. | `unit` missing, `unit-tests` extra. With `--require-reference-steps` this fails until the rename is on the target. The intended path is to land the rename on the target in its own reviewed change. There is no alias mechanism: an alias in the branch's config would be a branch-controlled way out, and one in the target's config is not needed once the rename lands there. |
+| **A step dropped on the target itself.** A commit on `main` removes `unit`. | The target tip lacks `unit`, so later notes are not asked for it. This is a policy change by whoever controls the target, reviewed there; it is not a gate claiming more than it ran. verifying the dropping commit against the target compares it with its own policy, and verify says so (`the reference is this commit's own policy`) so it is not read as checked. |
+| **No target named.** | `no base policy to compare`. No fields in `--json`. |
+| **A first push, or a forge-made commit.** | Unaffected: the reference is the target, not a push base. A forge commit with no note is refused or forge-accepted as today. |
+| **An external-run attestation** (`attest-external`). | Compared the same way when it lists its steps; otherwise `not compared (the attestation lists no steps)`. |
+
+## Consequences
+
+- **Good:** a dropped required step is named wherever the caller names the target, and in every `--range` gate, without failing any existing note.
+- **Cost:**
+  - a second config resolution per verify (at the reference);
+  - a diff to the merge base, to apply the reference's rules;
+  - a line that also names steps the target added after the branch forked.
+- **Not changed:**
+  - verify's exit code without the flag;
+  - single-commit verify without `--against`;
+  - what the note records.
+- **Limits:**
+  - A caller that verifies only by exit code, without the flag, sees no change.
+  - The reference's rules are matched by the change's **paths** (and its risk), not by a branch name: a note does not record the branch it was pushed from. A reference rule that matches only a branch does not apply, and a step it would skip can be named.
+  - The comparison is by step **name**. A step kept by name but changed in what it runs (`unit: "true"`) is not caught here; that is the commands digest's job, a separate question.
+
+## Golden-fleet scenarios (added with the code)
+
+- **Two pushes:** the target has `unit`; the branch drops it in push 1 and adds a commit in push 2. Both notes name `unit` with `--against`; the second is the case a push-base reference would miss. Without `--against`: `no base policy to compare`.
+- **Stale fork:** the branch is forked before the target added `unit`. `unit` is named.
+- **Renamed:** `unit` missing and `unit-tests` extra; fails only with `--require-reference-steps`.
+- **Dropped on the target:** later notes are not asked for `unit`; the dropping commit reads `the reference is this commit's own policy`.
+- **A rule on the reference** that skips `unit` for `docs/**`: a docs-only change is not named.
