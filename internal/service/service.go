@@ -593,9 +593,22 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 	return hooks.Remove(gitDir, hook)
 }
 
-// ConfigDeprecations are notices for deprecated keys the repository's
-// .warden.yaml sets (#474).
-func (s *Service) ConfigDeprecations() []string { return s.configs.Deprecations() }
+// ConfigDeprecations are notices for what the repository's configuration sets
+// that has no effect: deprecated keys (#474), and an agent step it sets up but
+// does not list, now that no default step asks an AI (#561). A configuration
+// that does not load gives no notice for the second; loading it reports why.
+func (s *Service) ConfigDeprecations() []string {
+	notes := s.configs.Deprecations()
+	cfg, err := s.Config()
+	if err != nil {
+		return notes
+	}
+	if unlisted := domain.UnlistedAgentSteps(cfg); len(unlisted) > 0 {
+		notes = append(notes, fmt.Sprintf("%s: set up in the configuration but not run at push: the default pre-push steps no longer include intent, review and document. List the steps you want under steps.pre_push in .warden.yaml; the defaults are now [%s] (#561).",
+			domain.JoinSteps(unlisted), domain.JoinSteps(domain.DefaultSteps(domain.PrePush))))
+	}
+	return notes
+}
 
 // PinHooksTo makes the shims Init and SetHook install pin version, which
 // must be a release (#468): a shim downloads and checksum-verifies exactly

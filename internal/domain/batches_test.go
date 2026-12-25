@@ -6,7 +6,7 @@ import (
 )
 
 func TestResolvedPolicy_Batches(t *testing.T) {
-	full := DefaultSteps(PrePush) // intent, rebase, review, document, test, lint, credentials
+	full := []StepName{StepIntent, StepRebase, StepReview, StepDocument, StepTest, StepLint, StepCredentials}
 
 	tests := []struct {
 		name string

@@ -2,6 +2,7 @@ package domain
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -26,7 +27,7 @@ func (s StepName) Valid() bool {
 	return stepNameRe.MatchString(string(s))
 }
 
-// Built-in steps. The default pre-push order is the sequence below.
+// Built-in steps. DefaultSteps says which of them run when config lists none.
 const (
 	StepIntent   StepName = "intent"
 	StepRebase   StepName = "rebase"
@@ -85,28 +86,56 @@ var builtinAgentSteps = map[StepName]bool{
 func (s StepName) IsAgentStep() bool { return builtinAgentSteps[s] }
 
 // DefaultSteps returns the default step subset for a hook when config omits an
-// explicit list: lint only for pre-commit, the full sequence for pre-push.
+// explicit list: lint only for pre-commit; rebase, test, lint and credentials
+// for pre-push.
 //
-// The pre-push order groups the tree-writing coding-agent steps (review,
-// document) ahead of the read-only checks (test, lint) deliberately: agent
-// steps run as sequential barriers (they may edit the tree), so keeping the
-// checks consecutive lets them share a single parallel batch instead of being
-// split by an intervening writer. It also means the checks validate the tree
-// after the agents have finished shaping it.
+// No default step asks an AI (#561): the default gate is fast and gives the
+// same answer for the same change. A project that wants intent, review or
+// document lists it under steps:, and UnlistedAgentSteps finds the projects
+// that set one up without listing it.
 //
-// credentials joins the read-only group at pre-push: a leaked token is the one
-// failure that cannot be undone by a follow-up commit, so it must be caught
-// before anything leaves the machine. It reads only the changed files, so it
-// costs nothing measurable and batches with test and lint.
+// rebase comes first because it decides the tree the others validate. The rest
+// only read, so they share a single parallel batch. credentials is among them
+// because a leaked token is the one failure a follow-up commit cannot undo: it
+// must be caught before anything leaves the machine. It reads only the changed
+// files, so it costs nothing measurable.
 func DefaultSteps(h Hook) []StepName {
 	switch h {
 	case PreCommit:
 		return []StepName{StepLint}
 	case PrePush:
-		return []StepName{StepIntent, StepRebase, StepReview, StepDocument, StepTest, StepLint, StepCredentials}
+		return []StepName{StepRebase, StepTest, StepLint, StepCredentials}
 	default:
 		return nil
 	}
+}
+
+// UnlistedAgentSteps returns the built-in agent steps cfg gives something to
+// run while leaving the pre-push list to the defaults, which no longer contain
+// them (#561). They ran at every push before, so the project has to be told. A
+// step counts when it has a command, when a rule hands it an agent that has
+// one, or when the profile hands it the top-level agent. A step a rule adds to
+// pre-push is listed.
+func UnlistedAgentSteps(cfg Config) []StepName {
+	key := PrePush.ConfigKey()
+	if _, listed := cfg.Steps[key]; listed {
+		return nil
+	}
+	var out []StepName
+	for _, s := range []StepName{StepIntent, StepReview, StepDocument} {
+		runs := strings.TrimSpace(cfg.Commands[string(s)]) != "" ||
+			(cfg.Profile != "" && AgentPreset(cfg.Agent) != "")
+		added := false
+		for _, r := range cfg.Rules {
+			agent := r.Then.Agent[s]
+			runs = runs || (agent != "" && strings.TrimSpace(ResolveAgentCommand(cfg.AgentCommands, agent)) != "")
+			added = added || slices.Contains(r.Then.Steps[key].Add, s)
+		}
+		if runs && !added {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // DeferredSteps returns the steps in later that ran is missing — the checks a

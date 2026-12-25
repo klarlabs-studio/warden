@@ -180,7 +180,8 @@ From then on `git commit` / `git push` are gated. Warden's own push runs with
   runs the fast step subset (default: `lint`), and re-applies any auto-fixes to
   your working tree. Passes → the commit proceeds.
 - **pre-push** (full pipeline): seeds a worktree from the branch tip, runs the
-  resolved pipeline (`intent → rebase → review → test → document → lint`),
+  resolved pipeline (default: `rebase`, then `test`, `lint` and `credentials`
+  together; no default step asks an AI),
   pauses at an approval gate when a rule requires it, then fast-forwards your
   local branch to whatever the pipeline produced and writes a hash-chained
   provenance note under `refs/notes/warden` for each validated commit. If the
@@ -791,7 +792,8 @@ agent_commands:
   opencode: "opencode run {prompt}"   # example: any other agent
 steps:
   pre_commit: [lint]
-  pre_push: [intent, rebase, review, test, document, lint, credentials]   # credentials: refuse a push carrying a secret (see below)
+  pre_push: [rebase, test, lint, credentials]   # the default. credentials: refuse a push carrying a secret (see below).
+                                                # review, intent and document run only when listed here
 parallel: true   # default — run independent checks concurrently (see below)
 writes: [codegen]   # steps whose tree writes must be KEPT — run as sequential barriers (not isolated/discarded)
 commit_scoped: [changelog]   # steps whose verdict reads the commit, not just its tree — never reused by a tree-scoped proof (see below)
@@ -879,7 +881,7 @@ By default Warden runs independent steps concurrently, so the gate is as slow as
 the slowest step, not the sum of all of them:
 
 ```
-schedule:  intent → rebase → [review ∥ document ∥ test ∥ lint]
+schedule:  rebase → [test ∥ lint ∥ credentials]
 ```
 
 A concurrent step that may write — a coding-agent step

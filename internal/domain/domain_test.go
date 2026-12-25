@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestHook(t *testing.T) {
 	if !PreCommit.Valid() || !PrePush.Valid() || Hook("bogus").Valid() {
@@ -43,8 +46,16 @@ func TestStepName(t *testing.T) {
 	if got := DefaultSteps(PreCommit); len(got) != 1 || got[0] != StepLint {
 		t.Errorf("pre-commit default = %v", got)
 	}
-	if got := DefaultSteps(PrePush); len(got) != 7 {
-		t.Errorf("pre-push default = %v", got)
+	if got, want := DefaultSteps(PrePush), []StepName{StepRebase, StepTest, StepLint, StepCredentials}; !slices.Equal(got, want) {
+		t.Errorf("pre-push default = %v, want %v", got, want)
+	}
+	// #561: a default step gives the same answer every time, so none asks an AI.
+	for _, h := range []Hook{PreCommit, PrePush} {
+		for _, s := range DefaultSteps(h) {
+			if s.IsAgentStep() {
+				t.Errorf("%s default contains the agent step %s", h, s)
+			}
+		}
 	}
 	if DefaultSteps(Hook("x")) != nil {
 		t.Error("unknown hook has no default steps")
