@@ -16,6 +16,19 @@ All notable changes to warden are documented here. The format follows
   `docs/releasing.md`; a policy test keeps relicta's tag, push, publish
   and changelog settings off.
 
+### Fixed
+
+- `warden status` no longer says "unsigned" for a repository without
+  `trusted_keys` when this machine signs its notes; `verify` said
+  "signed by <fingerprint>" for the same note (#554). The provenance line
+  now states two facts: whether this machine signs ("signed by
+  <fingerprint>", or "unsigned — no signing key, …") and whether a roster
+  is enforced ("no trusted roster, so any signer is accepted", or
+  "enforcing a roster of N key(s)"). With a roster and no signing key it
+  no longer says "signed"; it says that verify refuses this machine's
+  unsigned notes. A script that matched `provenance: unsigned` or
+  `provenance: signed —` must change.
+
 ## [0.53.0] - 2026-12-25
 
 v0.53.0 names a timeout. A step warden stopped because its own budget ran

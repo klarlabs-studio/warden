@@ -298,22 +298,36 @@ func TestProvenanceMode(t *testing.T) {
 		return provenanceStub{cfg: domain.Config{TrustedKeys: keys}, pub: k.pub, fp: k.fp}
 	}
 
-	t.Run("no roster says notes prove a warden ran, not whose", func(t *testing.T) {
-		got := provenanceMode(stub(nil, key{pub: "AAAA", fp: "abc"}))
-		if !strings.Contains(got, "unsigned") || !strings.Contains(got, "not whose") {
-			t.Errorf("got %q", got)
-		}
-		if !strings.Contains(got, "trusted_keys") {
-			t.Error("must name the setting that changes it")
-		}
-	})
-
-	t.Run("no roster and no key says notes will be unsigned", func(t *testing.T) {
-		got := provenanceMode(stub(nil, key{}))
-		if !strings.Contains(got, "notes will be unsigned") {
-			t.Errorf("got %q", got)
-		}
-	})
+	// #554: signing and the roster are two facts. "unsigned" appears only
+	// when this machine has no signing key, as verify says of its notes.
+	for name, tc := range map[string]struct {
+		roster    []string
+		k         key
+		want, not []string
+	}{
+		"key, no roster": {nil, key{pub: "AAAA", fp: "abc"},
+			[]string{"signed by abc", "no trusted roster, so any signer is accepted", "trusted_keys"}, []string{"unsigned"}},
+		"no key, no roster": {nil, key{},
+			[]string{"unsigned", "no signing key", "not whose", "no trusted roster", "trusted_keys"}, []string{"signed by"}},
+		"key, roster": {[]string{"abc"}, key{pub: "AAAA", fp: "abc"},
+			[]string{"signed by abc", "enforcing a roster of 1 key(s)", "including this machine's"}, []string{"unsigned"}},
+		"no key, roster": {[]string{"abc"}, key{},
+			[]string{"unsigned", "no signing key", "enforcing a roster of 1 key(s)", "verify refuses"}, []string{"signed by"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := provenanceMode(stub(tc.roster, tc.k))
+			for _, w := range tc.want {
+				if !strings.Contains(got, w) {
+					t.Errorf("missing %q in %q", w, got)
+				}
+			}
+			for _, n := range tc.not {
+				if strings.Contains(got, n) {
+					t.Errorf("must not say %q: %q", n, got)
+				}
+			}
+		})
+	}
 
 	t.Run("a roster including us reports enforcement", func(t *testing.T) {
 		got := provenanceMode(stub([]string{"abc"}, key{pub: "AAAA", fp: "abc"}))
