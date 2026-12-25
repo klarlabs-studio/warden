@@ -117,7 +117,7 @@ homebrew_casks:
       token: "{{ .Env.TAP_GITHUB_TOKEN }}"
     homepage: https://go.klarlabs.de/warden
     description: Configurable git commit/push gate — native hooks, worktree isolation, cryptographic provenance
-    license: MIT
+    license: Apache-2.0
     # No install hook. The darwin binary is Developer ID signed and notarized
     # (see `notarize` above), so Gatekeeper accepts it with the quarantine
     # attribute Homebrew sets; the cask used to strip that attribute while the

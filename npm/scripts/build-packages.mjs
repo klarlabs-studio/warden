@@ -88,7 +88,7 @@ for (const t of TARGETS) {
         os: [t.platform],
         cpu: [t.arch],
         files: [`bin/${exe}`],
-        license: "MIT",
+        license: "Apache-2.0",
       },
       null,
       2,

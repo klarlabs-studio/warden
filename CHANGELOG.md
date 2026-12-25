@@ -16,6 +16,10 @@ All notable changes to warden are documented here. The format follows
   `docs/releasing.md`; a policy test keeps relicta's tag, push, publish
   and changelog settings off.
 
+- **The licence is now Apache-2.0 instead of MIT.** You may still use, change and
+  sell it freely; new are an explicit patent grant and that changed files must
+  say so. Releases published under MIT keep that licence.
+
 ### Fixed
 
 - `warden status` no longer says "unsigned" for a repository without
