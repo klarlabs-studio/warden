@@ -51,7 +51,9 @@ never tags, pushes or publishes, and it writes no tracked file.
    records the machine's user account, not who gave the yes, so the quote is
    the record of who decided.
 5. **Tag (supervisor).** `relicta status` must say `approved` for that
-   version. Then, on the release commit:
+   version, and `git rev-parse HEAD` must equal the commit the owner said
+   yes to, as listed in the release PR; the same version on another commit
+   is not the approved release. Then, on that commit:
 
    ```sh
    git tag -s vX.Y.Z -m "warden vX.Y.Z"

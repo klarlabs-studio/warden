@@ -6,6 +6,16 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Releases are prepared with relicta: the version plan, notes drawn from
+  the commits, and the approval record. It never tags, pushes or
+  publishes, and writes no tracked file; the owner's yes comes before the
+  signed tag. `CHANGELOG.md` stays hand-written, and the tag and
+  `release.yml` are unchanged. The steps and who does each are in
+  `docs/releasing.md`; a policy test keeps relicta's tag, push, publish
+  and changelog settings off.
+
 ## [0.53.0] - 2026-12-25
 
 v0.53.0 names a timeout. A step warden stopped because its own budget ran
