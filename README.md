@@ -1025,7 +1025,7 @@ touched) and shows each state a reader of the result can meet:
 | timed out on warden's budget | the gate fails and writes no note; the run says "timed out after 1s", and the timings say `timed_out` (ADR 0019) |
 | timed out on the tool's own limit | the gate fails and writes no note; to warden a plain non-zero exit, **told apart only by the tool's text** |
 | a known-wrong candidate | the gate fails and writes no note; `verify` exit 1 |
-| changed policy (a required step dropped) | **the gate passes and plain `verify` accepts it**; `warden why` shows the steps that ran. Only protected `--requirements` refuse a weaker policy, and they need container steps |
+| changed policy (a required step dropped) | the gate passes and plain `verify` accepts it, with "no base policy to compare". `verify --against origin/main` (or `verify --range origin/main..HEAD`) names it: "steps the target policy runs that this note did not: unit" (ADR 0020); `--require-reference-steps` makes that a failure |
 | skipped (`review` with no agent) | the run says "review: skipped, no agent configured" and the timings `pass, skipped`, but **without a profile the note lists it like a step that ran**; `warden why` says outcomes are not recorded |
 
 The rows in bold are gaps today, kept visible on purpose. The same scenes

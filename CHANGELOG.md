@@ -14,10 +14,13 @@ still fails the gate and writes no note: only the name of the outcome
 changes. A runner that records timings can now tell a machine that is too
 slow from a broken change. The pre-push prefix can now name the exit
 statuses that mean its queue cancelled the wait, so a cancelled wait runs
-no gate instead of running one outside the queue. `verify` no longer
-blames a developer for a missing note it cannot explain. A new example
-shows fast, required and optional lanes built from today's settings,
-including the gaps that remain.
+no gate instead of running one outside the queue. `verify --against
+origin/main` names the steps a note did not run that the target branch's
+policy runs for the same change (ADR 0020), so a required step dropped on
+a branch no longer passes unnoticed. `verify` no longer blames a developer
+for a missing note it cannot explain. A new example shows fast, required
+and optional lanes built from today's settings, including the gaps that
+remain.
 
 **Upgrade notes. Do these in order.**
 
@@ -37,7 +40,16 @@ including the gaps that remain.
 Also expect:
 
 - **No repository has to change anything.** The new setting is per
-  machine and opt-in, and `timed_out` is output.
+  machine and opt-in, `timed_out` is output, and `--against` is a report
+  unless asked to fail.
+- **`--require-reference-steps` on one commit needs a pinned `--key`**,
+  like `--min-profile`: it is a gate, and the roster in the checkout under
+  test cannot vouch for that checkout. `verify --range` reads its roster
+  from BASE and needs no `--key`.
+- **A validated note's `verify` output has a new line**: "no base policy
+  to compare" without `--against`, or the reference and its comparison
+  with it. The verdict line and the exit code are unchanged; a script
+  that reads the whole output should allow for it, or use `--json`.
 - **A step that timed out says so in its summary line**, as before. An
   agent step stopped by its budget now reads "review timed out after N"
   instead of "context deadline exceeded".
@@ -72,15 +84,40 @@ Also expect:
 
 ### Added
 
+- `warden verify --against TARGET` names the steps a note did not run
+  that the policy at the tip of the target branch runs for the same change
+  (ADR 0020, #545): "steps the target policy runs that this note did not:
+  unit", with the reference it used ("reference: origin/main at …") and,
+  in `--json`, `reference`, `steps_missing_from_reference` and
+  `steps_not_in_reference`. `verify --range BASE..HEAD` does the same for
+  every commit with BASE as the reference. The reference's own rules are
+  matched against the change, and nothing in the note or the branch
+  chooses it, so a step dropped in an earlier push of the same branch, or
+  a branch forked before the target added a step, is still named. Where
+  the note records step outcomes, a step it lists but skipped counts as
+  missing when the target has a command or agent for it ("listed but
+  skipped"); a note without outcomes is compared by name, and verify says
+  so. Nothing fails unless the caller passes `--require-reference-steps`,
+  which on one commit is a gate like `--min-profile` and needs a pinned
+  `--key`:
+  a comparison that cannot be made (no merge base, a reference config
+  that does not load) reads "no comparison: …" and fails only with the
+  flag (reason `reference-unavailable`), and on the target tip itself
+  nothing is compared. Without a
+  target, a validated note now reads "no base policy to compare", so the
+  silence is never read as "ran everything the target requires". Not
+  detected: a step whose command does nothing (`unit: "true"`) and an
+  advisory step that failed.
+
 - `examples/lanes/run.sh` and a README section, "Fast, required and
   optional lanes": a fast pre-commit lane, a required pre-push lane and
   advisory steps, built only from existing settings, in a throwaway
   repository with its own key. It shows what a reader of the result gets
   for a fresh pass and for stale, missing, timed-out, skipped,
   wrong-candidate and changed-policy runs. The gaps that exist today are
-  shown, not hidden: a dropped required step or a skipped one passes plain
-  `verify` without a profile or protected requirements, and a tool's own
-  time limit reads `fail`. The golden-fleet scenario
+  shown, not hidden: a dropped required step passes plain `verify` and is
+  named only with `--against`, a skipped one passes plain `verify` without
+  a profile, and a tool's own time limit reads `fail`. The golden-fleet scenario
   `TestGoldenFleet_LanesShowEachStateAsItIsToday` runs the same scenes
   (#545).
 
