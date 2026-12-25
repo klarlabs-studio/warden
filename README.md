@@ -331,6 +331,9 @@ than passing.
 
 ### Enforcing provenance across a range
 
+Without warden, `scripts/verify-note.sh <commit> <fingerprint>` checks a note with
+`git`, `jq` and `openssl`; [the note format](docs/note-format.md) names every field.
+
 `warden verify` checks one commit (the provenance-*skip* primitive). To **gate**
 a whole branch or PR — fail if *any* commit lacks trustworthy provenance — use
 `--range`:
