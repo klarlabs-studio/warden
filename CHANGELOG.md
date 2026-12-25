@@ -31,6 +31,20 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- `warden verify --against TARGET` names the steps a note did not run
+  that the policy at the tip of the target branch runs for the same change
+  (ADR 0020, #545): "steps the target policy runs that this note did not:
+  unit", with the reference it used ("reference: origin/main at …") and,
+  in `--json`, `reference`, `steps_missing_from_reference` and
+  `steps_not_in_reference`. `verify --range BASE..HEAD` does the same for
+  every commit with BASE as the reference. The reference's own rules are
+  matched against the change, and nothing in the note or the branch
+  chooses it, so a step dropped in an earlier push of the same branch, or
+  a branch forked before the target added a step, is still named. Nothing
+  fails unless the caller passes `--require-reference-steps`. Without a
+  target, a validated note now reads "no base policy to compare", so the
+  silence is never read as "ran everything the target requires".
+
 - `examples/lanes/run.sh` and a README section, "Fast, required and
   optional lanes": a fast pre-commit lane, a required pre-push lane and
   advisory steps, built only from existing settings, in a throwaway

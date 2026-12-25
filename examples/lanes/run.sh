@@ -76,10 +76,11 @@ config "fast, unit, slow, mutation" "sleep 1" "30s"; rm unit.ok; commit "wrong c
 show warden run pre-push --attest-only
 show warden verify --key "$KEY"
 
-scene "8. changed policy: 'unit' dropped from the required lane. Plain verify accepts it; 'why' shows what ran. GAP for host steps: only protected --requirements refuse it"
+scene "8. changed policy: 'unit' dropped from the required lane. Plain verify accepts it with no base policy to compare; against a target (HEAD~1 stands in for the branch it targets) verify names 'unit'"
 : > unit.ok; config "fast, slow, mutation" "sleep 1" "30s"; commit "drop unit"
 show warden run pre-push --attest-only
 show warden verify --key "$KEY"
+show warden verify --key "$KEY" --against HEAD~1
 show warden why
 
 scene "9. skipped: 'review' with no agent. Without a profile the note lists it like a step that ran. GAP: only a profile records the difference"

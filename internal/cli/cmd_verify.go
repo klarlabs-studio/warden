@@ -26,6 +26,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	containerImageID := fs.String("container-image-id", "", "require this inspected sha256 image ID for --container-steps")
 	minProfile := fs.String("min-profile", "", "require conformance to at least this compliance profile (permissive, standard, strict), recomputed from the note's signed observations (a single commit needs --key; a --range also enforces its base ref's profile)")
 	commit := fs.String("commit", "HEAD", "commit to verify")
+	against := fs.String("against", "", "name the steps the note did not run that the policy at the tip of this target branch runs for the same change (ADR 0020), e.g. origin/main; --range uses its BASE")
+	requireReference := fs.Bool("require-reference-steps", false, "fail when the note did not run a step the target policy runs (needs --against or --range)")
 	rangeSpec := fs.String("range", "", "gate every commit in a BASE..HEAD range (e.g. origin/main..HEAD); exits non-zero if any commit lacks trusted provenance")
 	requireSigned := fs.Bool("require-signed", false, "require each note to carry a signature that verifies (implied by --key)")
 	skipMerges := fs.Bool("skip-merges", true, "in --range, skip merge commits (their parents are gated individually)")
@@ -109,6 +111,10 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
 		return 2
 	}
+	if msg := refuseReference(*against, *requireReference, *rangeSpec, proofKey); msg != "" {
+		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
+		return 2
+	}
 	svc, err := newService(autoApprover{})
 	if err != nil {
 		return fail(stderr, err)
@@ -121,7 +127,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	// A range gate resolves its roster from the BASE ref (the trusted side), so it
 	// gets its own resolution path — see runVerifyRange.
 	if *rangeSpec != "" {
-		return runVerifyRange(svc, rangeRequest{spec: *rangeSpec, keys: *keys, retired: retiredPins, requireSigned: *requireSigned, skipMerges: *skipMerges, mins: mins, policy: policy},
+		return runVerifyRange(svc, rangeRequest{spec: *rangeSpec, keys: *keys, retired: retiredPins, requireSigned: *requireSigned, skipMerges: *skipMerges, mins: mins, policy: policy, requireReference: *requireReference},
 			*jsonOut, *quiet, stdout, stderr)
 	}
 
@@ -164,6 +170,15 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if !reuse {
 		res.RetiredKeys = retiredPins
 	}
+	var reference *domain.ReferenceComparison
+	if *against != "" && res.Validated {
+		cmp, err := svc.ReferenceSteps(*against, *commit, res.Record)
+		if err != nil {
+			return fail(stderr, err)
+		}
+		reference = &cmp
+	}
+	referenceMissing := *requireReference && reference != nil && len(reference.Missing) > 0
 
 	containerRefused := len(requiredContainerSteps) > 0 && (!res.Validated || !res.Trusted || res.External || res.Record == nil || !res.Record.ContainerChecks(requiredContainerSteps, *containerImageID))
 	if containerRefused {
@@ -173,6 +188,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if signatureMissing {
 		res.Validated = false
 	}
+	if referenceMissing {
+		res.Validated = false
+	}
 	if *jsonOut && !*quiet {
 		// Checks this command adds over the service's verification, judged
 		// apart from the scope: an affected note never passes the container
@@ -180,7 +198,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		containerMissing := len(requiredContainerSteps) > 0 &&
 			(!res.Trusted || res.External || res.Record == nil || !res.Record.ContainerChecks(requiredContainerSteps, *containerImageID))
 		claim := svc.ClaimScope(res, res.Validated, !signatureMissing && !containerMissing)
-		if code := printVerifyJSON(stdout, stderr, res, claim, containerMissing, signatureMissing); code != 0 {
+		if code := printVerifyJSON(stdout, stderr, res, claim, containerMissing, signatureMissing, reference, referenceMissing); code != 0 {
 			return code
 		}
 	} else if !*quiet {
@@ -198,12 +216,15 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stdout, "unverified %s — required trusted container execution evidence is missing or does not match; run the checks\n", short(res.SHA))
 		case signatureMissing:
 			_, _ = fmt.Fprintf(stdout, "unverified %s — a valid signature is required\n", short(res.SHA))
+		case referenceMissing:
+			_, _ = fmt.Fprintf(stdout, "unverified %s — %s: %s; run the checks\n", short(res.SHA), domain.ReasonReferenceSteps, referenceLine(*reference))
 		case proofKey == domain.ProofKeyTree, proofKey == domain.ProofKeyEquivalent:
 			printVerifyTree(stdout, res, proofKey, pinned, *noteObject != "")
 		default:
 			printVerify(stdout, res, pinned)
 			if res.Validated {
 				printConformance(stdout, res.Conformance)
+				printReference(stdout, reference)
 			}
 		}
 	}
@@ -301,10 +322,11 @@ func runVerifyRange(svc *service.Service, req rangeRequest, jsonOut, quiet bool,
 		return 2
 	}
 	opts := service.RangeVerifyOptions{
-		RequireSigned:  req.requireSigned,
-		SkipMerges:     req.skipMerges,
-		ExternalPolicy: req.policy,
-		MinProfiles:    req.mins,
+		RequireSigned:         req.requireSigned,
+		SkipMerges:            req.skipMerges,
+		ExternalPolicy:        req.policy,
+		MinProfiles:           req.mins,
+		RequireReferenceSteps: req.requireReference,
 	}
 	if k := strings.TrimSpace(req.keys); k != "" || len(req.retired) > 0 {
 		// Explicit pins win outright, retired ones included (#503).
@@ -347,6 +369,8 @@ type rangeRequest struct {
 	skipMerges    bool
 	mins          []domain.ComplianceProfile
 	policy        service.ExternalPolicy
+	// requireReference fails a commit missing a step the BASE policy runs.
+	requireReference bool
 }
 
 // profileSource says where a range gate's profile came from, for the human
@@ -490,6 +514,8 @@ const noNoteHint = "no warden note: no gate recorded this commit " +
 // report.
 func reasonHint(r domain.VerifyReason) string {
 	switch r {
+	case domain.ReasonReferenceSteps:
+		return "the note did not run a step the target policy runs, and --require-reference-steps was given"
 	case domain.ReasonExternal:
 		return "attestation kind does not satisfy the external-run policy"
 	case domain.ReasonMissing:
@@ -570,6 +596,18 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 		}
 		if len(v.NotRechecked) > 0 {
 			_, _ = fmt.Fprintf(w, "      %s\n", service.NotRecheckedReason(v.SHA, v.NotRechecked, v.NotRecheckedWhy...))
+		}
+		if v.Reason == domain.ReasonReferenceSteps {
+			printRangeReference(w, "      ", *v)
+		}
+	}
+	// A commit that passed but did not run a step the BASE policy runs is
+	// named, so the green below is never read as "ran everything the target
+	// runs" (ADR 0020). It decides nothing without --require-reference-steps.
+	for i := range res.Commits {
+		if v := res.Commits[i]; v.OK() && (len(v.ReferenceMissing) > 0 || v.ReferenceError != "") {
+			_, _ = fmt.Fprintf(w, "  ! %s\n", short(v.SHA))
+			printRangeReference(w, "      ", v)
 		}
 	}
 	if len(fails) == 0 {
@@ -815,6 +853,12 @@ type verifyExport struct {
 	Failures []string `json:"failures,omitempty"`
 	// RecordScope is the scope the note records, when the claim rests on it.
 	RecordScope *domain.RunScope `json:"record_scope,omitempty"`
+	// Reference is the target policy the note's steps were compared with
+	// (--against, ADR 0020); absent when none was named. The two lists name
+	// what the note did not run that the reference runs, and the reverse.
+	Reference        *domain.ReferenceComparison `json:"reference,omitempty"`
+	ReferenceMissing []domain.StepName           `json:"steps_missing_from_reference,omitempty"`
+	ReferenceExtra   []domain.StepName           `json:"steps_not_in_reference,omitempty"`
 	// Timings are the step durations the note records (#432), and whether
 	// they carry a valid signature by the note's own key. Metadata: neither
 	// affects validated, trusted or the exit code.
@@ -874,7 +918,7 @@ type treeRefusalExport struct {
 	Reasons []string `json:"reasons"`
 }
 
-func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim service.ScopeClaim, containerMissing, signatureMissing bool) int {
+func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim service.ScopeClaim, containerMissing, signatureMissing bool, reference *domain.ReferenceComparison, referenceMissing bool) int {
 	out := verifyExport{
 		Commit:              res.SHA,
 		Validated:           res.Validated,
@@ -924,8 +968,70 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	if signatureMissing {
 		out.Failures = append(out.Failures, "a valid signature is required")
 	}
+	if reference != nil {
+		out.Reference = reference
+		out.ReferenceMissing, out.ReferenceExtra = reference.Missing, reference.Extra
+	}
+	if referenceMissing {
+		out.Failures = append(out.Failures, string(domain.ReasonReferenceSteps)+": "+referenceLine(*reference))
+	}
 	if !res.Validated && len(out.Failures) == 0 {
 		out.Failures = append(out.Failures, "no intact, trusted note attests this commit")
 	}
 	return writeJSON(stdout, stderr, out)
+}
+
+// refuseReference rejects the reference flags where they cannot apply: a
+// tree or equivalent proof is judged by its own rules, and requiring
+// reference steps needs a reference to compare with.
+func refuseReference(against string, require bool, rangeSpec string, key domain.ProofKey) string {
+	switch {
+	case against != "" && rangeSpec != "":
+		return "--against names the target of one commit; --range uses its BASE as the reference"
+	case against != "" && (key == domain.ProofKeyTree || key == domain.ProofKeyEquivalent):
+		return "--against applies to a commit's own note, not to --proof-key " + string(key)
+	case require && against == "" && rangeSpec == "":
+		return "--require-reference-steps needs --against TARGET or --range BASE..HEAD"
+	}
+	return ""
+}
+
+// printReference adds what a validated note's steps are compared with (ADR
+// 0020). Without a named target there is no reference, and verify says so
+// rather than let the silence read as "ran everything required".
+func printReference(w io.Writer, ref *domain.ReferenceComparison) {
+	if ref == nil {
+		_, _ = fmt.Fprintln(w, "  no base policy to compare: pass --against TARGET (or use --range) to name the steps the target branch requires")
+		return
+	}
+	_, _ = fmt.Fprintf(w, "  reference: %s at %s\n", ref.Ref, short(ref.SHA))
+	if ref.Own {
+		_, _ = fmt.Fprintln(w, "  the reference is this commit's own policy: nothing to compare it with")
+		return
+	}
+	if len(ref.Missing) > 0 {
+		_, _ = fmt.Fprintf(w, "  %s\n", referenceLine(*ref))
+	}
+	if len(ref.Extra) > 0 {
+		_, _ = fmt.Fprintf(w, "  steps this note ran that the target policy does not: %s\n", domain.JoinSteps(ref.Extra))
+	}
+}
+
+func referenceLine(ref domain.ReferenceComparison) string {
+	return "steps the target policy runs that this note did not: " + domain.JoinSteps(ref.Missing)
+}
+
+// printRangeReference is printReference for one commit of a range, whose
+// reference is the range's BASE.
+func printRangeReference(w io.Writer, indent string, v domain.CommitVerdict) {
+	if v.ReferenceError != "" {
+		_, _ = fmt.Fprintf(w, "%sno comparison with the BASE policy: %s\n", indent, v.ReferenceError)
+		return
+	}
+	if len(v.ReferenceMissing) > 0 {
+		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Missing: v.ReferenceMissing}))
+	}
+	if len(v.ReferenceExtra) > 0 {
+		_, _ = fmt.Fprintf(w, "%ssteps this note ran that the target policy does not: %s\n", indent, domain.JoinSteps(v.ReferenceExtra))
+	}
 }
