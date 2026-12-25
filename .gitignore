@@ -28,3 +28,7 @@
 # Python bytecode from running the .github/scripts tests locally.
 __pycache__/
 *.pyc
+
+# relicta run state (plans, notes, approvals): kept on the machine that
+# prepares releases; the record of a release is its signed tag.
+.relicta/
