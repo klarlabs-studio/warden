@@ -387,6 +387,7 @@ func printVerify(w io.Writer, res service.VerifyResult, pinned bool) {
 			if res.Record.Scope != nil {
 				_, _ = fmt.Fprintf(w, "\n  scope: %s", res.Record.Scope.Summary())
 			}
+			printNotExecuted(w, res.Record.NotExecuted())
 		}
 		_, _ = fmt.Fprintln(w)
 		return
@@ -815,6 +816,10 @@ type verifyExport struct {
 	Failures []string `json:"failures,omitempty"`
 	// RecordScope is the scope the note records, when the claim rests on it.
 	RecordScope *domain.RunScope `json:"record_scope,omitempty"`
+	// StepsNotExecuted is what the note records of steps that were skipped,
+	// reused or never observed (ADR 0007 amendment); recorded is false for a
+	// note that carries no outcomes. Absent when there is no note.
+	StepsNotExecuted *domain.NotExecutedSteps `json:"steps_not_executed,omitempty"`
 	// Timings are the step durations the note records (#432), and whether
 	// they carry a valid signature by the note's own key. Metadata: neither
 	// affects validated, trusted or the exit code.
@@ -874,6 +879,29 @@ type treeRefusalExport struct {
 	Reasons []string `json:"reasons"`
 }
 
+// printNotExecuted names the steps a validated note's gate did not execute
+// now (ADR 0007 amendment). It changes no verdict: only --min-profile turns a
+// skipped step into a failure.
+func printNotExecuted(w io.Writer, n domain.NotExecutedSteps) {
+	if !n.Recorded {
+		_, _ = fmt.Fprint(w, "\n  outcomes: not recorded")
+		return
+	}
+	if len(n.Skipped) > 0 {
+		_, _ = fmt.Fprintf(w, "\n  skipped: %s", domain.JoinSteps(n.Skipped))
+	}
+	if len(n.Reused) > 0 {
+		parts := make([]string, len(n.Reused))
+		for i, r := range n.Reused {
+			parts[i] = fmt.Sprintf("%s (%s)", r.Step, r.Outcome)
+		}
+		_, _ = fmt.Fprintf(w, "\n  reused: %s", strings.Join(parts, ", "))
+	}
+	if len(n.Unobserved) > 0 {
+		_, _ = fmt.Fprintf(w, "\n  listed, no outcome recorded: %s", domain.JoinSteps(n.Unobserved))
+	}
+}
+
 func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim service.ScopeClaim, containerMissing, signatureMissing bool) int {
 	out := verifyExport{
 		Commit:              res.SHA,
@@ -887,6 +915,10 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	}
 	if claim.Kind != service.ScopeClaimNone && res.Record != nil {
 		out.RecordScope = res.Record.Scope
+	}
+	if res.Record != nil {
+		n := res.Record.NotExecuted()
+		out.StepsNotExecuted = &n
 	}
 	if res.Record != nil && res.Record.Timings != nil {
 		signed := res.Record.TimingsSigned()

@@ -1026,7 +1026,7 @@ touched) and shows each state a reader of the result can meet:
 | timed out on the tool's own limit | the gate fails and writes no note; to warden a plain non-zero exit, **told apart only by the tool's text** |
 | a known-wrong candidate | the gate fails and writes no note; `verify` exit 1 |
 | changed policy (a required step dropped) | **the gate passes and plain `verify` accepts it**; `warden why` shows the steps that ran. Only protected `--requirements` refuse a weaker policy, and they need container steps |
-| skipped (`review` with no agent) | the run says "review: skipped, no agent configured" and the timings `pass, skipped`, but **without a profile the note lists it like a step that ran**; `warden why` says outcomes are not recorded |
+| skipped (`review` with no agent) | the run says "review: skipped, no agent configured" and the timings `pass, skipped`; the note records it as skipped, profile or not, and plain `verify` passes with "skipped: review". A note written by an older warden says "outcomes: not recorded" |
 
 The rows in bold are gaps today, kept visible on purpose. The same scenes
 run as `TestGoldenFleet_LanesShowEachStateAsItIsToday`.

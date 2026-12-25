@@ -238,7 +238,9 @@ fourth, `authorship`, described below):
 
 - `profile`: the level, its version and the digest of the definition the
   writing warden had built in.
-- `step_outcomes`: for each step that ran through the gate, whether it was
+- `step_outcomes`: written in every note since the ADR 0007 amendment of
+  2026-12-25, profiled or not; listed here because a profile's floors read it.
+  For each step that ran through the gate, whether it was
   `executed`, `cached` (the host input cache), `predicted` (a matching staged
   prediction) or `skipped` (nothing was configured to perform it), and the
   agent warden invoked when an agent executed it. For an agent step that

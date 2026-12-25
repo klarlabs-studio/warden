@@ -15,8 +15,9 @@ import (
 // #545: a fast lane, a required lane and an expensive optional lane, built only
 // from what warden already has (pre-commit and pre-push steps, timeouts,
 // advisory steps, signed notes). Each scene states what somebody who sees
-// only the RESULT gets, as warden behaves today. The gaps are pinned on
-// purpose (a dropped required step and a skipped one pass plain verify), and
+// only the RESULT gets, as warden behaves today. The remaining gap is pinned
+// on purpose (a dropped required step passes plain verify); a skipped step is
+// recorded and named by verify (ADR 0007 amendment), and
 // a tool's own time limit reads as `fail` in the timings, since warden did
 // not stop it (ADR 0019, decision 4).
 //
@@ -216,16 +217,20 @@ func TestGoldenFleet_LanesShowEachStateAsItIsToday(t *testing.T) {
 		t.Errorf("why does not show the steps that ran:\n%s", out)
 	}
 
-	// Skipped: `review` listed with no agent configured. Without a profile
-	// the note lists it like a step that ran; `why` says outcomes are not
-	// recorded. GAP: only a profile records the difference.
+	// Skipped: `review` listed with no agent configured. The note records it
+	// as skipped, profile or not (ADR 0007 amendment), and plain verify names
+	// it. It still passes: only a profile's floor turns a skip into a failure.
 	l.commitFiles("review, no agent", map[string]string{".warden.yaml": strings.Replace(lanesBase, "[fast, unit, slow, mutation]", "[fast, unit, review]", 1)})
 	l.commitFiles("unit back", map[string]string{"unit.ok": ""})
 	if out, code := l.run("run", "pre-push", "--attest-only"); code != 0 || !strings.Contains(out, "skipped") {
 		t.Fatalf("review without an agent: %d\n%s", code, out)
 	}
+	out, code = l.run("verify", "--key", key)
+	if code != 0 || !strings.Contains(out, "skipped: review") {
+		t.Errorf("verify on a skipped step: %d\n%s", code, out)
+	}
 	out, _ = l.run("why")
-	if !strings.Contains(out, "review") || !strings.Contains(out, "outcomes:      not recorded") {
+	if !strings.Contains(out, "review") || strings.Contains(out, "not recorded") {
 		t.Errorf("why on a skipped step:\n%s", out)
 	}
 }

@@ -128,3 +128,49 @@ type ApprovalRef struct {
 	// is empty when no approver was consulted.
 	Principal string `json:"principal,omitempty"`
 }
+
+// NotExecutedSteps is what a note records of the steps its gate did not
+// execute now (ADR 0007 amendment): skipped, reused from an earlier pass, or
+// listed by the plan with no observed outcome at all.
+type NotExecutedSteps struct {
+	// Recorded is false for a note that carries no step outcomes: one written
+	// before they were recorded without a profile. It then says nothing about
+	// what ran, and must never be read as "nothing skipped".
+	Recorded   bool         `json:"recorded"`
+	Skipped    []StepName   `json:"skipped,omitempty"`
+	Reused     []ReusedStep `json:"reused,omitempty"`
+	Unobserved []StepName   `json:"unobserved,omitempty"`
+}
+
+// ReusedStep is a step satisfied by an earlier pass: a cache hit or a staged
+// prediction.
+type ReusedStep struct {
+	Step    StepName    `json:"step"`
+	Outcome StepOutcome `json:"outcome"`
+}
+
+// Any reports whether a step was not executed now.
+func (n NotExecutedSteps) Any() bool {
+	return len(n.Skipped)+len(n.Reused)+len(n.Unobserved) > 0
+}
+
+// NotExecuted reads the note's recorded outcomes in the order the plan listed
+// the steps.
+func (r RunRecord) NotExecuted() NotExecutedSteps {
+	if r.StepOutcomes == nil {
+		return NotExecutedSteps{}
+	}
+	out := NotExecutedSteps{Recorded: true}
+	for _, s := range r.StepsRun {
+		obs, ok := r.StepOutcomes[s]
+		switch {
+		case !ok:
+			out.Unobserved = append(out.Unobserved, s)
+		case obs.Outcome == StepSkipped:
+			out.Skipped = append(out.Skipped, s)
+		case obs.Outcome == StepCached || obs.Outcome == StepPredicted:
+			out.Reused = append(out.Reused, ReusedStep{Step: s, Outcome: obs.Outcome})
+		}
+	}
+	return out
+}

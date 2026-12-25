@@ -187,6 +187,10 @@ func (r *Runner) buildRecord(kernel Kernel, run *domain.Run, approval domain.App
 	if enabled := run.Policy().Execution.AttestObservations; enabled != nil && *enabled {
 		rec.Observations = run.ExecutionObservations()
 	}
+	// What was observed of each step is recorded in every note, profiled or
+	// not, so a skipped step never reads as one that ran (ADR 0007 amendment,
+	// 2026-12-25). The other profile fields stay profile-only.
+	rec.StepOutcomes = run.StepOutcomes()
 	if err := attachProfileObservations(rec, run, approval); err != nil {
 		return nil, err
 	}
@@ -213,7 +217,6 @@ func attachProfileObservations(rec *domain.RunRecord, run *domain.Run, approval 
 	}
 	ref := domain.NewProfileRef(p)
 	rec.Profile = &ref
-	rec.StepOutcomes = run.StepOutcomes()
 	// Only a profile that demands them signs deadlines: any other note keeps
 	// the exact payload older verifiers sign over.
 	if p.RequiresShellTimeout() {

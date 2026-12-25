@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -31,11 +33,12 @@ func (g *goldenRepo) readNote() string {
 	return string(note)
 }
 
-// An unprofiled repo must get exactly the note it always got, even for the
-// steps a profiled note now qualifies (a skipped shell step, a skipped agent
-// step). The new signed fields are emitted only under a profile; if one leaked
-// here, every pinned older verifier would start rejecting this repo's notes.
-func TestGoldenFleet_UnprofiledNoteWithNoOpStepsIsUnchanged(t *testing.T) {
+// An unprofiled repo's note records what was observed of each step (ADR 0007
+// amendment, 2026-12-25): the shell step with no command and the agent step
+// with no agent read as skipped, and verify names them. Nothing else of the
+// profile is claimed: no profile, no approval, no authorship. The rest of the
+// note is exactly the golden.
+func TestGoldenFleet_UnprofiledNoteRecordsStepOutcomesOnly(t *testing.T) {
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [rebase, lint, test, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	g.writeFile(".warden.yaml", cfg)
@@ -71,13 +74,29 @@ func TestGoldenFleet_UnprofiledNoteWithNoOpStepsIsUnchanged(t *testing.T) {
 	if got != string(want) {
 		t.Errorf("the note of an unprofiled repo changed:\n got: %s\nwant: %s", got, want)
 	}
-	for _, leak := range []string{"profile", "step_outcomes", "approval", "skipped", "executed", "authorship", "anthropic", "GEMINI"} {
+	for _, leak := range []string{"profile", "approval", "authorship", "anthropic", "GEMINI"} {
 		if strings.Contains(note, leak) {
 			t.Errorf("an unprofiled note carries %q: %s", leak, note)
 		}
 	}
-	if vout, vcode := g.warden("verify", "--commit", "HEAD"); vcode != 0 {
+	var rec domain.RunRecord
+	if err := json.Unmarshal([]byte(full), &rec); err != nil {
+		t.Fatal(err)
+	}
+	// rebase has nothing to rebase onto here, test has no command, review no
+	// agent: each is skipped, and only lint ran.
+	wantOutcomes := map[domain.StepName]domain.StepOutcome{"rebase": domain.StepSkipped, "lint": domain.StepExecuted, "test": domain.StepSkipped, "review": domain.StepSkipped}
+	for s, o := range wantOutcomes {
+		if got := rec.StepOutcomes[s].Outcome; got != o {
+			t.Errorf("%s outcome = %q, want %q: %+v", s, got, o, rec.StepOutcomes)
+		}
+	}
+	vout, vcode := g.warden("verify", "--commit", "HEAD")
+	if vcode != 0 {
 		t.Errorf("the note no longer verifies (%d): %s", vcode, vout)
+	}
+	if !strings.Contains(vout, "skipped: rebase, test, review") {
+		t.Errorf("verify does not name the skipped steps:\n%s", vout)
 	}
 	if !strings.Contains(full, `"timings"`) {
 		t.Errorf("the note must carry its step timings: %s", full)
@@ -180,5 +199,67 @@ func TestGoldenFleet_ProfiledNoteRecordsObservedOutcomes(t *testing.T) {
 	}
 	if tampered.VerifySignature() {
 		t.Error("a note whose review was rewritten to executed must fail its signature")
+	}
+}
+
+// A note written before outcomes were recorded without a profile carries no
+// step_outcomes, and its signature covers a payload without them. The fixture
+// builds exactly that: a fresh note with the field removed, signed again over
+// the payload without it by a key of its own. verify, without a key and with
+// that key pinned, accepts it as before and says the outcomes are not
+// recorded, never "nothing skipped".
+func TestGoldenFleet_ANoteWithoutOutcomesSaysNotRecorded(t *testing.T) {
+	g := newGoldenRepo(t)
+	g.writeFile(".warden.yaml", "steps: { pre_push: [lint, review] }\ncommands: { lint: \"true\" }\nrules: []\n")
+	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
+		t.Fatalf("init: %d %s", code, out)
+	}
+	g.git("add", ".warden.yaml")
+	g.git("commit", "--no-verify", "-m", "adopt")
+	if out, code := g.warden("run", "pre-push"); code != 0 && code != 3 {
+		t.Fatalf("gate: %d %s", code, out)
+	}
+	var rec domain.RunRecord
+	if err := json.Unmarshal([]byte(g.readNote()), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.StepOutcomes == nil {
+		t.Fatal("fixture: the fresh note has no step_outcomes to remove")
+	}
+	rec.StepOutcomes = nil
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.PublicKey, rec.Signature = base64.StdEncoding.EncodeToString(pub), ""
+	payload, err := rec.SigningPayload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Signature = base64.StdEncoding.EncodeToString(ed25519.Sign(priv, payload))
+	if !rec.VerifySignature() {
+		t.Fatal("fixture: the old-style note must carry a signature that verifies")
+	}
+	old, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.git("notes", "--ref=warden", "add", "-f", "-m", string(old), "HEAD")
+
+	for _, args := range [][]string{
+		{"verify", "--commit", "HEAD"},
+		{"verify", "--commit", "HEAD", "--key", rec.SignerFingerprint()},
+	} {
+		out, code := g.warden(args...)
+		if code != 0 || !strings.Contains(out, "outcomes: not recorded") || strings.Contains(out, "skipped:") {
+			t.Errorf("%v on a note without outcomes: %d\n%s", args[1:], code, out)
+		}
+	}
+	jout, _ := g.warden("verify", "--commit", "HEAD", "--json")
+	var doc struct {
+		Steps *domain.NotExecutedSteps `json:"steps_not_executed"`
+	}
+	if err := json.Unmarshal([]byte(jout), &doc); err != nil || doc.Steps == nil || doc.Steps.Recorded {
+		t.Errorf("--json for a note without outcomes: %v\n%s", err, jout)
 	}
 }

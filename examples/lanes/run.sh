@@ -82,9 +82,10 @@ show warden run pre-push --attest-only
 show warden verify --key "$KEY"
 show warden why
 
-scene "9. skipped: 'review' with no agent. Without a profile the note lists it like a step that ran. GAP: only a profile records the difference"
+scene "9. skipped: 'review' with no agent. The note records it as skipped, profile or not, and plain verify names it; it still passes"
 config "fast, unit, review" "sleep 1" "30s"; commit "review, no agent"
 show warden run pre-push --attest-only
+show warden verify --key "$KEY"
 show warden why
 
 printf '\nThe repository is in %s; remove it when done.\n' "$DIR"

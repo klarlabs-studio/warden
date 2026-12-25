@@ -172,12 +172,13 @@ type RunRecord struct {
 	// signer rejects a claim it cannot understand, by construction. That is why
 	// IsExternal records MUST be signed (see Validate).
 	ExternalRun *ExternalRunRef `json:"external_run,omitempty"`
-	// Profile, StepOutcomes, Approval and Authorship are written only when a
-	// compliance profile is in force (ADR 0007). All of them are inside the signed payload
-	// and omitempty, so a note written without a profile is byte-identical to
-	// one written before they existed — and an older verifier that meets a
-	// profiled note drops them, recomputes a different payload and fails the
-	// signature, so a pinned older verifier fails closed. See profile_record.go.
+	// Profile, Approval and Authorship are written only when a compliance
+	// profile is in force (ADR 0007); StepOutcomes is written in every note
+	// since the ADR 0007 amendment of 2026-12-25. All of them are inside the
+	// signed payload and omitempty, and an older verifier (before 0.37.0) that
+	// meets them drops them, recomputes a different payload and fails the
+	// signature, so a pinned older verifier fails closed. See
+	// profile_record.go.
 	//
 	// Profile is the profile the run was gated under, with the digest of the
 	// definition the writer had built in.

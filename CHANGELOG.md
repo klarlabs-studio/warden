@@ -8,6 +8,21 @@ All notable changes to warden are documented here. The format follows
 
 ### Changed
 
+- Every note records what was observed of each step, profiled or not:
+  executed, cached, predicted or skipped (`step_outcomes`, ADR 0007
+  amendment, #545). Plain `verify` now names the steps a validated note
+  did not execute: `skipped: review`, `reused: lint (cached)`, and in
+  `--json` a `steps_not_executed` object. A skipped step no longer reads
+  as one that ran. Nothing new fails: only `--min-profile` turns a skipped
+  profile-required step into a failure, as before. A note written by an
+  older warden reads `outcomes: not recorded`, never "nothing skipped".
+
+  **Upgrade notes.** `step_outcomes` is a signed field, known since
+  0.37.0. A verifier older than 0.37.0 that pins a signing key or requires
+  a signature rejects every note this release writes; without a key it
+  reads the note as before. Raise every CI pin and every installed warden
+  that verifies notes to 0.37.0 or later before upgrading the writers.
+
 - A step warden stopped because its `timeouts:` budget ran out reads
   `timed_out` in the timings instead of `fail`: in the printed table, in
   `--timings-json` and in a note's timings (ADR 0019, #545). It is still a
