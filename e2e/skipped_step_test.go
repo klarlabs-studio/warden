@@ -1,20 +1,23 @@
 package e2e
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.klarlabs.de/warden/internal/domain"
 )
 
 // skippedNoteGolden is the provenance note a gate with a skipped `review` step
 // writes, with only the values that differ run to run (identities, clocks,
 // hashes) masked. It was captured from the warden that predates the skip
-// marker, so it is the independent statement of what the signed record looked
-// like BEFORE the human-visible outcome existed. Regenerate only on a change
-// that is meant to alter the note: WARDEN_E2E_UPDATE=1.
+// marker, and regenerated once for the ADR 0007 amendment, which added
+// exactly step_outcomes. Regenerate only on a change that is meant to alter
+// the note: WARDEN_E2E_UPDATE=1.
 const skippedNoteGolden = "testdata/skipped_review_note.golden"
 
 // volatileNoteFields masks the values a note legitimately varies by between
@@ -49,9 +52,9 @@ func maskNote(raw string) string {
 // listed and no agent configured. Before the fix the output read
 // "(lint, review)" — as though the review had run — when warden had executed
 // nothing for it. The human-visible output must now say the review was
-// skipped, and must do so WITHOUT touching the signed note: that record is
-// what verifiers re-derive the signature over, so its bytes for this run must
-// be exactly what they were before.
+// skipped. Since the ADR 0007 amendment (2026-12-25) the signed note records
+// the skip too, as an observed outcome in step_outcomes, without its reason;
+// everything else in the note is exactly what it was before.
 func TestE2E_SkippedAgentStepIsNamedNotPassed(t *testing.T) {
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
@@ -110,10 +113,19 @@ func TestE2E_SkippedAgentStepIsNamedNotPassed(t *testing.T) {
 		t.Errorf("the note no longer verifies (%d): %s", vcode, vout)
 	}
 	// Belt and braces against a future golden refresh hiding a payload change:
-	// the outcome marker is a delivery-surface fact, never a note field.
-	for _, leak := range []string{"skipped", "outcome", "no agent"} {
-		if strings.Contains(note, leak) {
-			t.Errorf("note carries %q — the marker leaked into the signed record: %s", leak, note)
-		}
+	// the note records the skip as an observed outcome (ADR 0007 amendment),
+	// but never the reason, which is a delivery-surface fact.
+	if strings.Contains(note, "no agent") {
+		t.Errorf("note carries the skip's reason — a delivery-surface fact leaked into the signed record: %s", note)
+	}
+	var rec domain.RunRecord
+	if err := json.Unmarshal([]byte(note), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.StepOutcomes[domain.StepReview].Outcome; got != domain.StepSkipped {
+		t.Errorf("review outcome = %q, want skipped: %s", got, note)
+	}
+	if vout, _ := g.warden("verify", "--commit", "HEAD"); !strings.Contains(vout, "skipped: review") {
+		t.Errorf("verify does not name the skipped step:\n%s", vout)
 	}
 }
