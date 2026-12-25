@@ -52,7 +52,7 @@ verify prints the reference it used, as ref and commit, for example `reference: 
   `rebase` and per-workspace steps are never missing for a skip: whether they do work depends on the repository and the change at run time, not on policy. A step the reference would skip too (no command, no agent) is not missing either.
 - `cached`, `predicted` and `advisory` outcomes count as run.
 - A note that records no outcomes is compared by name only, and verify says so: "outcomes not recorded: compared by step name only".
-- A step the note ran that the reference does not have is listed for information only (`extra`). In `--range` it appears in `--json` only.
+- A step the note ran that the reference does not have is listed for information only (`extra`); where outcomes are recorded, a step the note listed but skipped is not one it ran and is not extra. In `--range` extra steps appear in `--json` only, and each compared commit says in text and JSON whether its outcomes were recorded.
 - A comparison that cannot be made changes no exit code without the flag. The cases: the reference does not resolve, its config does not load, or there is no merge base (a shallow clone, unrelated history). verify prints "no comparison: <reason>"; with `--require-reference-steps` it fails.
 
 ### 4. What verify says
@@ -63,7 +63,7 @@ verify prints the reference it used, as ref and commit, for example `reference: 
 | `--json` | `"reference": {"ref": "origin/main", "sha": "…"}`, `"steps_missing_from_reference": ["unit"]`, `"steps_not_in_reference": [...]` |
 | exit code | **unchanged**. The line is a report. |
 
-Failing is opt-in: `--require-reference-steps` turns any missing step, and a comparison that could not be made, into a failure, with exit 1 and reason `reference-steps`. On the target tip itself nothing is compared, with or without the flag, so a run on the target after the merge does not fail. Under `--range`, the same flag applies to every commit. No profile turns it on. A profile's required steps are a fixed built-in set and cannot express "whatever this repository's target requires".
+Failing is opt-in: `--require-reference-steps` turns any missing step, and a comparison that could not be made, into a failure, with exit 1 and reason `reference-steps`. On the target tip itself nothing is compared, with or without the flag, so a run on the target after the merge does not fail. A comparison that could not be made fails with a reason of its own, `reference-unavailable`. On one commit the flag is a gate, like `--min-profile`: it needs a pinned `--key` and never takes the roster from the checkout under test. The plain `--against` report keeps the roster fallback, because it decides nothing. A note that records no step outcomes is compared by name alone, so a step it lists but skipped passes under the flag; whether the flag should refuse such notes is open until outcomes are recorded in every note. Under `--range`, the same flag applies to every commit. No profile turns it on. A profile's required steps are a fixed built-in set and cannot express "whatever this repository's target requires".
 
 ### 5. Who controls the reference
 

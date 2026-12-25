@@ -53,6 +53,10 @@ const (
 	// policy runs for the same change, and the caller asked for that to fail
 	// (--require-reference-steps, ADR 0020).
 	ReasonReferenceSteps VerifyReason = "reference-steps"
+	// ReasonReferenceUnavailable: no comparison with the target branch's
+	// policy could be made (a reference config that does not load, no merge
+	// base), and the caller required reference steps (ADR 0020).
+	ReasonReferenceUnavailable VerifyReason = "reference-unavailable"
 	// ReasonAffectedScope: the note passed every provenance check the gate
 	// makes, but it attests an AFFECTED-scope run — per-workspace checks ran
 	// only for the workspaces a change affected (design 0006). That is a
@@ -113,6 +117,10 @@ type CommitVerdict struct {
 	ReferenceSkipped []StepName `json:"steps_listed_but_skipped,omitempty"`
 	ReferenceExtra   []StepName `json:"steps_not_in_reference,omitempty"`
 	ReferenceError   string     `json:"reference_error,omitempty"`
+	// ReferenceOutcomesRecorded is set when the commit was compared with
+	// BASE: false when its note records no step outcomes, so it was compared
+	// by step name only.
+	ReferenceOutcomesRecorded *bool `json:"reference_outcomes_recorded,omitempty"`
 }
 
 // OK reports whether the commit passed the gate.

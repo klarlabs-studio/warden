@@ -489,12 +489,14 @@ func (s *Service) withReferenceSteps(v domain.CommitVerdict, rec *domain.RunReco
 	if err != nil {
 		v.ReferenceError = err.Error()
 		if opts.RequireReferenceSteps {
-			v.Reason = domain.ReasonReferenceSteps
+			v.Reason = domain.ReasonReferenceUnavailable
 		}
 		return v
 	}
 	cmp := domain.CompareToReference(policy, *rec)
 	v.ReferenceMissing, v.ReferenceSkipped, v.ReferenceExtra = cmp.Missing, cmp.ListedButSkipped, cmp.Extra
+	recorded := cmp.OutcomesRecorded
+	v.ReferenceOutcomesRecorded = &recorded
 	if opts.RequireReferenceSteps && len(cmp.Missing) > 0 {
 		v.Reason = domain.ReasonReferenceSteps
 	}

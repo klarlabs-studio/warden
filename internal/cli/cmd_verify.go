@@ -30,7 +30,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	against := fs.String("against", "", "name the steps the note did not run that the policy at the tip of this target branch runs for the same change (ADR 0020), e.g. origin/main; --range uses its BASE. "+
 		"Compares step names and, where the note records them, outcomes: a step kept by name whose command does nothing (unit: \"true\") and an advisory step that failed are not detected")
 	requireReference := fs.Bool("require-reference-steps", false, "fail when the note did not run a step the target policy runs, or when no comparison could be made (needs --against or --range). "+
-		"On the target tip itself nothing is compared, so a run on the target after the merge does not fail")
+		"On the target tip itself nothing is compared, so a run on the target after the merge does not fail. A note without recorded step outcomes is compared by name alone, so a step it lists but skipped passes. "+
+		"On one commit it is a gate and needs a pinned --key")
 	rangeSpec := fs.String("range", "", "gate every commit in a BASE..HEAD range (e.g. origin/main..HEAD); exits non-zero if any commit lacks trusted provenance")
 	requireSigned := fs.Bool("require-signed", false, "require each note to carry a signature that verifies (implied by --key)")
 	skipMerges := fs.Bool("skip-merges", true, "in --range, skip merge commits (their parents are gated individually)")
@@ -114,7 +115,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
 		return 2
 	}
-	if msg := refuseReference(*against, *requireReference, *rangeSpec, proofKey); msg != "" {
+	if msg := refuseReference(*against, *requireReference, *rangeSpec, *keys, proofKey); msg != "" {
 		_, _ = fmt.Fprintln(stderr, "warden: "+msg)
 		return 2
 	}
@@ -222,7 +223,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		case signatureMissing:
 			_, _ = fmt.Fprintf(stdout, "unverified %s — a valid signature is required\n", short(res.SHA))
 		case referenceMissing:
-			_, _ = fmt.Fprintf(stdout, "unverified %s — %s: %s; run the checks\n", short(res.SHA), domain.ReasonReferenceSteps, referenceLine(*reference))
+			_, _ = fmt.Fprintf(stdout, "unverified %s — %s: %s; run the checks\n", short(res.SHA), referenceReason(*reference), referenceLine(*reference))
 		case proofKey == domain.ProofKeyTree, proofKey == domain.ProofKeyEquivalent:
 			printVerifyTree(stdout, res, proofKey, pinned, *noteObject != "")
 		default:
@@ -521,6 +522,8 @@ func reasonHint(r domain.VerifyReason) string {
 	switch r {
 	case domain.ReasonReferenceSteps:
 		return "the note did not run a step the target policy runs, and --require-reference-steps was given"
+	case domain.ReasonReferenceUnavailable:
+		return "no comparison with the target policy could be made, and --require-reference-steps was given"
 	case domain.ReasonExternal:
 		return "attestation kind does not satisfy the external-run policy"
 	case domain.ReasonMissing:
@@ -602,7 +605,7 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 		if len(v.NotRechecked) > 0 {
 			_, _ = fmt.Fprintf(w, "      %s\n", service.NotRecheckedReason(v.SHA, v.NotRechecked, v.NotRecheckedWhy...))
 		}
-		if v.Reason == domain.ReasonReferenceSteps {
+		if v.Reason == domain.ReasonReferenceSteps || v.Reason == domain.ReasonReferenceUnavailable {
 			printRangeReference(w, "      ", *v)
 		}
 	}
@@ -978,7 +981,7 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 		out.ReferenceMissing, out.ReferenceExtra = reference.Missing, reference.Extra
 	}
 	if referenceMissing {
-		out.Failures = append(out.Failures, string(domain.ReasonReferenceSteps)+": "+referenceLine(*reference))
+		out.Failures = append(out.Failures, string(referenceReason(*reference))+": "+referenceLine(*reference))
 	}
 	if !res.Validated && len(out.Failures) == 0 {
 		out.Failures = append(out.Failures, "no intact, trusted note attests this commit")
@@ -989,8 +992,15 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 // refuseReference rejects the reference flags where they cannot apply: a
 // tree or equivalent proof is judged by its own rules, and requiring
 // reference steps needs a reference to compare with.
-func refuseReference(against string, require bool, rangeSpec string, key domain.ProofKey) string {
+//
+// On one commit, requiring reference steps is a gate, like --min-profile: it
+// needs a pinned --key, because the roster read from the checkout under test
+// cannot vouch for that checkout. The plain --against report keeps the roster
+// fallback; it decides nothing. --range reads its roster from BASE.
+func refuseReference(against string, require bool, rangeSpec, keys string, key domain.ProofKey) string {
 	switch {
+	case require && rangeSpec == "" && against != "" && len(splitList(keys)) == 0:
+		return "--require-reference-steps on one commit is a gate: it needs a pinned --key; a roster read from the checkout under test cannot vouch for that checkout"
 	case against != "" && rangeSpec != "":
 		return "--against names the target of one commit; --range uses its BASE as the reference"
 	case against != "" && (key == domain.ProofKeyTree || key == domain.ProofKeyEquivalent):
@@ -1050,10 +1060,22 @@ func printRangeReference(w io.Writer, indent string, v domain.CommitVerdict) {
 		_, _ = fmt.Fprintf(w, "%sno comparison with the BASE policy: %s\n", indent, v.ReferenceError)
 		return
 	}
+	if v.ReferenceOutcomesRecorded != nil && !*v.ReferenceOutcomesRecorded {
+		_, _ = fmt.Fprintf(w, "%soutcomes not recorded: compared by step name only, so a step listed but skipped reads as run\n", indent)
+	}
 	if len(v.ReferenceMissing) > 0 {
 		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped}))
 	}
 	if len(v.ReferenceExtra) > 0 {
 		_, _ = fmt.Fprintf(w, "%ssteps this note ran that the target policy does not: %s\n", indent, domain.JoinSteps(v.ReferenceExtra))
 	}
+}
+
+// referenceReason is the reason a required reference comparison failed: a
+// missing step, or no comparison at all.
+func referenceReason(ref domain.ReferenceComparison) domain.VerifyReason {
+	if ref.Error != "" {
+		return domain.ReasonReferenceUnavailable
+	}
+	return domain.ReasonReferenceSteps
 }

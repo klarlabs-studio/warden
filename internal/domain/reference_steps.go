@@ -63,9 +63,17 @@ func CompareToReference(ref ResolvedPolicy, rec RunRecord) ReferenceComparison {
 		}
 	}
 	for _, s := range rec.StepsRun {
-		if !slices.Contains(ref.Steps, s) {
-			out.Extra = append(out.Extra, s)
+		if slices.Contains(ref.Steps, s) {
+			continue
 		}
+		// A step the note lists but skipped is not one it ran: where the
+		// note records outcomes, it is not extra.
+		if out.OutcomesRecorded {
+			if obs, observed := rec.StepOutcomes[s]; !observed || obs.Outcome == StepSkipped {
+				continue
+			}
+		}
+		out.Extra = append(out.Extra, s)
 	}
 	return out
 }

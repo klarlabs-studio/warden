@@ -109,7 +109,7 @@ func TestGoldenFleet_AStepDroppedInAnEarlierPushIsStillNamed(t *testing.T) {
 		if !doc.Validated || doc.Reference == nil || doc.Reference.SHA != g.revParse("origin/main") || len(doc.Missing) != 1 || doc.Missing[0] != "unit" {
 			t.Errorf("%s --json: %+v", name, doc)
 		}
-		if _, code := g.warden("verify", "--commit", rev, "--against", "origin/main", "--require-reference-steps", "--quiet"); code != 1 {
+		if _, code := g.warden("verify", "--commit", rev, "--against", "origin/main", "--require-reference-steps", "--key", g.noteOf(rev).SignerFingerprint(), "--quiet"); code != 1 {
 			t.Errorf("%s with --require-reference-steps exited %d, want 1", name, code)
 		}
 	}
@@ -119,10 +119,28 @@ func TestGoldenFleet_AStepDroppedInAnEarlierPushIsStillNamed(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "no base policy to compare") || strings.Contains(out, refMissingUnit) {
 		t.Errorf("verify without --against: %d\n%s", code, out)
 	}
-	// --range takes its BASE as the reference, with no flag.
+	// On one commit the failure is a gate: it needs a pinned key, never the
+	// roster of the checkout under test.
+	if out, code := g.warden("verify", "--commit", second, "--against", "origin/main", "--require-reference-steps"); code != 2 || !strings.Contains(out, "--key") {
+		t.Errorf("--require-reference-steps without --key: %d\n%s", code, out)
+	}
+	// --range takes its BASE as the reference, with no flag, and says these
+	// unprofiled notes were compared by name only.
 	out, code = g.warden("verify", "--range", "origin/main..feature")
-	if code != 0 || strings.Count(out, refMissingUnit) != 2 {
+	if code != 0 || strings.Count(out, refMissingUnit) != 2 || !strings.Contains(out, "outcomes not recorded: compared by step name only") {
 		t.Errorf("verify --range names it for both commits: %d\n%s", code, out)
+	}
+	jout, _ := g.warden("verify", "--range", "origin/main..feature", "--json")
+	var rdoc struct {
+		Commits []map[string]any `json:"commits"`
+	}
+	if err := json.Unmarshal([]byte(jout), &rdoc); err != nil || len(rdoc.Commits) != 2 {
+		t.Fatalf("verify --range --json: %v\n%s", err, jout)
+	}
+	for _, c := range rdoc.Commits {
+		if v, ok := c["reference_outcomes_recorded"]; !ok || v != false {
+			t.Errorf("a range commit compared by name must say outcomes were not recorded: %v", c)
+		}
 	}
 	if _, code := g.warden("verify", "--range", "origin/main..feature", "--require-reference-steps", "--quiet"); code != 1 {
 		t.Errorf("verify --range --require-reference-steps exited %d, want 1", code)
@@ -163,7 +181,7 @@ func TestGoldenFleet_ARenamedStepIsMissingAndExtra(t *testing.T) {
 	if code != 0 || len(doc.Missing) != 1 || doc.Missing[0] != "unit" || len(doc.Extra) != 1 || doc.Extra[0] != "unit-tests" {
 		t.Errorf("a renamed step: %d %+v", code, doc)
 	}
-	if _, code := g.warden("verify", "--commit", tip, "--against", "origin/main", "--require-reference-steps", "--quiet"); code != 1 {
+	if _, code := g.warden("verify", "--commit", tip, "--against", "origin/main", "--require-reference-steps", "--key", g.noteOf(tip).SignerFingerprint(), "--quiet"); code != 1 {
 		t.Errorf("a renamed step under --require-reference-steps exited %d, want 1", code)
 	}
 }
@@ -233,7 +251,7 @@ func TestGoldenFleet_AStepEmptiedOnTheBranchIsListedButSkipped(t *testing.T) {
 	if len(doc.Missing) != 1 || doc.Missing[0] != "test" {
 		t.Errorf("--json: %+v", doc)
 	}
-	if _, code := g.warden("verify", "--commit", tip, "--against", "origin/main", "--require-reference-steps", "--quiet"); code != 1 {
+	if _, code := g.warden("verify", "--commit", tip, "--against", "origin/main", "--require-reference-steps", "--key", g.noteOf(tip).SignerFingerprint(), "--quiet"); code != 1 {
 		t.Errorf("with --require-reference-steps exited %d, want 1", code)
 	}
 }
@@ -252,7 +270,7 @@ func TestGoldenFleet_AComparisonThatCannotBeMadeIsReported(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "no comparison: ") {
 		t.Errorf("without the flag: %d\n%s", code, out)
 	}
-	if out, code := g.warden("verify", "--commit", tip, "--against", "unrelated", "--require-reference-steps"); code != 1 || !strings.Contains(out, "no comparison: ") {
+	if out, code := g.warden("verify", "--commit", tip, "--against", "unrelated", "--require-reference-steps", "--key", g.noteOf(tip).SignerFingerprint()); code != 1 || !strings.Contains(out, "no comparison: ") {
 		t.Errorf("with the flag: %d\n%s", code, out)
 	}
 }

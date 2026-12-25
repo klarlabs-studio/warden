@@ -119,3 +119,18 @@ func TestResolvedPolicy_ConfiguredToExecute(t *testing.T) {
 		t.Error("a per-workspace step runs only for what the change selects: not decidable from policy")
 	}
 }
+
+// Review of 7f3380da, (d): a step the reference does not have that the note
+// lists but skipped is not one the note ran: it is not extra.
+func TestCompareToReference_ASkippedStepIsNotExtra(t *testing.T) {
+	ref := ResolvedPolicy{Steps: []StepName{"lint"}, Commands: map[string]string{"lint": "x"}}
+	got := CompareToReference(ref, note([]StepName{"lint", "review", "docs"}, map[StepName]StepOutcome{"lint": StepExecuted, "review": StepSkipped, "docs": StepExecuted}))
+	if !reflect.DeepEqual(got.Extra, []StepName{"docs"}) {
+		t.Errorf("extra = %v, want only the step that ran", got.Extra)
+	}
+	// Without outcomes nothing tells a skip from a run: by name.
+	byName := CompareToReference(ref, note([]StepName{"lint", "review"}, nil))
+	if !reflect.DeepEqual(byName.Extra, []StepName{"review"}) {
+		t.Errorf("extra by name = %v", byName.Extra)
+	}
+}

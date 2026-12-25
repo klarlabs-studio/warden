@@ -44,10 +44,13 @@ All notable changes to warden are documented here. The format follows
   the note records step outcomes, a step it lists but skipped counts as
   missing when the target has a command or agent for it ("listed but
   skipped"); a note without outcomes is compared by name, and verify says
-  so. Nothing fails unless the caller passes `--require-reference-steps`:
+  so. Nothing fails unless the caller passes `--require-reference-steps`,
+  which on one commit is a gate like `--min-profile` and needs a pinned
+  `--key`:
   a comparison that cannot be made (no merge base, a reference config
   that does not load) reads "no comparison: …" and fails only with the
-  flag, and on the target tip itself nothing is compared. Without a
+  flag (reason `reference-unavailable`), and on the target tip itself
+  nothing is compared. Without a
   target, a validated note now reads "no base policy to compare", so the
   silence is never read as "ran everything the target requires". Not
   detected: a step whose command does nothing (`unit: "true"`) and an
