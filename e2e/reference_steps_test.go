@@ -72,9 +72,9 @@ type referenceJSON struct {
 	Extra   []string `json:"steps_not_in_reference"`
 }
 
-func (g *goldenRepo) verifyAgainstJSON(rev string, extra ...string) (referenceJSON, int) {
+func (g *goldenRepo) verifyAgainstJSON(rev string) (referenceJSON, int) {
 	g.t.Helper()
-	out, code := g.warden(append([]string{"verify", "--commit", rev, "--against", "origin/main", "--json"}, extra...)...)
+	out, code := g.warden("verify", "--commit", rev, "--against", "origin/main", "--json")
 	var doc referenceJSON
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		g.t.Fatalf("verify --json: %v\n%s", err, out)
@@ -101,7 +101,8 @@ func TestGoldenFleet_AStepDroppedInAnEarlierPushIsStillNamed(t *testing.T) {
 	}
 	for name, rev := range map[string]string{"first push": first, "second push": second} {
 		out, code := g.warden("verify", "--commit", rev, "--against", "origin/main")
-		if code != 0 || !strings.Contains(out, refMissingUnit) || !strings.Contains(out, "reference: origin/main at ") {
+		if code != 0 || !strings.Contains(out, refMissingUnit) || !strings.Contains(out, "reference: origin/main at ") ||
+			!strings.Contains(out, "outcomes not recorded: compared by step name only") {
 			t.Errorf("%s: %d\n%s", name, code, out)
 		}
 		doc, _ := g.verifyAgainstJSON(rev)
@@ -202,6 +203,57 @@ func TestGoldenFleet_TheReferencesRulesApplyToTheChange(t *testing.T) {
 	doc, code := g.verifyAgainstJSON(tip)
 	if code != 0 || len(doc.Missing) != 0 {
 		t.Errorf("a docs-only change the reference lets skip unit: %d %+v", code, doc)
+	}
+}
+
+// Review of a6a58e8c, (2): a branch that keeps the name `test` but empties
+// its command records test as skipped (a built-in shell step with no command
+// is skipped; a custom step with none fails the gate instead). Where the note
+// records outcomes, a listed but skipped step did not run: it is named, as
+// listed but skipped, because the target has a command for it. `review` is
+// listed with no agent in the target too, so its skip is not named.
+func TestGoldenFleet_AStepEmptiedOnTheBranchIsListedButSkipped(t *testing.T) {
+	base := "profile: permissive\nsteps: { pre_push: [lint, test, review] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n"
+	g := refRepo(t, base)
+	g.git("checkout", "-b", "feature")
+	g.writeFile(".warden.yaml", strings.Replace(base, `test: "true"`, `test: ""`, 1))
+	g.git("add", ".warden.yaml")
+	g.git("commit", "--no-verify", "-m", "empty test's command")
+	tip := g.pushFeature()
+	if rec := g.noteOf(tip); rec.StepOutcomes["test"].Outcome != domain.StepSkipped || !strings.Contains(strings.Join(stepNames(rec.StepsRun), ","), "test") {
+		t.Fatalf("fixture: test must be listed and skipped: %v %+v", rec.StepsRun, rec.StepOutcomes)
+	}
+
+	const want = "steps the target policy runs that this note did not: test (listed but skipped)"
+	out, code := g.warden("verify", "--commit", tip, "--against", "origin/main")
+	if code != 0 || !strings.Contains(out, want) || strings.Contains(out, "review") {
+		t.Errorf("a step emptied on the branch: %d\n%s", code, out)
+	}
+	doc, _ := g.verifyAgainstJSON(tip)
+	if len(doc.Missing) != 1 || doc.Missing[0] != "test" {
+		t.Errorf("--json: %+v", doc)
+	}
+	if _, code := g.warden("verify", "--commit", tip, "--against", "origin/main", "--require-reference-steps", "--quiet"); code != 1 {
+		t.Errorf("with --require-reference-steps exited %d, want 1", code)
+	}
+}
+
+// Review of a6a58e8c, (4): a comparison that cannot be made (here a target
+// with no history in common with the commit) is reported and changes no exit
+// code; only --require-reference-steps turns it into a failure.
+func TestGoldenFleet_AComparisonThatCannotBeMadeIsReported(t *testing.T) {
+	g := refRepo(t, refBase)
+	tip := g.revParse("HEAD")
+	g.git("checkout", "-q", "--orphan", "unrelated")
+	g.git("commit", "--no-verify", "-q", "-m", "no shared history")
+	g.git("checkout", "-q", "main")
+
+	out, code := g.warden("verify", "--commit", tip, "--against", "unrelated")
+	if code != 0 || !strings.Contains(out, "no comparison: ") {
+		t.Errorf("without the flag: %d\n%s", code, out)
+	}
+	if out, code := g.warden("verify", "--commit", tip, "--against", "unrelated", "--require-reference-steps"); code != 1 || !strings.Contains(out, "no comparison: ") {
+		t.Errorf("with the flag: %d\n%s", code, out)
 	}
 }
 

@@ -41,9 +41,19 @@ verify prints the reference it used, as ref and commit, for example `reference: 
 ### 3. What is compared
 
 - The reference's pre-push steps, **minus** those the reference's own `rules:` skip for this change. A rule's paths are matched against `diff(merge-base(REF, commit), commit)`. The rules come from the reference, never from the commit.
-- These are compared with the note's `steps_run`.
+- These are compared with the note's `steps_run` and, where the note records them, its step outcomes.
 - A step that is in the reference, but neither in `steps_run` nor skipped by a reference rule, is **missing**.
-- A step the note ran that the reference does not have is listed for information only (`extra`).
+- A step the note lists but whose recorded outcome is `skipped`, or that has no recorded outcome, did not run. It is **missing**, shown as "listed but skipped", when the reference has something to execute for it:
+  - a command (for a built-in shell step, a custom step or an agent step's own command);
+  - an agent with a command (for an agent step);
+  - for a custom step without a command, its binary;
+  - `credentials` always.
+
+  `rebase` and per-workspace steps are never missing for a skip: whether they do work depends on the repository and the change at run time, not on policy. A step the reference would skip too (no command, no agent) is not missing either.
+- `cached`, `predicted` and `advisory` outcomes count as run.
+- A note that records no outcomes is compared by name only, and verify says so: "outcomes not recorded: compared by step name only".
+- A step the note ran that the reference does not have is listed for information only (`extra`). In `--range` it appears in `--json` only.
+- A comparison that cannot be made changes no exit code without the flag. The cases: the reference does not resolve, its config does not load, or there is no merge base (a shallow clone, unrelated history). verify prints "no comparison: <reason>"; with `--require-reference-steps` it fails.
 
 ### 4. What verify says
 
@@ -53,7 +63,7 @@ verify prints the reference it used, as ref and commit, for example `reference: 
 | `--json` | `"reference": {"ref": "origin/main", "sha": "…"}`, `"steps_missing_from_reference": ["unit"]`, `"steps_not_in_reference": [...]` |
 | exit code | **unchanged**. The line is a report. |
 
-Failing is opt-in: `--require-reference-steps` turns any missing step into a failure, with exit 1 and reason `reference-steps`. Under `--range`, the same flag applies to every commit. No profile turns it on. A profile's required steps are a fixed built-in set and cannot express "whatever this repository's target requires".
+Failing is opt-in: `--require-reference-steps` turns any missing step, and a comparison that could not be made, into a failure, with exit 1 and reason `reference-steps`. On the target tip itself nothing is compared, with or without the flag, so a run on the target after the merge does not fail. Under `--range`, the same flag applies to every commit. No profile turns it on. A profile's required steps are a fixed built-in set and cannot express "whatever this repository's target requires".
 
 ### 5. Who controls the reference
 
@@ -88,7 +98,8 @@ Failing is opt-in: `--require-reference-steps` turns any missing step into a fai
 - **Limits:**
   - A caller that verifies only by exit code, without the flag, sees no change.
   - The reference's rules are matched by the change's **paths** (and its risk), not by a branch name: a note does not record the branch it was pushed from. A reference rule that matches only a branch does not apply, and a step it would skip can be named.
-  - The comparison is by step **name**. A step kept by name but changed in what it runs (`unit: "true"`) is not caught here; that is the commands digest's job, a separate question.
+  - The comparison is by step **name** and recorded **outcome**. A step kept by name but changed in what it runs (`unit: "true"`) is not caught here; that is the commands digest's job, a separate question.
+  - An **advisory** step that failed is not caught. The note records that it ran as advisory, not how its command ended, so a step that is advisory on the branch but required in the target reads as run.
 
 ## Golden-fleet scenarios (added with the code)
 

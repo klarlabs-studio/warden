@@ -40,10 +40,18 @@ All notable changes to warden are documented here. The format follows
   every commit with BASE as the reference. The reference's own rules are
   matched against the change, and nothing in the note or the branch
   chooses it, so a step dropped in an earlier push of the same branch, or
-  a branch forked before the target added a step, is still named. Nothing
-  fails unless the caller passes `--require-reference-steps`. Without a
+  a branch forked before the target added a step, is still named. Where
+  the note records step outcomes, a step it lists but skipped counts as
+  missing when the target has a command or agent for it ("listed but
+  skipped"); a note without outcomes is compared by name, and verify says
+  so. Nothing fails unless the caller passes `--require-reference-steps`:
+  a comparison that cannot be made (no merge base, a reference config
+  that does not load) reads "no comparison: …" and fails only with the
+  flag, and on the target tip itself nothing is compared. Without a
   target, a validated note now reads "no base policy to compare", so the
-  silence is never read as "ran everything the target requires".
+  silence is never read as "ran everything the target requires". Not
+  detected: a step whose command does nothing (`unit: "true"`) and an
+  advisory step that failed.
 
 - `examples/lanes/run.sh` and a README section, "Fast, required and
   optional lanes": a fast pre-commit lane, a required pre-push lane and

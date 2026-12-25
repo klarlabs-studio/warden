@@ -110,6 +110,7 @@ type CommitVerdict struct {
 	// requires reference steps. ReferenceError says why no comparison was
 	// made.
 	ReferenceMissing []StepName `json:"steps_missing_from_reference,omitempty"`
+	ReferenceSkipped []StepName `json:"steps_listed_but_skipped,omitempty"`
 	ReferenceExtra   []StepName `json:"steps_not_in_reference,omitempty"`
 	ReferenceError   string     `json:"reference_error,omitempty"`
 }

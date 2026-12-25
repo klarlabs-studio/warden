@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -26,8 +27,10 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	containerImageID := fs.String("container-image-id", "", "require this inspected sha256 image ID for --container-steps")
 	minProfile := fs.String("min-profile", "", "require conformance to at least this compliance profile (permissive, standard, strict), recomputed from the note's signed observations (a single commit needs --key; a --range also enforces its base ref's profile)")
 	commit := fs.String("commit", "HEAD", "commit to verify")
-	against := fs.String("against", "", "name the steps the note did not run that the policy at the tip of this target branch runs for the same change (ADR 0020), e.g. origin/main; --range uses its BASE")
-	requireReference := fs.Bool("require-reference-steps", false, "fail when the note did not run a step the target policy runs (needs --against or --range)")
+	against := fs.String("against", "", "name the steps the note did not run that the policy at the tip of this target branch runs for the same change (ADR 0020), e.g. origin/main; --range uses its BASE. "+
+		"Compares step names and, where the note records them, outcomes: a step kept by name whose command does nothing (unit: \"true\") and an advisory step that failed are not detected")
+	requireReference := fs.Bool("require-reference-steps", false, "fail when the note did not run a step the target policy runs, or when no comparison could be made (needs --against or --range). "+
+		"On the target tip itself nothing is compared, so a run on the target after the merge does not fail")
 	rangeSpec := fs.String("range", "", "gate every commit in a BASE..HEAD range (e.g. origin/main..HEAD); exits non-zero if any commit lacks trusted provenance")
 	requireSigned := fs.Bool("require-signed", false, "require each note to carry a signature that verifies (implied by --key)")
 	skipMerges := fs.Bool("skip-merges", true, "in --range, skip merge commits (their parents are gated individually)")
@@ -172,13 +175,15 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	var reference *domain.ReferenceComparison
 	if *against != "" && res.Validated {
-		cmp, err := svc.ReferenceSteps(*against, *commit, res.Record)
+		// The commit the verification resolved, not the word the caller gave:
+		// one resolution, compared and printed.
+		cmp, err := svc.ReferenceSteps(*against, res.SHA, res.Record)
 		if err != nil {
 			return fail(stderr, err)
 		}
 		reference = &cmp
 	}
-	referenceMissing := *requireReference && reference != nil && len(reference.Missing) > 0
+	referenceMissing := *requireReference && reference != nil && (len(reference.Missing) > 0 || reference.Error != "")
 
 	containerRefused := len(requiredContainerSteps) > 0 && (!res.Validated || !res.Trusted || res.External || res.Record == nil || !res.Record.ContainerChecks(requiredContainerSteps, *containerImageID))
 	if containerRefused {
@@ -1004,10 +1009,17 @@ func printReference(w io.Writer, ref *domain.ReferenceComparison) {
 		_, _ = fmt.Fprintln(w, "  no base policy to compare: pass --against TARGET (or use --range) to name the steps the target branch requires")
 		return
 	}
+	if ref.Error != "" {
+		_, _ = fmt.Fprintf(w, "  no comparison: %s\n", ref.Error)
+		return
+	}
 	_, _ = fmt.Fprintf(w, "  reference: %s at %s\n", ref.Ref, short(ref.SHA))
 	if ref.Own {
 		_, _ = fmt.Fprintln(w, "  the reference is this commit's own policy: nothing to compare it with")
 		return
+	}
+	if !ref.OutcomesRecorded {
+		_, _ = fmt.Fprintln(w, "  outcomes not recorded: compared by step name only, so a step listed but skipped reads as run")
 	}
 	if len(ref.Missing) > 0 {
 		_, _ = fmt.Fprintf(w, "  %s\n", referenceLine(*ref))
@@ -1018,7 +1030,17 @@ func printReference(w io.Writer, ref *domain.ReferenceComparison) {
 }
 
 func referenceLine(ref domain.ReferenceComparison) string {
-	return "steps the target policy runs that this note did not: " + domain.JoinSteps(ref.Missing)
+	if ref.Error != "" {
+		return "no comparison: " + ref.Error
+	}
+	parts := make([]string, len(ref.Missing))
+	for i, s := range ref.Missing {
+		parts[i] = string(s)
+		if slices.Contains(ref.ListedButSkipped, s) {
+			parts[i] += " (listed but skipped)"
+		}
+	}
+	return "steps the target policy runs that this note did not: " + strings.Join(parts, ", ")
 }
 
 // printRangeReference is printReference for one commit of a range, whose
@@ -1029,7 +1051,7 @@ func printRangeReference(w io.Writer, indent string, v domain.CommitVerdict) {
 		return
 	}
 	if len(v.ReferenceMissing) > 0 {
-		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Missing: v.ReferenceMissing}))
+		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped}))
 	}
 	if len(v.ReferenceExtra) > 0 {
 		_, _ = fmt.Fprintf(w, "%ssteps this note ran that the target policy does not: %s\n", indent, domain.JoinSteps(v.ReferenceExtra))
