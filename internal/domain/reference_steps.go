@@ -1,0 +1,108 @@
+package domain
+
+import (
+	"slices"
+	"strings"
+)
+
+// ReferenceComparison is a note's steps against the steps the target branch's
+// policy runs for the same change (ADR 0020). It is a report, never a
+// verdict: only --require-reference-steps turns Missing, or a comparison that
+// could not be made, into a failure.
+type ReferenceComparison struct {
+	// Ref is the reference as the caller named it, SHA the commit it resolved
+	// to, once; verify prints and uses that commit, so a stale ref is visible.
+	Ref string `json:"ref"`
+	SHA string `json:"sha,omitempty"`
+	// Own is set when the reference is the verified commit itself: the
+	// target's own policy, compared with nothing.
+	Own bool `json:"own,omitempty"`
+	// Error says why no comparison was made: a reference that does not
+	// resolve, a config there that does not load, no merge base. It changes
+	// no verdict unless the caller requires reference steps.
+	Error string `json:"error,omitempty"`
+	// OutcomesRecorded is false for a note that records no step outcomes:
+	// its steps are then compared by name only, and a step listed but
+	// skipped cannot be told from one that ran.
+	OutcomesRecorded bool `json:"outcomes_recorded"`
+	// Missing are the reference's steps the note did not run, in the
+	// reference's order: absent from the note, or listed but skipped (or
+	// unobserved) where the reference has something to execute for them.
+	// ListedButSkipped are those of Missing the note lists. Extra are the
+	// note's steps the reference does not have, in the note's order.
+	Missing          []StepName `json:"-"`
+	ListedButSkipped []StepName `json:"listed_but_skipped,omitempty"`
+	Extra            []StepName `json:"-"`
+}
+
+// CompareToReference names the steps the reference policy runs that the note
+// did not run, and the reverse.
+//
+// Where the note records outcomes, a listed step that was skipped, or that
+// has no observed outcome, did not run: it counts as missing when the
+// reference has something to execute for it (ConfiguredToExecute), so a skip
+// the reference would make too (no command, no agent, rebase with nothing to
+// rebase onto) is not named. Cached, predicted and advisory steps ran, or
+// were satisfied by a pass that ran; an advisory step's exit is not in the
+// note, so whether it failed is not compared. A note without outcomes is
+// compared by name.
+func CompareToReference(ref ResolvedPolicy, rec RunRecord) ReferenceComparison {
+	out := ReferenceComparison{OutcomesRecorded: rec.StepOutcomes != nil}
+	for _, s := range ref.Steps {
+		if !slices.Contains(rec.StepsRun, s) {
+			out.Missing = append(out.Missing, s)
+			continue
+		}
+		if !out.OutcomesRecorded {
+			continue
+		}
+		obs, observed := rec.StepOutcomes[s]
+		if (!observed || obs.Outcome == StepSkipped) && ref.ConfiguredToExecute(s) {
+			out.Missing = append(out.Missing, s)
+			out.ListedButSkipped = append(out.ListedButSkipped, s)
+		}
+	}
+	for _, s := range rec.StepsRun {
+		if slices.Contains(ref.Steps, s) {
+			continue
+		}
+		// A step the note lists but skipped is not one it ran: where the
+		// note records outcomes, it is not extra.
+		if out.OutcomesRecorded {
+			if obs, observed := rec.StepOutcomes[s]; !observed || obs.Outcome == StepSkipped {
+				continue
+			}
+		}
+		out.Extra = append(out.Extra, s)
+	}
+	return out
+}
+
+// ConfiguredToExecute reports whether the policy alone gives step s something
+// to execute, by the same choice a gate makes for the step's implementation:
+// an agent step runs its own command or a configured agent with a command, a
+// built-in shell step its command, and a custom step its command or its
+// binary; credentials always runs. Rebase and per-workspace steps are false:
+// whether they do work depends on the repository and the change at run time,
+// not on policy, so their skip is never read as the policy's.
+func (p ResolvedPolicy) ConfiguredToExecute(s StepName) bool {
+	if p.Workspaces != nil {
+		if _, ok := p.Workspaces.Steps[s]; ok {
+			return false
+		}
+	}
+	command := strings.TrimSpace(p.Commands[string(s)]) != ""
+	switch {
+	case s == StepRebase:
+		return false
+	case s == StepCredentials:
+		return true
+	case s.IsAgentStep():
+		agent := p.AgentFor(s)
+		return command || (agent != "" && strings.TrimSpace(ResolveAgentCommand(p.AgentCommands, agent)) != "")
+	case s.IsBuiltin():
+		return command
+	default:
+		return true
+	}
+}

@@ -39,7 +39,7 @@ func TestPrintVerifyJSON_NotRechecked(t *testing.T) {
 	var b, e bytes.Buffer
 	res := service.VerifyResult{SHA: "abcdef1234567890", Record: &domain.RunRecord{},
 		NotRechecked: notRechecked, RecheckRefused: true}
-	if code := printVerifyJSON(&b, &e, res, service.ScopeClaim{}, false, false); code != 0 {
+	if code := printVerifyJSON(&b, &e, res, service.ScopeClaim{}, false, false, nil, false); code != 0 {
 		t.Fatalf("exit %d: %s", code, e.String())
 	}
 	var got verifyExport
@@ -179,7 +179,7 @@ func TestPrintVerify_RecheckRefused(t *testing.T) {
 func TestPrintVerifyJSON_RecheckRefused(t *testing.T) {
 	var b, e bytes.Buffer
 	res := service.VerifyResult{SHA: "abcdef1234567890", Record: rechecked(), RecheckWhy: recheckWhy, RecheckRefused: true}
-	if code := printVerifyJSON(&b, &e, res, service.ScopeClaim{}, false, false); code != 0 {
+	if code := printVerifyJSON(&b, &e, res, service.ScopeClaim{}, false, false, nil, false); code != 0 {
 		t.Fatalf("exit %d: %s", code, e.String())
 	}
 	var got verifyExport

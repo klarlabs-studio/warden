@@ -95,6 +95,10 @@ var gitTreeID = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
 
 func ValidTreeSHA(sha string) bool { return gitTreeID.MatchString(sha) }
 
+// IsFullObjectName reports whether name is a full object name, SHA-1 or
+// SHA-256, as a resolved commit is: never a ref, an abbreviation or HEAD.
+func IsFullObjectName(name string) bool { return gitTreeID.MatchString(name) }
+
 func (r ExecutionRequirements) Validate() error {
 	switch r.Version {
 	case ExecutionContractVersion:

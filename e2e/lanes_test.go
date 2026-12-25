@@ -15,8 +15,9 @@ import (
 // #545: a fast lane, a required lane and an expensive optional lane, built only
 // from what warden already has (pre-commit and pre-push steps, timeouts,
 // advisory steps, signed notes). Each scene states what somebody who sees
-// only the RESULT gets, as warden behaves today. The gaps are pinned on
-// purpose (a dropped required step and a skipped one pass plain verify), and
+// only the RESULT gets, as warden behaves today. A dropped required step
+// passes plain verify, which names it only against a target (ADR 0020); a
+// skipped one still passes plain verify unnamed without a profile, and
 // a tool's own time limit reads as `fail` in the timings, since warden did
 // not stop it (ADR 0019, decision 4).
 //
@@ -201,15 +202,22 @@ func TestGoldenFleet_LanesShowEachStateAsItIsToday(t *testing.T) {
 	}
 
 	// Changed policy: the required `unit` step is dropped from the config.
-	// The gate passes with fewer steps and plain verify accepts it; `why`
-	// shows what ran. GAP for host steps: only protected `--requirements`
-	// (container execution contracts) refuse a weaker policy.
+	// The gate passes with fewer steps and plain verify accepts it, saying it
+	// has no base policy to compare; named against a target (here HEAD~1,
+	// standing in for the branch the change targets), verify names `unit`,
+	// and --require-reference-steps fails it (ADR 0020).
 	l.commitFiles("drop unit", map[string]string{".warden.yaml": strings.Replace(lanesBase, "[fast, unit, slow, mutation]", "[fast, slow, mutation]", 1)})
 	if out, code := l.run("run", "pre-push", "--attest-only"); code != 0 {
 		t.Fatalf("the weaker policy did not pass: %d\n%s", code, out)
 	}
-	if _, code := l.run("verify", "--key", key); code != 0 {
-		t.Error("plain verify refused the weaker policy; update the scene and the docs")
+	if out, code := l.run("verify", "--key", key); code != 0 || !strings.Contains(out, "no base policy to compare") {
+		t.Errorf("plain verify on the weaker policy: %d\n%s", code, out)
+	}
+	if out, code := l.run("verify", "--key", key, "--against", "HEAD~1"); code != 0 || !strings.Contains(out, "steps the target policy runs that this note did not: unit") {
+		t.Errorf("verify --against on the weaker policy: %d\n%s", code, out)
+	}
+	if _, code := l.run("verify", "--key", key, "--against", "HEAD~1", "--require-reference-steps", "--quiet"); code != 1 {
+		t.Errorf("verify --require-reference-steps on the weaker policy exited %d, want 1", code)
 	}
 	out, _ = l.run("why")
 	if !regexp.MustCompile(`(?m)^steps run:\s+fast slow mutation$`).MatchString(out) {

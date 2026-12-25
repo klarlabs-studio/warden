@@ -184,7 +184,7 @@ func TestReportTimings_WriteFailureIsOnlyAWarning(t *testing.T) {
 func TestPrintVerifyJSON_IncludesTimings(t *testing.T) {
 	rec := &domain.RunRecord{CommitSHA: "abc", Timings: runTimingsFixture()}
 	var out bytes.Buffer
-	_ = printVerifyJSON(&out, &bytes.Buffer{}, service.VerifyResult{SHA: "abc", Record: rec}, service.ScopeClaim{Kind: service.ScopeClaimNone}, false, false)
+	_ = printVerifyJSON(&out, &bytes.Buffer{}, service.VerifyResult{SHA: "abc", Record: rec}, service.ScopeClaim{Kind: service.ScopeClaimNone}, false, false, nil, false)
 	var got map[string]json.RawMessage
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 		t.Fatal(err)

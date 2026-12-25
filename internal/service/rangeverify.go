@@ -46,6 +46,13 @@ type RangeVerifyOptions struct {
 	// are checked IN ADDITION to the base ref's `profile:`, which VerifyRange
 	// always reads: each one applies, and a commit must conform to all of them.
 	MinProfiles []domain.ComplianceProfile
+	// RequireReferenceSteps fails a commit whose note did not run a step the
+	// BASE policy runs for its change (ADR 0020). Without it the comparison
+	// is reported on each commit and decides nothing.
+	RequireReferenceSteps bool
+	// referenceSHA is the resolved BASE, the reference every commit's steps
+	// are compared with. Set by VerifyRange.
+	referenceSHA string
 	// ScopePolicy decides whether a note attesting an affected-scope run
 	// passes. The zero value, the only one there is, refuses it with
 	// ReasonAffectedScope.
@@ -126,6 +133,7 @@ func (s *Service) VerifyRange(base, head string, opts RangeVerifyOptions) (Range
 
 	anchor := rangeAnchor(baseSHA)
 	opts.declAnchor = &anchor
+	opts.referenceSHA = baseSHA
 
 	// Establish the trusted-signer roster from the BASE ref (the trusted side)
 	// unless the caller pinned explicit keys. Resolving it here keeps the
@@ -239,6 +247,10 @@ const noRangeKeys = "no trusted key to check the signer against; a profile needs
 // in force. Conformance only ever turns a pass into a failure.
 func (s *Service) gateVerdict(sha string, opts RangeVerifyOptions, profiles []RangeProfile) domain.CommitVerdict {
 	v, rec := s.verdictFor(sha, opts)
+	if !v.OK() {
+		return v
+	}
+	v = s.withReferenceSteps(v, rec, sha, opts)
 	if !v.OK() || len(profiles) == 0 {
 		return v
 	}
@@ -463,4 +475,30 @@ func (s *Service) forgeVerdict(sha string, opts RangeVerifyOptions) (domain.Comm
 	// Rejected, but named. The verdict still fails; it no longer accuses a
 	// developer of a --no-verify push they did not make.
 	return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonForgeAuthored}, true
+}
+
+// withReferenceSteps compares a passing commit's note with the steps the
+// range's BASE policy runs for the same change (ADR 0020). It only ever turns
+// a pass into a failure, and only when the gate requires reference steps. A
+// commit with no warden record (forge-accepted) has no steps to compare.
+func (s *Service) withReferenceSteps(v domain.CommitVerdict, rec *domain.RunRecord, sha string, opts RangeVerifyOptions) domain.CommitVerdict {
+	if rec == nil || opts.referenceSHA == "" || opts.referenceSHA == sha {
+		return v
+	}
+	policy, err := s.referencePolicy(opts.referenceSHA, sha)
+	if err != nil {
+		v.ReferenceError = err.Error()
+		if opts.RequireReferenceSteps {
+			v.Reason = domain.ReasonReferenceUnavailable
+		}
+		return v
+	}
+	cmp := domain.CompareToReference(policy, *rec)
+	v.ReferenceMissing, v.ReferenceSkipped, v.ReferenceExtra = cmp.Missing, cmp.ListedButSkipped, cmp.Extra
+	recorded := cmp.OutcomesRecorded
+	v.ReferenceOutcomesRecorded = &recorded
+	if opts.RequireReferenceSteps && len(cmp.Missing) > 0 {
+		v.Reason = domain.ReasonReferenceSteps
+	}
+	return v
 }
