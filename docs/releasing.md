@@ -53,7 +53,9 @@ never tags, pushes or publishes, and it writes no tracked file.
 5. **Tag (supervisor).** `relicta status` must say `approved` for that
    version, and `git rev-parse HEAD` must equal the commit the owner said
    yes to, as listed in the release PR; the same version on another commit
-   is not the approved release. Then, on that commit:
+   is not the approved release. Relicta 4.3.0 does not bind an approval to
+   its commit ([relicta#443](https://github.com/relicta-tech/relicta/issues/443)),
+   so this check is the binding. Then, on that commit:
 
    ```sh
    git tag -s vX.Y.Z -m "warden vX.Y.Z"
