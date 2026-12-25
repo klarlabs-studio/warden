@@ -111,9 +111,11 @@ func TestRunner_ProfiledRecordCarriesSignedObservations(t *testing.T) {
 	}
 }
 
-// Without a profile, the same run writes none of the new fields: the note is
-// what it always was, so a pinned older verifier keeps accepting it.
-func TestRunner_UnprofiledRecordCarriesNoObservations(t *testing.T) {
+// Without a profile the record still states what was observed of each step
+// (ADR 0007 amendment, 2026-12-25), so a skipped step no longer reads as one
+// that ran. The other profile fields stay absent: no profile, no approval, no
+// deadlines are claimed for a run that was not gated under a profile.
+func TestRunner_UnprofiledRecordCarriesStepOutcomesOnly(t *testing.T) {
 	git := &fakeGit{root: t.TempDir(), branch: "main", head: "sha1", wt: &fakeWorktree{dir: "/wt", headSHA: "sha1"}}
 	r := newRunner(t, git, observedRunKernel(), channelApprover{channel: domain.ApprovalTTY}, observedRunCfg(""))
 	r.Signer = newFakeSigner(t)
@@ -122,14 +124,30 @@ func TestRunner_UnprofiledRecordCarriesNoObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := git.note
-	if rec.Profile != nil || rec.StepOutcomes != nil || rec.Approval != nil {
-		t.Fatalf("an unprofiled record must carry no profile observations: %+v %+v %+v", rec.Profile, rec.StepOutcomes, rec.Approval)
+	if rec.Profile != nil || rec.Approval != nil || rec.Deadlines != nil {
+		t.Fatalf("an unprofiled record must claim no profile, approval or deadlines: %+v %+v %+v", rec.Profile, rec.Approval, rec.Deadlines)
 	}
-	payload, _ := rec.SigningPayload()
-	for _, key := range []string{"profile", "step_outcomes", "approval", "predicted", "skipped"} {
-		if strings.Contains(string(payload), key) {
-			t.Errorf("unprofiled payload mentions %q: %s", key, payload)
-		}
+	want := map[domain.StepName]domain.StepObservation{
+		domain.StepLint:         {Outcome: domain.StepExecuted},
+		domain.StepTest:         {Outcome: domain.StepCached},
+		domain.StepSecurityScan: {Outcome: domain.StepPredicted},
+		domain.StepReview:       {Outcome: domain.StepExecuted, Agent: "claude"},
+		domain.StepIntent:       {Outcome: domain.StepSkipped},
+	}
+	if !reflect.DeepEqual(rec.StepOutcomes, want) {
+		t.Errorf("step outcomes = %+v\nwant %+v", rec.StepOutcomes, want)
+	}
+	if !rec.VerifySignature() {
+		t.Fatal("the record's own signature must verify")
+	}
+	tampered := rec
+	tampered.StepOutcomes = map[domain.StepName]domain.StepObservation{}
+	for k, v := range rec.StepOutcomes {
+		tampered.StepOutcomes[k] = v
+	}
+	tampered.StepOutcomes[domain.StepIntent] = domain.StepObservation{Outcome: domain.StepExecuted}
+	if tampered.VerifySignature() {
+		t.Error("upgrading a skipped step to executed must break the signature")
 	}
 }
 

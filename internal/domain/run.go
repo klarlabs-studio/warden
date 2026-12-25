@@ -292,7 +292,7 @@ func (r *Run) ExecutionReuses() map[StepName]ExecutionReuse {
 }
 
 // StepOutcomes reports what was observed of every step folded into the run,
-// for the signed record of a profiled run. Unlike StepNotes it lists executed
+// for the signed record of every run (ADR 0007 amendment). Unlike StepNotes it lists executed
 // steps too, and keeps a prediction apart from a host cache hit. A step that
 // never reached the run (the push gate, a step after a failure) is absent:
 // nothing was observed of it.

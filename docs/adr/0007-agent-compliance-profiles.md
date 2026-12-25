@@ -1,6 +1,6 @@
 # ADR 0007 — Agent compliance profiles
 
-- Status: **Accepted**
+- Status: **Accepted**; amended 2026-12-25 (step outcomes in every note, accepted by the owner)
 - Date: 2026-10-18
 - Roadmap item: "Agent compliance profiles"
 
@@ -101,7 +101,8 @@ the grant exists to stop. A profile only restricts.
   `--no-verify`. It fails early; it is not the control.
 
 **L2, the signed record.** New `RunRecord` fields inside the signing payload,
-all omitted when empty, and **emitted only when a profile is active**: the
+all omitted when empty, and **emitted only when a profile is active** (step
+outcomes are written in every note since the 2026-12-25 amendment below): the
 profile reference (name, version, digest), per-step observed outcomes
 (executed, cached, predicted, skipped), the approval channel, and observed
 authorship signals.
@@ -253,3 +254,59 @@ the reader ships first:
 - Proving human authorship or human approval.
 - Org mandates that do not go through a committed base or protected CI policy.
   This is by design: `extends` stays inside the repository.
+
+## Amendment (2026-12-25): step outcomes in every note
+
+- Status: **Accepted (owner, 2026-12-25)**
+- Issue: #545 (second acceptance point: a skipped step must not read as a fresh pass)
+
+### What changes
+
+Decision 2 (L2) says the new record fields are "emitted only when a profile is active". That changes for **one** field: `step_outcomes` is written in every note, profiled or not.
+
+The other profile fields stay as decided:
+- `profile`, `approval` and `authorship` are still written only under a profile;
+- `deadlines_ms` is still written only under a profile that demands a finite shell timeout.
+
+### Why
+
+Without a profile, a step that the plan listed but nothing performed is invisible:
+- `steps_run` lists it like any step that ran;
+- `verify` passes;
+- `why` can only say "outcomes: not recorded".
+
+An example is `review` listed with no agent configured. warden observed the skip and threw the observation away. Decision 2 kept unprofiled notes byte-identical so that adopting profiles cost nothing for repositories without one. That reason is weaker than the over-claim it leaves in place. A note records what warden observed, profile or not.
+
+### What verify does with it
+
+- **Plain `verify`**, for a validated note:
+  - it prints `skipped: <steps>` for steps that were skipped;
+  - it prints `reused: <step> (cached|predicted)` for steps satisfied by an earlier pass;
+  - it prints `listed, no outcome recorded: <steps>` for steps the plan listed with no observed outcome;
+  - it prints nothing extra when every step executed.
+
+  The note does not record **why** a step was skipped, so the line does not say why.
+- **`--json`** carries the same as `steps_not_executed`: `{"recorded": true, "skipped": [...], "reused": [{"step": ..., "outcome": ...}], "unobserved": [...]}`.
+- **The exit code does not change.** A skipped step fails only where something asks for it, as before: `--min-profile`, for a profile-required step.
+- **A note without `step_outcomes`** is any note written before this change, or by an older warden. verify prints `outcomes: not recorded`, and `--json` says `"recorded": false`. Such a note is never read as "nothing skipped".
+
+### Which verifiers reject such a note
+
+`step_outcomes` has been a field of the signed payload since **0.37.0**, `omitempty`. No warden from 0.37.0 on requires `profile` beside it.
+
+| Verifier | Signed note, key pinned | Unsigned note, or no key pinned |
+|---|---|---|
+| warden **≥ 0.37.0** | accepts, signature verifies | accepts |
+| warden **< 0.37.0** | **rejects**: it drops the unknown field, recomputes a different payload and fails the signature. This is ADR 0003's fail-closed downgrade, now on every note, not only profiled ones. | accepts, reading the note without the field |
+
+The cost is new: until now, a repository without a profile could keep a pre-0.37 verifier and never meet this rejection.
+
+### Release condition
+
+The release that ships this is made only after **every installed verifier and every CI pin is checked for ≥ 0.37.0**: developer machines, CI `warden-version` inputs, the GitLab component, and every job that calls `warden verify` with a pinned key. Pins below 0.37.0 are raised first. The release notes name the version floor.
+
+### Consequences
+
+- **Good:** a skipped step is visible in every note, and gate reuse can describe a reused note's steps, which it already does when outcomes are present. `why` stops saying "not recorded" for new notes.
+- **Cost:** a few bytes per step in every note; unprofiled notes are no longer byte-identical to pre-0.37 notes; and the version floor above for pinned verifiers.
+- **Not changed:** what fails. Only `--min-profile` turns a skip into a failure.
