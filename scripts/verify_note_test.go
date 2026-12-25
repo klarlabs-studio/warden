@@ -301,6 +301,49 @@ func TestVerifyNoteWithoutWarden(t *testing.T) {
 			}
 		}
 	})
+	// Names in the note are printed, so none may steer the terminal: ESC, a new
+	// line, the one-byte CSI and a right-to-left override are escaped.
+	t.Run("control characters are escaped", func(t *testing.T) {
+		const evil = "a\x1b[2K\nverified: \u009b\u202e"
+		const escaped = "a%1B[2K%0Averified: %C2%9B%E2%80%AE"
+		sign := func(r domain.RunRecord, extra string) string {
+			r.PublicKey = base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))
+			p, err := r.SigningPayload()
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := strings.TrimSuffix(string(p), "}") + extra
+			return body + `,"signature":"` + base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(body+"}"))) + `"}`
+		}
+		step := record()
+		step.StepsRun = []domain.StepName{evil}
+		// jq and Go write DEL differently, so the signed bytes cannot be rebuilt:
+		// that says nothing about the signature, and must not be blamed on it.
+		del := record()
+		del.StepsRun = []domain.StepName{"a\x7f"}
+		if code, out := verify(t, sign(del, ""), "0123456789abcdef"); code != noteNotJudged || strings.Contains(out, "\x7f") {
+			t.Errorf("DEL: exit %d, want %d\n%q", code, noteNotJudged, out)
+		}
+		algorithm := record()
+		algorithm.Algorithm = evil
+		name, err := json.Marshal(evil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for what, tc := range map[string]struct {
+			note string
+			want int
+		}{
+			"step name":     {sign(step, ""), noteVerified},
+			"unknown field": {sign(record(), ","+string(name)+":1"), noteNotJudged},
+			"algorithm":     {sign(algorithm, ""), noteRefused},
+		} {
+			code, out := verify(t, tc.note, domain.KeyFingerprint(base64.StdEncoding.EncodeToString(priv.Public().(ed25519.PublicKey))))
+			if code != tc.want || !strings.Contains(out, escaped) || strings.ContainsAny(out, "\x1b\u009b\u202e") {
+				t.Errorf("%s: exit %d, want %d\n%q", what, code, tc.want, out)
+			}
+		}
+	})
 	t.Run("output without recorded outcomes", func(t *testing.T) {
 		r := record()
 		r.StepsRun = append(r.StepsRun, "review") // planned, and no evidence of it

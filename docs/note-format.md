@@ -57,7 +57,8 @@ else around it is refused before another tool reads it.
 After `verified:` the script prints what the note says of each step, names the
 steps that were skipped, advisory or have no result, and names the blocks
 (`timings`, `tree_scope`) that this check does not cover. A verified record is
-not the same as "every step passed".
+not the same as "every step passed". Control characters in names from the note
+are printed escaped, as `%1B` for ESC.
 
 | exit | meaning |
 |---|---|

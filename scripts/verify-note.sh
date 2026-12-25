@@ -31,6 +31,9 @@ jq -es 'length == 1 and (.[0] | type == "object")' "$tmp/note" >/dev/null 2>&1 |
 # ssh-keygen and openssl read lines, tabs, options and comments their own way.
 matches() { jq -e --arg f "$1" --arg re "\\A($2)\\z" '.[$f] | type == "string" and test($re)' "$tmp/note" >/dev/null; }
 field() { jq -r --arg f "$1" '.[$f]' "$tmp/note"; }
+# Text from the note is printed with control and format characters escaped
+# (ESC becomes %1B), so that a name cannot steer the terminal.
+clean='def clean: gsub("(?<c>[\\p{Cc}\\p{Cf}\\x{2028}\\x{2029}])"; .c | @uri);'
 base64='([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?'
 sshtype='ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com'
 
@@ -46,6 +49,8 @@ jq -e '.evidence as $e
 
 # 3. The signature covers the note without these four fields, written as Go
 #    writes JSON: compact, same field order, and < > & U+2028 U+2029 escaped.
+jq -e '[.. | strings, (objects | keys[])] | any(test("\\x7f")) | not' "$tmp/note" >/dev/null ||
+  unjudged "the note contains a DEL character, which jq and Go write differently"
 jq -cj 'del(.signature, .timings, .tree_scope, .carried_original)' "$tmp/note" |
   sed -e 's/</\\u003c/g' -e 's/>/\\u003e/g' -e 's/&/\\u0026/g' \
     -e $'s/\xe2\x80\xa8/\\\\u2028/g' -e $'s/\xe2\x80\xa9/\\\\u2029/g' |
@@ -79,7 +84,7 @@ case "$(jq -c '.algorithm // ""' "$tmp/note")" in
   ssh-keygen -Y verify -f "$tmp/allowed" -I signer -n warden-provenance -s "$tmp/sig.pem" \
     <"$tmp/payload" >/dev/null 2>&1 || refuse "the signature does not verify"
   ;;
-*) refuse "unknown signature algorithm $(jq -c .algorithm "$tmp/note")" ;;
+*) refuse "unknown signature algorithm $(jq -r "$clean .algorithm | tostring | clean" "$tmp/note")" ;;
 esac
 
 # 4. The signer is the one you trust.
@@ -88,19 +93,19 @@ esac
 # 5. Every field is one this script knows and that takes nothing from the
 #    claim. A re-attestation, an external run, a partial scope, or a field newer
 #    than this script needs more than is checked here.
-other=$(jq -r 'keys_unsorted - ["run_id", "timestamp", "warden_version", "commit_sha",
+other=$(jq -r "$clean"'keys_unsorted - ["run_id", "timestamp", "warden_version", "commit_sha",
   "covers_from", "agent", "steps_run", "environments", "observations", "contracts",
   "matched_rules", "evidence_chain_root", "evidence", "deadlines_ms", "dependencies",
   "dependencies_drifted", "agent_trace", "profile", "step_outcomes", "approval",
   "authorship", "timings", "tree_scope", "public_key", "signature", "algorithm"]
-  | join(", ")' "$tmp/note")
+  | join(", ") | clean' "$tmp/note")
 [ -z "$other" ] || unjudged "the note has $other"
 
 echo "verified: $sha, signed by $signer"
 
 # What the record says of each step: the status in the evidence, then the
 # outcome when the note has one. The gate can pass without a step's own pass.
-steps=$(jq -r '. as $n
+steps=$(jq -r "$clean"'. as $n
   | ["pass", "fail", "needs_approval", "advisory"] as $status
   | [.steps_run // [] | .[] as $s
      | {s: $s,
@@ -108,7 +113,7 @@ steps=$(jq -r '. as $n
                  | last // "no result" | ltrimstr($s + ".")),
         outcome: ($n.step_outcomes[$s].outcome // null)}
      | .text = .s + " (" + ([.status, .outcome] | map(select(. != null)) | unique_by(.) as $u
-                            | if ($u | length) == 1 then $u[0] else join(", ") end) + ")"
+                            | if ($u | length) == 1 then $u[0] else join(", ") end) + ")" | .text |= clean
      | .passed = (.status == "pass" and (.outcome | . == null or . == "executed" or . == "cached" or . == "predicted"))]
   | "steps recorded: " + (map(.text) | join(", ")),
     (map(select(.passed | not) | .text) | select(length > 0)
