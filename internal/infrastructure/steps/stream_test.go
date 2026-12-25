@@ -86,13 +86,12 @@ func TestShellStep_NoOutputSink_StillRuns(t *testing.T) {
 }
 
 func TestShellStep_TimeoutReported(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
+	ctx, deadline := budgetContext(t, 50*time.Millisecond)
 	sc := application.StepContext{
 		WorktreeDir: t.TempDir(),
 		Commands:    map[string]string{"test": "sleep 5"},
 		Timeout:     50 * time.Millisecond,
-		Budget:      time.Now().Add(50 * time.Millisecond), // as the executor sets it
+		Budget:      deadline, // as the executor sets it
 	}
 	res, err := NewShellStep(domain.StepTest, "test").Run(ctx, sc)
 	if err != nil {
@@ -111,13 +110,12 @@ func TestShellStep_TimeoutReported(t *testing.T) {
 // built: neither the mark nor the line says so.
 func TestShellStep_AFailureJustBeforeTheDeadlineIsNoTimeout(t *testing.T) {
 	const budget = 300 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
+	ctx, deadline := budgetContext(t, budget)
 	sc := application.StepContext{
 		WorktreeDir: t.TempDir(),
 		Commands:    map[string]string{"test": "echo nope; exit 1"},
 		Timeout:     budget,
-		Budget:      time.Now().Add(budget),
+		Budget:      deadline,
 	}
 	orig := afterCommand
 	afterCommand = func() { time.Sleep(budget + 100*time.Millisecond) } // the deadline passes in between

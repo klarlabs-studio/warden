@@ -193,13 +193,12 @@ func TestShellStep_CancellationBeatsContention(t *testing.T) {
 // failed for the lock: it is marked and said to time out.
 func TestShellStep_BudgetEndingInAContentionWaitIsATimeout(t *testing.T) {
 	const budget = 300 * time.Millisecond // shorter than one contention poll
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
+	ctx, deadline := budgetContext(t, budget)
 	sc := application.StepContext{
 		WorktreeDir: t.TempDir(),
 		Commands:    map[string]string{"lint": `echo "Error: parallel golangci-lint is running" >&2; exit 1`},
 		Timeout:     budget,
-		Budget:      time.Now().Add(budget),
+		Budget:      deadline,
 	}
 	res, err := NewShellStep(domain.StepLint, "lint").Run(ctx, sc)
 	if err != nil {
