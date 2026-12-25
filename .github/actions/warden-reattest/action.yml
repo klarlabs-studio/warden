@@ -111,7 +111,7 @@ runs:
     - name: Check the repo names its trusted signers
       shell: bash
       run: |
-        if ! warden status 2>/dev/null | grep -q '^provenance: signed'; then
+        if ! warden status 2>/dev/null | grep -q '^provenance: .*enforcing a roster'; then
           echo "::warning::This repo pins no trusted_keys, so a CI runner cannot tell which notes came from a signer you trust — the sweep will find no source to carry provenance from. Add fingerprints to .warden.yaml trusted_keys: (\`warden key show\` on a developer machine)."
         fi
 

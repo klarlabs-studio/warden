@@ -18,6 +18,9 @@ commits and pushes run through the gate.
 After a release moves the floating `v0` tag, a plain `git fetch` in an existing
 clone fails with `would clobber existing tag`; run `git fetch --tags --force` once.
 
+Releases follow [docs/releasing.md](docs/releasing.md): relicta prepares them,
+the owner approves them, and a signed tag starts the release workflow.
+
 ## The pipeline (`make ci`)
 
 Every change must pass the same gate CI runs, in order:

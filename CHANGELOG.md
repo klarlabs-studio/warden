@@ -6,6 +6,33 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Releases are prepared with relicta: the version plan, notes drawn from
+  the commits, and the approval record. It never tags, pushes or
+  publishes, and writes no tracked file; the owner's yes comes before the
+  signed tag. `CHANGELOG.md` stays hand-written, and the tag and
+  `release.yml` are unchanged. The steps and who does each are in
+  `docs/releasing.md`; a policy test keeps relicta's tag, push, publish
+  and changelog settings off.
+
+- **The licence is now Apache-2.0 instead of MIT.** You may still use, change and
+  sell it freely; new are an explicit patent grant and that changed files must
+  say so. Releases published under MIT keep that licence.
+
+### Fixed
+
+- `warden status` no longer says "unsigned" for a repository without
+  `trusted_keys` when this machine signs its notes; `verify` said
+  "signed by <fingerprint>" for the same note (#554). The provenance line
+  now states two facts: whether this machine signs ("signed by
+  <fingerprint>", or "unsigned — no signing key, …") and whether a roster
+  is enforced ("no trusted roster, so any signer is accepted", or
+  "enforcing a roster of N key(s)"). With a roster and no signing key it
+  no longer says "signed"; it says that verify refuses this machine's
+  unsigned notes. A script that matched `provenance: unsigned` or
+  `provenance: signed —` must change.
+
 ## [0.53.0] - 2026-12-25
 
 v0.53.0 names a timeout. A step warden stopped because its own budget ran

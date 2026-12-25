@@ -1,0 +1,49 @@
+# Relicta prepares warden's releases: the version plan, notes drawn from the
+# commits, and the approval record. It never tags, pushes or publishes. The
+# release itself is described in docs/releasing.md: a hand-written
+# CHANGELOG.md, a signed annotated tag made with git after the owner's yes,
+# and release.yml, which that tag starts.
+#
+# Checked with relicta 4.3.0. Every setting below that could act on the
+# outside world, or on a tracked file, is off.
+
+ai:
+    # No model: notes come from the commit subjects, and nothing needs a credential.
+    enabled: false
+changelog:
+    # Empty: 'relicta publish' writes no CHANGELOG.md. CHANGELOG.md is written
+    # by hand, with its upgrade notes. (4.3.0 inserts a section even with
+    # auto_commit_changelog off; that only stops the commit.)
+    file: ""
+    format: keep-a-changelog
+    group_by: type
+    include_commit_hash: true
+    repository_url: https://github.com/klarlabs-studio/warden
+    exclude:
+        - chore
+        - ci
+        - docs
+        - style
+        - test
+plugins:
+    # Off: release.yml publishes the GitHub release, npm and Homebrew from the
+    # signed tag. Enabling this would publish a second release.
+    - name: github
+      enabled: false
+versioning:
+    strategy: conventional
+    tag_prefix: v
+    bump_from: tag
+    # Off: the release tag is annotated and signed, made with git by hand.
+    git_tag: false
+    git_sign: false
+    # Off: pushing a v* tag starts a public release.
+    git_push: false
+workflow:
+    allowed_branches:
+        - main
+    require_approval: true
+    require_clean_working_tree: true
+    require_up_to_date: true
+    # Off: nothing is committed by relicta.
+    auto_commit_changelog: false

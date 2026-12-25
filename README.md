@@ -9,7 +9,7 @@
   <a href="https://github.com/klarlabs-studio/warden/releases/latest"><img src="https://img.shields.io/github/v/release/klarlabs-studio/warden?sort=semver" alt="Release"></a>
   <a href="https://www.npmjs.com/package/@klarlabs-studio/warden"><img src="https://img.shields.io/npm/v/@klarlabs-studio/warden?logo=npm" alt="npm"></a>
   <a href="https://pkg.go.dev/go.klarlabs.de/warden"><img src="https://pkg.go.dev/badge/go.klarlabs.de/warden.svg" alt="Go Reference"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/klarlabs-studio/warden" alt="License: MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/klarlabs-studio/warden" alt="License: Apache-2.0"></a>
 </p>
 
 **Prove what happened to a commit before it leaves your machine.**
@@ -2198,7 +2198,8 @@ is in the [CHANGELOG](CHANGELOG.md).
 
 ## License
 
-MIT © Felix Geelhaar
+Licensed under the [Apache License 2.0](LICENSE). Copyright 2024-2026 Felix Geelhaar.
+Releases published under the MIT licence keep it.
 
 For strict CI reuse, see [execution contracts](docs/execution-contracts.md): require trusted, commit-bound container observations matching protected consumer policy.
 For named job decisions, the [CI job planner](docs/ci-job-contracts.md) includes a

@@ -245,27 +245,30 @@ func provenanceMode(svc interface {
 	if err != nil {
 		return "unknown (config unreadable)"
 	}
+	// #554: two facts, said separately. Whether this machine's notes are
+	// signed depends only on its signing key, and is said in verify's words;
+	// whether anyone is required depends only on the roster.
+	_, fp := svc.SigningKey()
+	signing := "signed by " + fp
+	if fp == "" {
+		signing = "unsigned — no signing key, so notes prove a warden ran, not whose"
+	}
+
 	n := len(cfg.TrustedKeys)
+	if n == 0 && len(cfg.RetiredKeys) == 0 {
+		return signing + "; no trusted roster, so any signer is accepted\n" +
+			"  add fingerprints to .warden.yaml trusted_keys: to enforce a roster (`warden key show`)"
+	}
 	retired := ""
 	if len(cfg.RetiredKeys) > 0 {
 		retired = fmt.Sprintf(", plus %d retired key(s) vouching only up to their last_signed", len(cfg.RetiredKeys))
-	}
-	if n == 0 && len(cfg.RetiredKeys) == 0 {
-		signed := ""
-		if pub, _ := svc.SigningKey(); pub == "" {
-			signed = "; no signing key either, so notes will be unsigned"
-		}
-		return fmt.Sprintf(
-			"unsigned — notes prove a warden ran, not whose%s\n"+
-				"  add fingerprints to .warden.yaml trusted_keys: to enforce a roster (`warden key show`)",
-			signed)
 	}
 
 	// Say whether OUR key is in the roster. A repository can enforce a roster
 	// this machine is not on, in which case the gate here still runs but its
 	// notes will be rejected by verify — worth knowing before a push, not after.
-	mine := ""
-	if _, fp := svc.SigningKey(); fp != "" {
+	mine := "; verify refuses this machine's unsigned notes"
+	if fp != "" {
 		mine = "; this machine's key is not on it"
 		for _, k := range cfg.TrustedKeys {
 			if strings.EqualFold(strings.TrimSpace(k), fp) {
@@ -280,5 +283,5 @@ func provenanceMode(svc interface {
 			}
 		}
 	}
-	return fmt.Sprintf("signed — enforcing a roster of %d key(s)%s%s", n, retired, mine)
+	return fmt.Sprintf("%s; enforcing a roster of %d key(s)%s%s", signing, n, retired, mine)
 }
