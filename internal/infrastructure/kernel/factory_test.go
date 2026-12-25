@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"testing"
+	"time"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
@@ -15,15 +16,18 @@ type fakeStep struct {
 	status   domain.StepStatus
 	findings []domain.Finding
 	ran      bool
-	// sc is the step context the step was run with.
-	sc application.StepContext
+	// sc is the step context the step was run with, deadline the deadline of
+	// the context it was given (zero when none).
+	sc       application.StepContext
+	deadline time.Time
 }
 
 func (s *fakeStep) Name() domain.StepName { return s.name }
 
-func (s *fakeStep) Run(_ context.Context, sc application.StepContext) (domain.StepResult, error) {
+func (s *fakeStep) Run(ctx context.Context, sc application.StepContext) (domain.StepResult, error) {
 	s.ran = true
 	s.sc = sc
+	s.deadline, _ = ctx.Deadline()
 	return domain.StepResult{Step: s.name, Status: s.status, Findings: s.findings, Summary: "ran"}, nil
 }
 

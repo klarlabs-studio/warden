@@ -78,3 +78,27 @@ func TestExecutorGivesTheStepItsBudget(t *testing.T) {
 		})
 	}
 }
+
+// ADR 0019: a step reads timed_out when it stopped trying at or after its
+// Budget (StepContext.StoppedByBudget). That holds for a step the deadline
+// stopped only if the deadline is never before Budget, so the executor sets
+// Budget first and derives the deadline after it; Go timers never fire
+// early, so when the context ends the clock is past Budget. Building them the
+// other way round is what made a test read a stopped step as not stopped.
+func TestExecutorTheStepsDeadlineIsNeverBeforeItsBudget(t *testing.T) {
+	for range 50 {
+		step := &fakeStep{name: domain.StepLint, status: domain.StepPass}
+		policy := policyFor(domain.StepLint)
+		policy.Timeouts = map[domain.StepName]time.Duration{domain.StepLint: time.Minute}
+		k, err := newFactory(step).New(policy, application.StepContext{}, new([]domain.Finding), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.Execute(context.Background(), domain.StepLint); err != nil {
+			t.Fatal(err)
+		}
+		if step.deadline.IsZero() || step.deadline.Before(step.sc.Budget) {
+			t.Fatalf("the step's deadline %v is before its Budget %v", step.deadline, step.sc.Budget)
+		}
+	}
+}

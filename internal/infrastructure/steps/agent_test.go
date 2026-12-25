@@ -261,14 +261,13 @@ func TestAgentStep_StoppedByItsBudgetIsATimeout(t *testing.T) {
 		t.Skip("command assumes a POSIX shell")
 	}
 	const budget = 300 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), budget) // as the executor applies it
-	defer cancel()
+	ctx, deadline := budgetContext(t, budget) // as the executor applies it
 	res, err := NewAgentStep(domain.StepReview, "review").Run(ctx, application.StepContext{
 		WorktreeDir:  t.TempDir(),
 		Agent:        "faux",
 		AgentCommand: "sleep 5",
 		Timeout:      budget,
-		Budget:       time.Now().Add(budget), // as the executor sets it
+		Budget:       deadline, // as the executor sets it
 	})
 	if err != nil {
 		t.Fatal(err)

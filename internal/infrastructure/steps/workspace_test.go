@@ -307,10 +307,9 @@ func TestWorkspaceStep_BudgetEndingInTheSlotWaitIsATimeout(t *testing.T) {
 	}
 	defer pool.release()
 	const budget = 200 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
+	ctx, deadline := budgetContext(t, budget)
 	step := NewWorkspaceStep("test", domain.PerWorkspaceStep{Each: "true"}, pool, false)
-	res, err := step.Run(ctx, application.StepContext{WorktreeDir: dir, Selection: selectionOf(sel), Timeout: budget, Budget: time.Now().Add(budget)})
+	res, err := step.Run(ctx, application.StepContext{WorktreeDir: dir, Selection: selectionOf(sel), Timeout: budget, Budget: deadline})
 	if err != nil {
 		t.Fatal(err)
 	}
