@@ -6,7 +6,7 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.53.0] - 2026-12-XX
+## [0.53.0] - 2026-12-25
 
 v0.53.0 names a timeout. A step warden stopped because its own budget ran
 out now reads `timed_out` in the timings instead of `fail` (ADR 0019). It
