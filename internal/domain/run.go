@@ -127,7 +127,7 @@ func (r *Run) RecordStep(res StepResult) error {
 	}
 	r.results = append(r.results, res)
 	r.addFindings(res.Findings)
-	r.warnLogError(res)
+	r.warnFrom(res)
 
 	switch res.Status {
 	case StepFail:
@@ -349,9 +349,12 @@ func (r *Run) StepLabels() map[StepName]string {
 	return out
 }
 
-// warnLogError says, as a run warning, that a failed step's output could not
-// be kept (#531).
-func (r *Run) warnLogError(res StepResult) {
+// warnFrom says, as a run warning, what a hook manager printed about its hooks
+// (#566), and that a failed step's output could not be kept (#531).
+func (r *Run) warnFrom(res StepResult) {
+	if res.HookReport != "" {
+		r.Warn(res.HookReport)
+	}
 	if res.LogError != "" {
 		r.Warn("could not keep " + string(res.Step) + "'s full output: " + res.LogError)
 	}
@@ -364,7 +367,7 @@ func (r *Run) NoteLateResult(res StepResult) {
 	if res.LogPath != "" {
 		r.NoteFailureLog(res.Step, res.LogPath)
 	}
-	r.warnLogError(res)
+	r.warnFrom(res)
 }
 
 // NoteFailureLog records the log of a step that failed after the run had

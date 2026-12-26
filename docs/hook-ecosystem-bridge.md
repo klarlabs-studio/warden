@@ -160,6 +160,15 @@ note does **not** say which of them ran or were skipped, for example because no
 file matched. warden could take that only from the text the tool prints, and a
 hook can print a line that looks the same.
 
+A gate that passes repeats that text for you, and only for you:
+
+```
+warden: pre-commit-hooks: the tool reports 2 hooks run (check words, noisy one) and 1 skipped (go formatting)
+```
+
+This works for the steps `warden import` writes, with prek, pre-commit and
+Lefthook 2.3. For other output there is no such line.
+
 **What warden cannot see:** a hook that runs and checks nothing. The usual case
 is a hook that looks at staged files by itself, such as `gitleaks` or
 `trufflehog` from their own repositories, or a command with `--staged`. It works

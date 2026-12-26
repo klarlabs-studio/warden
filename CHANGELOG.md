@@ -25,6 +25,12 @@ All notable changes to warden are documented here. The format follows
   `config.yaml`. A script that starts `warden run pre-push` gets `75` for a
   cancelled wait, where it got `1` before.
 
+- **A gate that passes says which hooks of a hook manager ran and which were
+  skipped** (#566), for the steps `warden import` writes: `pre-commit-hooks: the
+  tool reports 2 hooks run (…) and 1 skipped (…)`. Before, a skipped hook was
+  not mentioned. The line repeats what prek, pre-commit or Lefthook 2.3 printed.
+  It is not in the note, because a hook can print a line that looks the same.
+
 - **`warden status` and `warden steps list` say which steps have nothing to
   run** (#567): `lint (built-in; no command, skipped)`. Such a step passes and
   checks nothing, and both commands listed it like any other step. The README
