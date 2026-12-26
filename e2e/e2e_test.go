@@ -28,6 +28,7 @@ import (
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/testenv"
 )
 
 // wardenBin is the path to the warden binary built once for the whole suite.
@@ -68,6 +69,7 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("WARDEN_CONFIG_DIR", filepath.Join(dir, "config")); err != nil {
 		panic(err)
 	}
+	testenv.NameDefaultBranch()
 	code := m.Run()
 	_ = os.RemoveAll(dir) // os.Exit skips defers, so clean up explicitly
 	os.Exit(code)
