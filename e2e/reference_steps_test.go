@@ -3,6 +3,7 @@ package e2e
 import (
 	"encoding/json"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -281,4 +282,69 @@ func stepNames(s []domain.StepName) []string {
 		out[i] = string(n)
 	}
 	return out
+}
+
+// A step runs as advisory and fails. Nothing that comes later may take that for
+// a pass: not the same step as a normal one, on the same cached input, and not
+// a note carried to another commit with the same tree.
+func TestGoldenFleet_AnAdvisoryFailureIsNeverReused(t *testing.T) {
+	const normal = "steps: { pre_push: [lint, unit] }\ncommands: { lint: \"true\", unit: \"grep -q good src/state\" }\n" +
+		"cache: { unit: [\"src/**\"] }\ntree_safe: [lint, unit]\nrules: []\n"
+	g := refRepo(t, refBase)
+	keys := t.TempDir()
+	warden := func(args ...string) (string, int) { return g.wardenEnv([]string{"WARDEN_CONFIG_DIR=" + keys}, args...) }
+	commit := func(cfg, state string) {
+		g.writeFile(".warden.yaml", cfg)
+		g.writeFile("src/state", state+"\n")
+		g.git("add", ".warden.yaml", "src/state")
+		g.git("commit", "--no-verify", "-m", state)
+	}
+	unit := func(rev, kind string) {
+		t.Helper()
+		var kinds []string
+		for _, e := range g.noteOf(rev).Evidence {
+			kinds = append(kinds, e.Kind)
+		}
+		if !slices.Contains(kinds, "unit."+kind) {
+			t.Errorf("evidence %v, want unit.%s", kinds, kind)
+		}
+	}
+	g.git("checkout", "-b", "feature")
+
+	commit(normal+"advisory: [unit]\n", "bad")
+	if out, code := warden("run", "pre-push", "--attest-only"); code != 0 || !strings.Contains(out, "unit: exit 1, advisory") {
+		t.Fatalf("the advisory failure must not stop the gate: %d\n%s", code, out)
+	}
+	unit("HEAD", "advisory")
+	advisory := g.revParse("HEAD")
+
+	// Another commit with the same tree: the carried note still says advisory,
+	// and the target, where unit is required, refuses it.
+	g.git("commit", "--no-verify", "--allow-empty", "-m", "same tree")
+	if out, code := warden("reattest"); code != 0 {
+		t.Fatalf("reattest: %d\n%s", code, out)
+	}
+	key := g.noteOf(advisory).SignerFingerprint()
+	if out, code := warden("verify", "--against", "main", "--require-reference-steps", "--key", key); code != 1 || !strings.Contains(out, "unit is advisory in this change") {
+		t.Errorf("a carried advisory failure: exit %d, want 1 and unit named\n%s", code, out)
+	}
+
+	// The same input with unit as a normal step: it runs, and fails.
+	commit(normal, "bad")
+	if out, code := warden("run", "pre-push", "--attest-only"); code != 1 || strings.Contains(out, "cached") {
+		t.Errorf("the advisory failure stood for a pass: exit %d, want 1\n%s", code, out)
+	}
+
+	// The control: an advisory run that passed is in the same cache, and is the
+	// only one a normal step may take.
+	commit(normal+"advisory: [unit]\n", "good")
+	if out, code := warden("run", "pre-push", "--attest-only"); code != 0 || !strings.Contains(out, "unit: exit 0, advisory") {
+		t.Fatalf("control: %d\n%s", code, out)
+	}
+	commit(normal, "good")
+	g.git("commit", "--no-verify", "--allow-empty", "-m", "normal again")
+	if out, code := warden("run", "pre-push", "--attest-only"); code != 0 || !strings.Contains(out, "cached") {
+		t.Errorf("control: the cache must be in play: exit %d\n%s", code, out)
+	}
+	unit("HEAD", "pass")
 }

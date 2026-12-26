@@ -309,3 +309,21 @@ func TestConfig_TreeSafe(t *testing.T) {
 		t.Fatalf("a child that sets nothing dropped the base's tree_safe: %v", kept.TreeSafe)
 	}
 }
+
+// A whole gate or a tree's proof is reused only under the same policy digest.
+// A step that is advisory in one policy and normal in the other must give two.
+func TestPolicyDigest_TellsAnAdvisoryStepFromANormalOne(t *testing.T) {
+	normal := ResolvedPolicy{Hook: PrePush, Steps: []StepName{"lint", "unit"}}
+	advisory := normal
+	advisory.AdvisorySteps = map[StepName]bool{"unit": true}
+	for name, digest := range map[string]func(ResolvedPolicy) (string, error){
+		"a tree's proof": PolicyDigest,
+		"a gate's pass":  func(p ResolvedPolicy) (string, error) { return DigestJSON(p) },
+	} {
+		a, errA := digest(normal)
+		b, errB := digest(advisory)
+		if errA != nil || errB != nil || a == b {
+			t.Errorf("%s: %s and %s (%v, %v), want two digests", name, a, b, errA, errB)
+		}
+	}
+}
