@@ -6,6 +6,27 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-26
+
+v0.55.0 makes a gate say more about what it did: which steps have nothing
+to run, and which hooks of pre-commit, prek or Lefthook ran. A queue that
+breaks now stops the push instead of starting the gate at once.
+`warden attest --sign` signs only what `warden verify` accepts, and
+`warden init` no longer adds a nox scan by itself.
+
+**Upgrade notes.** Upgrade as usual; an existing `.warden.yaml` needs no
+change. Three things to know:
+
+1. **If you set `pre_push_prefix`:** a queue that ends before it lets the
+   gate run stops the push with exit 75. Push again. If it happens every
+   time, repair the queue or take the setting out of `config.yaml`.
+2. **If you use `warden attest`:** `--sign` exits with 1 for a note that
+   `verify` refuses with the same keys. The summary of an external run is
+   `FAILED`, as `verify` says.
+3. **Upgrade every warden that verifies notes, CI included.** From this
+   release on, warden says so when it meets a note in a newer format. An
+   older one calls such a note empty, and its gate can replace it.
+
 ### Changed
 
 - **A queue that ends without letting the gate run now stops the push** (#572).
@@ -20,9 +41,8 @@ All notable changes to warden are documented here. The format follows
   because of a key it does not know, it says why and runs the gate without the
   queue (#577).
 
-  **Upgrade note.** A queue that ends early every time, for example at its own
-  time limit, now stops every push. Repair it, or take `pre_push_prefix` out of
-  `config.yaml`. A script that starts `warden run pre-push` gets `75` for a
+  A queue that ends early every time, for example at its own time limit, now
+  stops every push. A script that starts `warden run pre-push` gets `75` for a
   cancelled wait, where it got `1` before.
 
 - **`warden init` no longer adds a nox scan by itself.** Where nox was installed,
