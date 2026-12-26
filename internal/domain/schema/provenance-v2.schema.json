@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://warden.klarlabs.de/provenance/v2",
+  "title": "warden provenance v2",
+  "description": "The in-toto statement in a warden note: the payload of its DSSE envelope. docs/note-format-v2.md explains the fields and the rules a schema cannot express.",
+  "type": "object",
+  "properties": {
+    "_type": {
+      "const": "https://in-toto.io/Statement/v1"
+    },
+    "subject": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "const": "git+commit"
+          },
+          "digest": {
+            "type": "object",
+            "properties": {
+              "gitCommit": {
+                "$ref": "#/$defs/gitId"
+              }
+            },
+            "required": [
+              "gitCommit"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "digest"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "predicateType": {
+      "const": "https://warden.klarlabs.de/provenance/v2"
+    },
+    "predicate": {
+      "$ref": "#/$defs/predicate"
+    }
+  },
+  "required": [
+    "_type",
+    "subject",
+    "predicateType",
+    "predicate"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "gitId": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "result": {
+          "enum": [
+            "pass",
+            "advisory"
+          ],
+          "description": "advisory: the step may fail without stopping the gate"
+        },
+        "outcome": {
+          "enum": [
+            "executed",
+            "cached",
+            "predicted",
+            "skipped"
+          ],
+          "description": "what warden observed; not a verdict"
+        },
+        "commitScoped": {
+          "type": "boolean",
+          "description": "the result can depend on the commit, not only on its tree"
+        },
+        "notRechecked": {
+          "const": true,
+          "description": "only on a re-attested statement: the step never ran on this commit"
+        }
+      },
+      "required": [
+        "name",
+        "result",
+        "outcome",
+        "commitScoped"
+      ],
+      "additionalProperties": false
+    },
+    "predicate": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "gate",
+            "external",
+            "reattested"
+          ],
+          "description": "gate: warden ran the steps on this commit"
+        },
+        "tree": {
+          "$ref": "#/$defs/gitId",
+          "description": "tree of the subject's commit"
+        },
+        "scope": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "full",
+                "affected"
+              ]
+            },
+            "workspaces": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/text"
+              },
+              "description": "the workspaces checked; only when affected"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "policy": {
+          "type": "object",
+          "properties": {
+            "digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "branch": {
+              "$ref": "#/$defs/text"
+            },
+            "profile": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/text"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "digest": {
+                  "$ref": "#/$defs/digest"
+                }
+              },
+              "required": [
+                "name",
+                "version",
+                "digest"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "digest"
+          ],
+          "additionalProperties": false
+        },
+        "reference": {
+          "type": "object",
+          "description": "warden's comparison with the policy of a target branch",
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/text"
+            },
+            "commit": {
+              "$ref": "#/$defs/gitId"
+            },
+            "requiredSteps": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              }
+            },
+            "missingSteps": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/text"
+              }
+            }
+          },
+          "required": [
+            "ref",
+            "commit",
+            "requiredSteps",
+            "missingSteps"
+          ],
+          "additionalProperties": false
+        },
+        "runner": {
+          "type": "object",
+          "properties": {
+            "platform": {
+              "$ref": "#/$defs/text"
+            },
+            "wardenVersion": {
+              "$ref": "#/$defs/text"
+            },
+            "tools": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/text"
+                  },
+                  "digest": {
+                    "$ref": "#/$defs/digest"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "name": {
+              "$ref": "#/$defs/text"
+            },
+            "operatorConfig": {
+              "$ref": "#/$defs/digest"
+            }
+          },
+          "required": [
+            "platform",
+            "wardenVersion",
+            "tools"
+          ],
+          "additionalProperties": false
+        },
+        "repository": {
+          "$ref": "#/$defs/text",
+          "description": "URL of the remote, without credentials"
+        },
+        "pushBase": {
+          "$ref": "#/$defs/gitId",
+          "description": "where the push started"
+        },
+        "diffBase": {
+          "$ref": "#/$defs/gitId",
+          "description": "what the change was measured from"
+        },
+        "runId": {
+          "$ref": "#/$defs/text"
+        },
+        "startedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/time"
+        },
+        "signer": {
+          "type": "object",
+          "properties": {
+            "algorithm": {
+              "enum": [
+                "ed25519",
+                "ssh"
+              ]
+            },
+            "publicKey": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "algorithm",
+            "publicKey"
+          ],
+          "additionalProperties": false
+        },
+        "external": {
+          "type": "object",
+          "properties": {
+            "provider": {
+              "$ref": "#/$defs/text"
+            },
+            "runId": {
+              "$ref": "#/$defs/text"
+            },
+            "repository": {
+              "$ref": "#/$defs/text"
+            },
+            "url": {
+              "$ref": "#/$defs/text"
+            }
+          },
+          "required": [
+            "provider",
+            "runId",
+            "repository"
+          ],
+          "additionalProperties": false
+        },
+        "reattested": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "$ref": "#/$defs/gitId"
+            },
+            "original": {
+              "type": "object",
+              "description": "the envelope of that commit"
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "additionalProperties": false
+        },
+        "details": {
+          "type": "object",
+          "description": "more of warden's record. Nothing in it may change a verdict, so its content is not part of this version"
+        }
+      },
+      "required": [
+        "kind",
+        "tree",
+        "scope",
+        "steps",
+        "policy",
+        "runner",
+        "runId",
+        "startedAt",
+        "finishedAt",
+        "signer"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "external"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "external"
+            ]
+          },
+          "else": {
+            "properties": {
+              "external": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "reattested"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reattested"
+            ]
+          },
+          "else": {
+            "properties": {
+              "reattested": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "kind": {
+                    "const": "affected"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "required": [
+                  "kind",
+                  "workspaces"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "scope": {
+                "properties": {
+                  "workspaces": false
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

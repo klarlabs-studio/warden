@@ -6,6 +6,14 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The next format of a note is published before anything writes it:** a signed
+  in-toto statement that can be checked without warden. There is a
+  [description](docs/note-format-v2.md) with a JSON Schema, and test vectors for
+  readers in `testdata/statement-v2`. What warden writes and accepts has not
+  changed.
+
 ## [0.55.0] - 2026-12-26
 
 v0.55.0 makes a gate say more about what it did: which steps have nothing
