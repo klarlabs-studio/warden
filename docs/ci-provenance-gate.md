@@ -86,6 +86,7 @@ Each commit in the range is classified, and the gate fails on the first problem:
 | `unsigned` | `require-signed`/`key` was set but the note is unsigned or its signature does not verify |
 | `untrusted` | the signature verifies but the signer is not in the pinned `key` set |
 | `profile` | the note is sound but does not conform to a required [compliance profile](agent-profiles.md#checking-a-profile-across-a-range): the base ref's `profile:`, or `min-profile`; `profile_failures` names each clause |
+| `reference-steps` | `require-reference-steps` was set, and the commit did not run a step that the base commit's policy requires, or ran it only as advisory |
 | `affected-scope` | the note is sound but attests an [affected-scope monorepo run](monorepo.md#how-verifiers-treat-a-partial-record): per-workspace checks ran only for the workspaces a change affected. Refused by default. A commit inside such a note's push span gets the same reason, with `covered_by` naming the note |
 
 - Default (no `key`, `require-signed: false`): every commit must carry an
@@ -96,6 +97,14 @@ Each commit in the range is classified, and the gate fails on the first problem:
 - `key: "<fp1>,<fp2>"`: the signature must be from one of your **trusted**
   signers — "a warden *I trust* ran here". Publish each machine's fingerprint
   with `warden key show`.
+
+- `require-reference-steps: "true"`: every commit must have run the steps that
+  the **base** commit's policy requires. **Without it, a branch can drop a step
+  from its `.warden.yaml`, or list it under `advisory:` so that it may fail, and
+  this check still passes.** The log names the step, but nothing turns red. It is
+  off by default, because a change that renames or removes a step on purpose then
+  has to land on the target branch first. See
+  [ADR 0020](adr/0020-steps-against-the-target-policy.md).
 
 ### The committed roster (recommended over passing `key:`)
 

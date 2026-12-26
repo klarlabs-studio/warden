@@ -677,3 +677,57 @@ func TestGitLabTemplate_MinProfile(t *testing.T) {
 		}
 	}
 }
+
+// require-reference-steps needs the target branch, fetches its history into the
+// shallow checkout, and names it by its full ref: a tag called origin/main must
+// not stand in for the branch.
+func TestGitLabTemplate_RequireReferenceSteps(t *testing.T) {
+	requirePOSIX(t)
+	inputs, _ := loadGitLabTemplate(t)
+	if got := inputs["require-reference-steps"].Default; got == nil || *got != "false" {
+		t.Errorf("the default must be false")
+	}
+	branch := regexp.MustCompile(inputs["reference-branch"].Regex)
+	for value, ok := range map[string]bool{"": true, "main": true, "release/1.x": true, "$CI_DEFAULT_BRANCH": true, "-x": false, "a b": false, "a'b": false, "a:b": false} {
+		if branch.MatchString(value) != ok {
+			t.Errorf("reference-branch %q: accepted %v, want %v", value, !ok, ok)
+		}
+	}
+	const pin = "641e75b15812b7b6"
+	on := func(more ...string) map[string]string {
+		m := map[string]string{"key": pin, "require-reference-steps": "true"}
+		for i := 0; i < len(more); i += 2 {
+			m[more[i]] = more[i+1]
+		}
+		return m
+	}
+
+	f := newVerifyFixture(t, true)
+	if out, code := f.run(on("reference-branch", "main")); code != 0 || f.verdict()["WARDEN_VALIDATED"] != "true" {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	want := []string{"verify", "--commit", f.sha, "--key", pin, "--against", "refs/remotes/origin/main", "--require-reference-steps"}
+	if got := f.args(); !reflect.DeepEqual(got, want) {
+		t.Errorf("args %q, want %q", got, want)
+	}
+	if gitRun(t, f.checkout, "rev-parse", "--is-shallow-repository") != "false" {
+		t.Error("without the history there is no merge base to compare from")
+	}
+
+	for name, tc := range map[string]struct {
+		inputs  map[string]string
+		code    int
+		verdict string
+	}{
+		"no branch":            {on(), 2, "error"},
+		"an empty variable":    {on("reference-branch", "$NOT_SET"), 2, "error"},
+		"no such branch":       {on("reference-branch", "nosuch"), 1, "reference-unreachable"},
+		"with a job policy":    {on("reference-branch", "main", "job-policy", "/p.json", "on-unverified", "run-checks"), 2, "error"},
+		"the branch by itself": {map[string]string{"key": pin, "reference-branch": "main"}, 2, "error"},
+	} {
+		f := newVerifyFixture(t, true)
+		if out, code := f.run(tc.inputs); code != tc.code || f.verdict()["WARDEN_VERDICT"] != tc.verdict || f.args() != nil {
+			t.Errorf("%s: exit %d, verdict %v, args %q; want %d, %s and no verify\n%s", name, code, f.verdict(), f.args(), tc.code, tc.verdict, out)
+		}
+	}
+}

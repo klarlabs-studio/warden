@@ -78,6 +78,22 @@ spec:
         error in both modes.
       default: ''
       regex: '^((permissive|standard|strict)(@[1-9][0-9]*)?)?$'
+    require-reference-steps:
+      description: >-
+        "true" fails unless the commit ran every step that the policy of
+        reference-branch requires, and not only as advisory. Without it, a branch
+        can drop or soften a step, and this job still passes. Fetches the
+        full history. Needs warden-version 0.53.0 or newer, and 0.56.0 or newer
+        for advisory steps.
+      default: 'false'
+      options: ['false', 'true']
+    reference-branch:
+      description: >-
+        The target branch that require-reference-steps compares with, such as
+        main. Write the name: a $VARIABLE reference is expanded at run time, and
+        whoever starts a pipeline can then choose another branch.
+      default: ''
+      regex: '^([0-9A-Za-z][0-9A-Za-z._/-]*|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)?$'
     warden-version:
       description: >-
         warden release to install (0.29.0 or newer: it must publish a cosign
@@ -259,6 +275,8 @@ warden-verify:
       in_container_steps='$[[ inputs.container-steps ]]'
       in_container_image_id='$[[ inputs.container-image-id ]]'
       in_min_profile='$[[ inputs.min-profile ]]'
+      in_require_reference='$[[ inputs.require-reference-steps ]]'
+      in_reference_branch='$[[ inputs.reference-branch ]]'
       mode='$[[ inputs.on-unverified ]]'
 
       project_dir="${CI_PROJECT_DIR:-$PWD}"
@@ -313,6 +331,15 @@ warden-verify:
       keys=$(expand "$in_key")
       requirements=$(expand "$in_requirements")
       job_policy=$(expand "$in_job_policy")
+      reference_branch=$(expand "$in_reference_branch")
+      case "$in_require_reference" in
+        true)
+          [ -z "$job_policy" ] || config_error "job-policy cannot combine with other verification clauses"
+          [[ $reference_branch =~ ^[0-9A-Za-z][0-9A-Za-z._/-]*$ ]] || config_error "require-reference-steps needs reference-branch, the name of the target branch"
+          ;;
+        false) [ -z "$in_reference_branch" ] || config_error "reference-branch does nothing without require-reference-steps" ;;
+        *) config_error "require-reference-steps must be true or false" ;;
+      esac
       if [ -n "$job_policy" ]; then
         [ "$mode" = run-checks ] || config_error "job-policy requires on-unverified run-checks"
         [ -z "$requirements$in_container_steps$in_container_image_id$in_min_profile" ] || config_error "job-policy cannot combine with other verification clauses"
@@ -394,6 +421,16 @@ warden-verify:
       fi
 
       args=(verify --commit "$sha" --key "$keys")
+      if [ "$in_require_reference" = true ]; then
+        # The comparison starts at the merge base, which a shallow checkout lacks.
+        # The full ref name: a tag called origin/main is not the branch.
+        reference="refs/remotes/$remote/$reference_branch"
+        deepen=()
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then deepen=(--unshallow); fi
+        git fetch --quiet --no-tags ${deepen[@]+"${deepen[@]}"} -- "$remote" "+refs/heads/$reference_branch:$reference" ||
+          conclude false reference-unreachable "could not fetch branch '$reference_branch' from '$remote'"
+        args+=(--against "$reference" --require-reference-steps)
+      fi
       if [ -n "$requirements" ]; then args+=(--requirements "$requirements"); fi
       if [ -n "$in_container_steps" ]; then args+=(--container-steps "$in_container_steps"); fi
       if [ -n "$in_container_image_id" ]; then args+=(--container-image-id "$in_container_image_id"); fi

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -230,6 +231,52 @@ func TestShellStep_ContainerRefusalIsNotTheCommandsVerdict(t *testing.T) {
 		got, err := NewAdvisoryStep(scriptedStep{res: res}).Run(context.Background(), sc)
 		if err != nil || got.Status != domain.StepFail {
 			t.Errorf("command failed=%t: an advisory step turned warden's refusal into %s (err %v)", commandFailed, got.Status, err)
+		}
+	}
+}
+
+// recordingPredictions counts what is saved and never answers a lookup.
+type recordingPredictions struct{ saved int }
+
+func (*recordingPredictions) Lookup(domain.StepName, string, domain.ExecutionContract) *domain.ExecutionReuse {
+	return nil
+}
+
+func (p *recordingPredictions) Record(domain.StepName, string, domain.ExecutionContract) (time.Time, bool) {
+	p.saved++
+	return time.Now(), true
+}
+
+// An advisory step that failed saves no staged prediction, although its result
+// lets the gate go on: a later normal run must not take it for a pass. The
+// same step with exit 0 saves one, so the test reaches the saving code.
+func TestAdvisoryStep_AFailureSavesNoPrediction(t *testing.T) {
+	bin, repo := t.TempDir(), t.TempDir()
+	fakeContainerEngine(t, bin, "docker", "0", testImageJSON)
+	t.Setenv("WARDEN_TEST_CONTAINER_ARGS", filepath.Join(bin, "args"))
+	t.Setenv("WARDEN_TEST_CONTAINER_REMOVED", filepath.Join(bin, "removed"))
+	writeFile(t, repo, "a.txt", "a")
+	for _, args := range [][]string{{"init", "-q"}, {"add", "a.txt"}, {"-c", "user.name=warden-ci", "-c", "user.email=warden-ci", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	for exit, want := range map[string]int{"1": 0, "0": 1} {
+		t.Setenv("WARDEN_TEST_CONTAINER_EXIT", exit)
+		saved := &recordingPredictions{}
+		res, err := NewAdvisoryStep(NewShellStep("unit", "unit")).Run(context.Background(), application.StepContext{
+			WorktreeDir: repo, Hook: domain.PreCommit, Commands: map[string]string{"unit": "check"},
+			ConfigurationDigest: testTargetDigest, Predictions: saved,
+			Container: &application.ContainerExecution{Binary: filepath.Join(bin, "docker"), Reference: testImageID,
+				Environment: domain.ExecutionEnvironment{Runtime: "docker", ImageID: testImageID, Platform: "linux/arm64", Network: "none"}},
+		})
+		if err != nil || res.Outcome != domain.StepAdvisory || !strings.Contains(res.Summary, "exit "+exit) {
+			t.Fatalf("exit %s: %+v %v", exit, res, err)
+		}
+		if saved.saved != want {
+			t.Errorf("exit %s: %d predictions saved, want %d", exit, saved.saved, want)
 		}
 	}
 }

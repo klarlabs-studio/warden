@@ -223,7 +223,11 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		case signatureMissing && (res.Record == nil || !res.Record.NewerFormat):
 			_, _ = fmt.Fprintf(stdout, "unverified %s — a valid signature is required\n", short(res.SHA))
 		case referenceMissing:
-			_, _ = fmt.Fprintf(stdout, "unverified %s — %s: %s; run the checks\n", short(res.SHA), referenceReason(*reference), referenceLine(*reference))
+			next := "; run the checks"
+			if n := len(reference.ListedButAdvisory); n > 0 && n == len(reference.Missing) {
+				next = "" // the line says what to do; the same checks would end the same way
+			}
+			_, _ = fmt.Fprintf(stdout, "unverified %s — %s: %s%s\n", short(res.SHA), referenceReason(*reference), referenceLine(*reference), next)
 		case proofKey == domain.ProofKeyTree, proofKey == domain.ProofKeyEquivalent:
 			printVerifyTree(stdout, res, proofKey, pinned, *noteObject != "")
 		default:
@@ -612,7 +616,7 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 			_, _ = fmt.Fprintf(w, "      %s\n", service.NotRecheckedReason(v.SHA, v.NotRechecked, v.NotRecheckedWhy...))
 		}
 		if v.Reason == domain.ReasonReferenceSteps || v.Reason == domain.ReasonReferenceUnavailable {
-			printRangeReference(w, "      ", *v)
+			printRangeReference(w, "      ", res.BaseRef, *v)
 		}
 	}
 	// A commit that passed but did not run a step the BASE policy runs is
@@ -621,7 +625,7 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 	for i := range res.Commits {
 		if v := res.Commits[i]; v.OK() && (len(v.ReferenceMissing) > 0 || v.ReferenceError != "") {
 			_, _ = fmt.Fprintf(w, "  ! %s\n", short(v.SHA))
-			printRangeReference(w, "      ", v)
+			printRangeReference(w, "      ", res.BaseRef, v)
 		}
 	}
 	if len(fails) == 0 {
@@ -1058,13 +1062,35 @@ func referenceLine(ref domain.ReferenceComparison) string {
 		if slices.Contains(ref.ListedButSkipped, s) {
 			parts[i] += " (listed but skipped)"
 		}
+		if slices.Contains(ref.ListedButAdvisory, s) {
+			parts[i] += " (advisory, so it may have failed)"
+		}
 	}
-	return "steps the target policy runs that this note did not: " + strings.Join(parts, ", ")
+	line := "steps the target policy runs that this note did not: " + strings.Join(parts, ", ")
+	if len(ref.ListedButAdvisory) > 0 {
+		are, them := " is", "it a normal step"
+		if len(ref.ListedButAdvisory) > 1 {
+			are, them = " are", "them normal steps"
+		}
+		target := targetName(ref.Ref)
+		line += "; " + domain.JoinSteps(ref.ListedButAdvisory) + are + " advisory in this change and required on " + target +
+			": make " + them + " again, or change the rule on " + target + " first"
+	}
+	return line
+}
+
+// targetName is the target branch as the caller named it. A CI job often has
+// only the base commit.
+func targetName(ref string) string {
+	if domain.IsFullObjectName(ref) {
+		return "the base " + short(ref)
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/")
 }
 
 // printRangeReference is printReference for one commit of a range, whose
 // reference is the range's BASE.
-func printRangeReference(w io.Writer, indent string, v domain.CommitVerdict) {
+func printRangeReference(w io.Writer, indent, base string, v domain.CommitVerdict) {
 	if v.ReferenceError != "" {
 		_, _ = fmt.Fprintf(w, "%sno comparison with the BASE policy: %s\n", indent, v.ReferenceError)
 		return
@@ -1073,7 +1099,7 @@ func printRangeReference(w io.Writer, indent string, v domain.CommitVerdict) {
 		_, _ = fmt.Fprintf(w, "%soutcomes not recorded: compared by step name only, so a step listed but skipped reads as run\n", indent)
 	}
 	if len(v.ReferenceMissing) > 0 {
-		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped}))
+		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Ref: base, Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped, ListedButAdvisory: v.ReferenceAdvisory}))
 	}
 	if len(v.ReferenceExtra) > 0 {
 		_, _ = fmt.Fprintf(w, "%ssteps this note ran that the target policy does not: %s\n", indent, domain.JoinSteps(v.ReferenceExtra))

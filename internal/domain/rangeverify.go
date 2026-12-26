@@ -118,8 +118,10 @@ type CommitVerdict struct {
 	// made.
 	ReferenceMissing []StepName `json:"steps_missing_from_reference,omitempty"`
 	ReferenceSkipped []StepName `json:"steps_listed_but_skipped,omitempty"`
-	ReferenceExtra   []StepName `json:"steps_not_in_reference,omitempty"`
-	ReferenceError   string     `json:"reference_error,omitempty"`
+	// ReferenceAdvisory are those of ReferenceMissing that ran as advisory.
+	ReferenceAdvisory []StepName `json:"steps_listed_but_advisory,omitempty"`
+	ReferenceExtra    []StepName `json:"steps_not_in_reference,omitempty"`
+	ReferenceError    string     `json:"reference_error,omitempty"`
 	// ReferenceOutcomesRecorded is set when the commit was compared with
 	// BASE: false when its note records no step outcomes, so it was compared
 	// by step name only.
