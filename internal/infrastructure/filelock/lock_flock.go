@@ -1,6 +1,6 @@
 //go:build darwin || linux || freebsd || netbsd || openbsd || dragonfly
 
-package buildcache
+package filelock
 
 import (
 	"errors"
@@ -12,7 +12,8 @@ import (
 // lock file conflict even within one process, and the kernel releases a lock
 // when its holder dies — a crashed run never leaves the cache locked.
 
-func lockShared(f *os.File) error {
+// Shared takes a shared lock on f and waits for it.
+func Shared(f *os.File) error {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH)
 		if !errors.Is(err, syscall.EINTR) {
@@ -21,7 +22,9 @@ func lockShared(f *os.File) error {
 	}
 }
 
-func tryLockExclusive(f *os.File) (bool, error) {
+// TryExclusive takes an exclusive lock on f if nobody holds one, and never
+// waits.
+func TryExclusive(f *os.File) (bool, error) {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		switch {
@@ -37,4 +40,5 @@ func tryLockExclusive(f *os.File) (bool, error) {
 	}
 }
 
-func unlock(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
+// Unlock releases f's lock. Closing f does too.
+func Unlock(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }

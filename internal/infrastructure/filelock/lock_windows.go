@@ -1,6 +1,6 @@
 //go:build windows
 
-package buildcache
+package filelock
 
 import (
 	"errors"
@@ -17,11 +17,14 @@ import (
 // file needs whatever its length.
 const lockRange = 1
 
-func lockShared(f *os.File) error {
+// Shared takes a shared lock on f and waits for it.
+func Shared(f *os.File) error {
 	return windows.LockFileEx(windows.Handle(f.Fd()), 0, 0, lockRange, 0, new(windows.Overlapped))
 }
 
-func tryLockExclusive(f *os.File) (bool, error) {
+// TryExclusive takes an exclusive lock on f if nobody holds one, and never
+// waits.
+func TryExclusive(f *os.File) (bool, error) {
 	err := windows.LockFileEx(windows.Handle(f.Fd()),
 		windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, lockRange, 0, new(windows.Overlapped))
 	switch {
@@ -34,6 +37,7 @@ func tryLockExclusive(f *os.File) (bool, error) {
 	}
 }
 
-func unlock(f *os.File) error {
+// Unlock releases f's lock. Closing f does too.
+func Unlock(f *os.File) error {
 	return windows.UnlockFileEx(windows.Handle(f.Fd()), 0, lockRange, 0, new(windows.Overlapped))
 }

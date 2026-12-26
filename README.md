@@ -1310,6 +1310,7 @@ The exit status stays the only verdict.
 | `warden steps list` | list built-in + custom steps by hook |
 | `warden workspaces [--affected [--base rev]] [--json]` | **preview:** list the monorepo's workspaces committed at HEAD (pnpm, npm, yarn, Nx, `go.work`, Cargo), or the ones a change since the merge-base with `--base` affects, each with its reason; read-only ([monorepo mode](docs/monorepo.md)) |
 | `warden import [--write]` | generate `.warden.yaml` from an existing Makefile / package.json / pre-commit / prek / Lefthook / Husky / CI |
+| `warden report [--days N] [--hook H] [--json]` | where the time of this clone's gate runs goes: per step, waiting, repeated runs and failures, from the [local run history](#where-the-time-goes) |
 | `warden status` | show gate state: armed hooks, adoption point, resolved steps |
 | `warden doctor [--branch b] [--ci]` | audit which commits since adoption carry a validation note (`--ci`: exit 3 on drift, so CI can tell drift from a doctor that could not run) |
 | `warden fleet status [--root d] [PATH...]` | gate coverage and **bypass rate** across many repos |
@@ -1796,6 +1797,27 @@ for the remote's host in `~/.ssh/config`:
 Host github.com
   ServerAliveInterval 60
 ```
+
+### Where the time goes
+
+warden keeps one line per gate run on your machine, and `warden report` reads
+them: the time per step, the wait for a gate prefix, how often the same content
+was checked again, and which steps fail most.
+
+A line holds times, results, step names and a hash of the checked content. It
+holds no output, file name, branch or command. It stays in the clone's git
+directory (`warden/history.jsonl`, at most 1 MiB in normal use), and `warden
+clean` removes it. It is a measurement, not evidence: nothing in warden decides
+by it.
+
+Switch it off in your own `config.yaml` (the file named above):
+
+```yaml
+history: false
+```
+
+Update every warden on the machine first. An older one refuses a `config.yaml`
+with `history:` in it, and then runs the gate without your `pre_push_prefix`.
 
 ### Container execution
 

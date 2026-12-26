@@ -35,6 +35,9 @@ type Settings struct {
 	// Whole numbers 1 to 255. Unset, every prefix failure runs the gate
 	// without it.
 	PrefixCancelExits []int `yaml:"pre_push_prefix_cancel_exits"`
+	// History (history) switches the local run history (#562) on or off.
+	// Unset leaves it to warden's default.
+	History *bool `yaml:"history"`
 }
 
 // Load reads the settings in dir. No file is no settings. A file warden cannot

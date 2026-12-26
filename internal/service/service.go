@@ -385,7 +385,14 @@ func (s *Service) CheckWorkingTree(ctx context.Context, base, tree string) (appl
 
 // Run drives a hook invocation end to end.
 func (s *Service) Run(ctx context.Context, hook domain.Hook) (application.RunResult, error) {
-	return s.runner.Run(ctx, hook)
+	history := s.startHistory(hook)
+	res, err := s.runner.Run(ctx, hook)
+	// The result is final here, and the note published: the line can neither
+	// change nor delay them.
+	if notice := history.finish(ctx, res, err); notice != "" {
+		res.Warnings = append(res.Warnings, notice)
+	}
+	return res, err
 }
 
 // SetObserver attaches a step-progress observer for the next run (used by the
