@@ -1,7 +1,7 @@
 # ADR 0016 — Reuse a passed pre-push gate after the push itself failed
 
-- Status: **Accepted (owner, 2026-12-23)**; §1.4 **Accepted (owner,
-  2026-12-26)**
+- Status: **Accepted (owner, 2026-12-23)**; §1.4, §1.5 and §1.6 **Accepted by
+  the owner, 2026-12-26**
 - Date: 2026-12-23
 - Issue: #526 (part b). Part a, the line after a pass and the docs on long
   gates and SSH, shipped without this ADR (#527).
@@ -294,9 +294,10 @@ reuse of this machine's own fresh pass, never of a note.
 - 2026-12-23: Proposed.
 - 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §6.
 - 2026-12-26: §1.4 added and accepted (owner).
-- 2026-12-26: §1.6 added. Proposed; the owner decides.
-- 2026-12-26: §1.5 added (supervisor), an extension of §1.4 to dry runs. The
-  owner's yes comes with the release.
+- 2026-12-26: §1.6 added: a gate ends with its git push. Accepted by the owner,
+  2026-12-26.
+- 2026-12-26: §1.5 added, an extension of §1.4 to dry runs. Accepted by the
+  owner, 2026-12-26.
 - 2026-12-23: Implementation notes from the review of #533, narrowing the
   decision, not widening it:
   - **Which key signs a pass.** Passes are signed and checked with this
