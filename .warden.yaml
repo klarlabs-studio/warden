@@ -16,7 +16,10 @@ commands:
   # Mirror CI's unit and e2e stages. The e2e suite runs only with WARDEN_E2E=1
   # (no build tag), and -count=1 is required: it drives a separately built
   # binary, so a cached pass would replay without running anything (#514).
-  test: "go test -race ./... && WARDEN_E2E=1 go test ./e2e/ -count=1"
+  # -timeout=30m because go test stops a package after ten minutes of WALL CLOCK:
+  # with several gates on the machine the e2e suite was cut off at 604s with no
+  # test failed, and internal/service needed 503s. A hang still ends the step.
+  test: "go test -race -timeout=30m ./... && WARDEN_E2E=1 go test -timeout=30m ./e2e/ -count=1"
   # A config-defined custom step: any step name with a command here runs it —
   # no code, no installed binary. nox applies the committed .nox/baseline.json,
   # so only unwaived high/critical findings reach the gate — and of those, only
