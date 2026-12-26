@@ -184,6 +184,12 @@ func TestE2E_PreCommitConfigurationRunsWithEitherTool(t *testing.T) {
 			if err := os.Symlink(path, filepath.Join(dir, tool)); err != nil {
 				t.Fatal(err)
 			}
+			// pre-commit's release file finds its Python on the PATH.
+			if python, err := exec.LookPath("python3"); err == nil && tool == "pre-commit" {
+				if err := os.Symlink(python, filepath.Join(dir, "python3")); err != nil {
+					t.Fatal(err)
+				}
+			}
 			sub := *g
 			sub.t = t
 			sub.expect("only "+tool, []string{"PATH=" + dir + ":" + bare}, "pre-commit", true)
