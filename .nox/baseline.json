@@ -278,6 +278,70 @@
       "owner": "warden-maintainers",
       "created_at": "2026-12-19T18:31:37.587017Z",
       "expires_at": "2027-01-02T00:00:00Z"
+    },
+    {
+      "fingerprint": "1ff78c7a2f40e327e00c1e8a9d6d8bda006a4e3bae122f8b9c8bf552454aa29c",
+      "rule_id": "CMDI-001",
+      "file_path": "internal/cli/cmd_watch.go",
+      "severity": "medium",
+      "reason": "Intended: warden is a task runner; it runs the commands of the project's own .warden.yaml, or of the user, through a shell so that pipes and globs work. No value comes from a request. SECURITY.md says to treat that file as trusted code.",
+      "created_at": "2026-12-26T08:49:46.393884Z"
+    },
+    {
+      "fingerprint": "c7d90cb577ec124e4623b01df3e9b2b3edb94bbf84302beb8503586e67b72734",
+      "rule_id": "CMDI-001",
+      "file_path": "internal/infrastructure/steps/agent.go",
+      "severity": "medium",
+      "reason": "Intended: warden is a task runner; it runs the commands of the project's own .warden.yaml, or of the user, through a shell so that pipes and globs work. No value comes from a request. SECURITY.md says to treat that file as trusted code.",
+      "created_at": "2026-12-26T08:49:46.393884Z"
+    },
+    {
+      "fingerprint": "c27301f97985c00b10223798fb556d7a0544b0873e1ade1629fc8d25d726ccc9",
+      "rule_id": "CMDI-001",
+      "file_path": "internal/infrastructure/steps/shell.go",
+      "severity": "medium",
+      "reason": "Intended: warden is a task runner; it runs the commands of the project's own .warden.yaml, or of the user, through a shell so that pipes and globs work. No value comes from a request. SECURITY.md says to treat that file as trusted code.",
+      "created_at": "2026-12-26T08:49:46.393884Z"
+    },
+    {
+      "fingerprint": "452f009610d6f236085ff1955be930c2b51a9d25a5d8acde963c0fde5f0dc201",
+      "rule_id": "IAC-308",
+      "file_path": ".github/workflows/linux-test-image.yml",
+      "severity": "low",
+      "reason": "Intended: the manual start is this workflow's only trigger, and it runs in a protected environment that needs approval (scripts/ci-policy/dispatch_approval_test.go).",
+      "created_at": "2026-12-26T08:50:08.531866Z"
+    },
+    {
+      "fingerprint": "bcb5981e491059aab4e7c82e8078a0406ecbb317e207e8665a314b7d646aa55b",
+      "rule_id": "IAC-308",
+      "file_path": ".github/workflows/tap-credential-check.yml",
+      "severity": "low",
+      "reason": "Intended: the manual start is this workflow's only trigger, and it runs in a protected environment that needs approval (scripts/ci-policy/dispatch_approval_test.go).",
+      "created_at": "2026-12-26T08:50:08.531866Z"
+    },
+    {
+      "fingerprint": "bc549bd83bda47b0f1e5c6cb3fc9d67db65f4fbd72cdd30697bdbc6657d167bb",
+      "rule_id": "IAC-018",
+      "file_path": ".github/workflows/ci.yml",
+      "severity": "low",
+      "reason": "Intended and safe: the reuse decision counts only when the step's own outcome is success. After a failure the value is empty, the full tests run and the failure is reported. scripts/reuse_workflow_test.go holds this.",
+      "created_at": "2026-12-26T08:50:30.823565Z"
+    },
+    {
+      "fingerprint": "e37e2faa5f7d812400d1323a31d22e93b710b881ea06f3b656d724454d47a8f4",
+      "rule_id": "IAC-314",
+      "file_path": ".github/workflows/release.yml",
+      "severity": "low",
+      "reason": "Second occurrence in this file (nox needs one record for each): the goreleaser job creates the release and the major-tag job moves the v0 tag. Only these two jobs may write, both in the protected release environment.",
+      "created_at": "2026-12-26T08:50:53.479048Z"
+    },
+    {
+      "fingerprint": "be245a4499fe01a73e9664baf0ed8c855e243ef4da2b278bd541e113a9dfae2e",
+      "rule_id": "IAC-306",
+      "file_path": ".github/workflows/release.yml",
+      "severity": "medium",
+      "reason": "Second occurrence in this file (nox needs one record for each): the goreleaser job signs the checksums and the npm job signs its provenance, both with OIDC. Each job names the permission itself.",
+      "created_at": "2026-12-26T08:51:16.182837Z"
     }
   ]
 }

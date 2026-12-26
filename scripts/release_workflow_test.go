@@ -1,6 +1,7 @@
 package scripts_test
 
 import (
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -429,5 +430,39 @@ func TestNoxInstalls_PinnedByDigestAndInAgreement(t *testing.T) {
 	}
 	if pins[0] != pins[1] {
 		t.Errorf("nox pins disagree: release.yml %v, provenance-main.yml %v", pins[0], pins[1])
+	}
+}
+
+// Write access to the repository belongs to the two jobs that use it: the one
+// that creates the release and the one that moves the major tag.
+func TestReleaseJobsNameTheirPermissions(t *testing.T) {
+	data, err := os.ReadFile("../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Permissions map[string]string `yaml:"permissions"`
+		Jobs        map[string]struct {
+			Permissions map[string]string `yaml:"permissions"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(wf.Permissions, map[string]string{"contents": "read"}) {
+		t.Errorf("workflow permissions = %v, want contents: read", wf.Permissions)
+	}
+	want := map[string]map[string]string{
+		"goreleaser": {"contents": "write", "id-token": "write"},
+		"npm":        {"contents": "read", "id-token": "write"},
+		"major-tag":  {"contents": "write"},
+	}
+	if len(wf.Jobs) != len(want) {
+		t.Errorf("%d jobs, want %d: name the permissions of a new one here", len(wf.Jobs), len(want))
+	}
+	for name, permissions := range want {
+		if got := wf.Jobs[name].Permissions; !maps.Equal(got, permissions) {
+			t.Errorf("%s: permissions %v, want %v", name, got, permissions)
+		}
 	}
 }

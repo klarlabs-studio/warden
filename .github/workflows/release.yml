@@ -15,9 +15,9 @@ on:
   # no second place for the version to be wrong.
   workflow_dispatch:
 
+# Each job names what it needs; the npm job writes nothing to the repository.
 permissions:
-  contents: write # create the GitHub Release
-  id-token: write # cosign keyless signing of checksums.txt (OIDC → Fulcio)
+  contents: read
 
 # A tag must produce exactly one release run — two concurrent runs race to
 # upload the same asset names and both fail with 422 already_exists.
@@ -33,6 +33,9 @@ jobs:
     # its required reviewers approve the run, and its ref policy keeps a
     # dispatch of a modified workflow from another branch away from them.
     environment: release
+    permissions:
+      contents: write # create the GitHub Release
+      id-token: write # cosign keyless signing of checksums.txt (OIDC → Fulcio)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -275,8 +278,8 @@ jobs:
             release-artifacts/sbom.spdx.json --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NOX_VERSION: "1.70.0"
-          NOX_SHA256: 5ab377a72bbdf0da4ee4eeb068e3b516357e3e363db2491534e14aea72c8135e
+          NOX_VERSION: "1.75.0"
+          NOX_SHA256: ecc7c32180b6c07066eebc37f8c8f2b0657d59b3176bb835511501de4c73a60a
 
   # Assemble the per-platform npm packages from the same binaries and publish
   # them + the main wrapper. The wrapper carries no logic — just launches the
@@ -286,6 +289,9 @@ jobs:
   npm:
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing and provenance (OIDC)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
