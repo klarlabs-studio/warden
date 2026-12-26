@@ -1,0 +1,15 @@
+agent: auto
+commands:
+    lint: pre-commit run --all-files
+    security-scan: pre-commit run --all-files gitleaks
+steps:
+    pre_commit:
+        - lint
+    pre_push:
+        - rebase
+        - lint
+        - security-scan
+        - test
+risk:
+    diff_lines_high: 400
+    files_touched_high: 15

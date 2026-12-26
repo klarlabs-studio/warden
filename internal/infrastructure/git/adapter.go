@@ -111,7 +111,15 @@ func (a *Adapter) NotedCommit(sha string) (application.AnchorCandidate, bool, er
 	c, found, err := a.repo.NotedCommit(sha)
 	return application.AnchorCandidate(c), found, err
 }
-func (a *Adapter) PushNotes(remote string) error { return a.repo.PushNotes(remote) }
+func (a *Adapter) PushNotes(remote string, commits ...string) error {
+	return a.repo.PushNotes(remote, commits...)
+}
+func (a *Adapter) WriteLocalNote(sha string, rec domain.RunRecord) error {
+	return a.repo.WriteLocalNote(sha, rec)
+}
+func (a *Adapter) PromoteLocalNote(sha, blob string) error {
+	return a.repo.PromoteLocalNote(sha, blob)
+}
 func (a *Adapter) PushAnchor(remote, sha string) error {
 	return a.repo.PushAnchor(remote, sha)
 }

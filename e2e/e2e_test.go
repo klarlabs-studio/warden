@@ -105,9 +105,10 @@ func (h *harness) wardenIn(stdin string, args ...string) (string, int) {
 	h.t.Helper()
 	cmd := exec.Command(wardenBin, args...)
 	cmd.Dir = h.dir
-	if stdin != "" {
-		cmd.Stdin = strings.NewReader(stdin)
+	if stdin == "" {
+		stdin = pushedRefs(h.t, h.dir, args)
 	}
+	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -116,6 +117,35 @@ func (h *harness) wardenIn(stdin string, args ...string) (string, int) {
 		h.t.Fatalf("warden %v: %v", args, err)
 	}
 	return string(out), code
+}
+
+// pushedRefs is what git writes to a pre-push hook for a push of the current
+// branch. `run pre-push` in these tests stands for the gate of a push, unless a
+// flag says otherwise; gate_by_hand_test.go covers the one git did not start.
+func pushedRefs(t *testing.T, dir string, args []string) string {
+	t.Helper()
+	if len(args) < 2 || args[0] != "run" || args[1] != "pre-push" {
+		return ""
+	}
+	for _, arg := range args[2:] {
+		switch arg {
+		case "--attest-only", "--publish", "--local", "--merge-result":
+			return ""
+		}
+	}
+	git := func(args ...string) string {
+		out, _ := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+		return strings.TrimSpace(string(out))
+	}
+	ref, head := git("symbolic-ref", "-q", "HEAD"), git("rev-parse", "-q", "--verify", "HEAD")
+	if ref == "" || head == "" {
+		return ""
+	}
+	old := git("rev-parse", "-q", "--verify", "refs/remotes/origin/"+strings.TrimPrefix(ref, "refs/heads/"))
+	if old == "" {
+		old = strings.Repeat("0", len(head))
+	}
+	return ref + " " + head + " " + ref + " " + old + "\n"
 }
 
 // hookEnv puts the binary under test at the FRONT of PATH. An installed hook

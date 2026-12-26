@@ -146,7 +146,8 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 			factory.WithPredictions(cache.OpenPredictions(gitDir, version, signer))
 			if passes := openGatePasses(gitDir, version); passes != nil {
 				runner.GatePasses = passes
-				runner.ReadNoteOf = readNoteOf(repo)
+				runner.ReadNoteOf = readNoteOf(repo.ReadNoteOf)
+				runner.ReadLocalNoteOf = readNoteOf(repo.ReadLocalNoteOf)
 				runner.PushURLDigest = repo.PushURLDigest
 			}
 		}
@@ -385,6 +386,14 @@ func (s *Service) CheckWorkingTree(ctx context.Context, base, tree string) (appl
 
 // Run drives a hook invocation end to end.
 func (s *Service) Run(ctx context.Context, hook domain.Hook) (application.RunResult, error) {
+	// git starts a push gate by naming what it pushes. Without that the gate was
+	// started by hand, whatever surface it came from: the command line, the
+	// terminal view, axi or MCP.
+	set := &s.runner.Settings
+	if set.DryRun {
+		set.AttestOnly, set.Publish = false, false
+	}
+	set.ByHand = hook == domain.PrePush && !set.AttestOnly && set.Commit == "" && (set.ExpectedPushTip == "" || set.DryRun)
 	history := s.startHistory(hook)
 	res, err := s.runner.Run(ctx, hook)
 	// The result is final here, and the note published: the line can neither
@@ -403,6 +412,22 @@ func (s *Service) SetObserver(o application.Observer) { s.runner.Observer = o }
 // SetAttestOnly makes the next run gate and attest WITHOUT moving or pushing the
 // branch — the CI post-merge mode. See application.Settings.AttestOnly.
 func (s *Service) SetAttestOnly(v bool) { s.runner.Settings.AttestOnly = v }
+
+// SetPublish makes a gate started by hand publish its note and commit
+// (--publish). It never pushes a branch.
+func (s *Service) SetPublish(v bool) { s.runner.Settings.Publish = v }
+
+// SetStartedByGit says that git started the next pre-push gate, whether or not
+// its list of refs arrived.
+func (s *Service) SetStartedByGit(v bool) { s.runner.Settings.StartedByGit = v }
+
+// SetStillWanted sets what is asked right before the next pre-push gate
+// publishes or pushes anything. An error ends the run instead.
+func (s *Service) SetStillWanted(f func() error) { s.runner.Settings.StillWanted = f }
+
+// SetDryRun says that git makes a dry run: the next pre-push gate checks and
+// publishes nothing, whatever else is set.
+func (s *Service) SetDryRun(v bool) { s.runner.Settings.DryRun = v }
 
 // SetProofKey sets the proof key the next run records under, and the runner
 // identity a tree scope binds (ADR 0010). Both come from the caller's flags.
@@ -604,8 +629,9 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 
 // ConfigDeprecations are notices for what the repository's configuration sets
 // that has no effect: deprecated keys (#474), and an agent step it sets up but
-// does not list, now that no default step asks an AI (#561). A configuration
-// that does not load gives no notice for the second; loading it reports why.
+// does not list, now that no default step asks an AI (#561). It also names an
+// imported security-scan that scans nothing. A configuration that does not load
+// gives only the first; loading it reports why.
 func (s *Service) ConfigDeprecations() []string {
 	notes := s.configs.Deprecations()
 	cfg, err := s.Config()
@@ -615,6 +641,11 @@ func (s *Service) ConfigDeprecations() []string {
 	if unlisted := domain.UnlistedAgentSteps(cfg); len(unlisted) > 0 {
 		notes = append(notes, fmt.Sprintf("%s: set up in the configuration but not run at push: the default pre-push steps no longer include intent, review and document. List the steps you want under steps.pre_push in .warden.yaml; the defaults are now [%s] (#561).",
 			domain.JoinSteps(unlisted), domain.JoinSteps(domain.DefaultSteps(domain.PrePush))))
+	}
+	if command, replacement, found := domain.StagedOnlyScan(cfg); found {
+		tool, _, _ := strings.Cut(replacement, " ")
+		notes = append(notes, fmt.Sprintf("security-scan scans nothing at pre-push: it runs %#q, and that hook, as its project ships it, looks only at staged or new files, which a push does not have. The step passes all the same, so earlier passes of it prove nothing. In .warden.yaml, under commands:, replace the line with\n    security-scan: %q\n  It needs %s to be installed.",
+			command, replacement, tool))
 	}
 	return notes
 }
@@ -786,9 +817,9 @@ func (s *Service) SetPushTarget(branch, tip string) {
 
 // readNoteOf adapts the repository's hash-verified note read to the runner's
 // NoteReader: the record and the blob id it was read from.
-func readNoteOf(repo *git.Repo) application.NoteReader {
+func readNoteOf(read func(string) (*git.NoteObject, string, error)) application.NoteReader {
 	return func(sha string) (*domain.RunRecord, string, error) {
-		obj, blob, err := repo.ReadNoteOf(sha)
+		obj, blob, err := read(sha)
 		if err != nil || obj == nil {
 			return nil, "", err
 		}

@@ -226,6 +226,7 @@ func AllowAllRuns() error { return nil }
 const runTriggerDescription = "Start the pipeline for a hook. Returns IMMEDIATELY with a run_id " +
 	"and phase=running — poll run_status(run_id) for finished steps and the final summary, since " +
 	"a full pipeline routinely takes minutes. " +
+	"A pre-push run started here pushes and publishes nothing; a later git push of the same commit does. " +
 	"This EXECUTES the repository's configured commands as shell on the non-interactive path " +
 	"(no human in the loop), so it is refused unless the operator has explicitly trusted this " +
 	"repo (`warden trust add`, the axi --trust flag, or WARDEN_MCP_ALLOW_RUN=1). " +

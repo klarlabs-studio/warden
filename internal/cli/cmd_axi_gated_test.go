@@ -43,12 +43,12 @@ rules: []
 		t.Fatalf("trust add: %d %q", code, errb)
 	}
 	// Run the gate for real: this writes the provenance note the verbs read.
-	if code, out, errb := run("run", "pre-push"); code != 0 {
+	// No git push started it, so publishing the note has to be asked for.
+	if code, out, errb := run("run", "pre-push", "--publish"); code != 0 {
 		t.Fatalf("gate run: code=%d out=%q err=%q", code, out, errb)
 	}
-	// The gate passed without rewriting anything, so it stood aside for git to
-	// perform the push — but this called the hook entry point directly, so no
-	// git push ever followed and origin/main is still at the adoption point.
+	// A gate started by hand never pushes the branch, so origin/main is still at
+	// the adoption point.
 	// doctor and audit walk adoption..origin/<branch>, so publish it here or they
 	// report an empty range against a repo that really was gated.
 	git("push", "--no-verify", "origin", "main")

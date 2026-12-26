@@ -6,6 +6,67 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-26
+
+v0.54.0 fixes a gate that published too much. `warden run pre-push`
+started by hand, and `git push --dry-run`, published the commit and could
+replace the remote branch. Now they publish nothing. A plain `git push`
+after a rebase no longer replaces the remote branch either, and a gate
+whose `git push` was killed stops instead of publishing. warden can also
+run next to a hook that is already there, such as the one of Git LFS,
+takes over prek and Lefthook 2, and keeps a local history of its runs. The
+default push gate no longer asks an AI, and a published note can be
+checked without warden.
+
+**Upgrade notes. Do these in order.**
+
+1. **Upgrade warden everywhere first: developer machines, CI jobs, and
+   the warden that build machines run.**
+2. **Re-pin your hooks in every clone: `warden hooks repin v0.54.0`.**
+3. **Read the security advisory** to see whether a commit was published
+   without a branch, and how to remove it.
+4. **Scripts that run `warden run pre-push` without a terminal** now get
+   exit 4 and publish nothing. Add `--attest-only` or `--publish`, or
+   `--local` when only the check matters.
+5. **A hook of another tool that runs warden must pass on git's list of
+   refs.** In Lefthook, set `use_stdin: true` for the job. Otherwise the
+   push stops with exit 4.
+6. **If you set up an AI step but do not list `steps.pre_push`,** list it.
+   warden prints a notice.
+7. **Only then use `--keep-existing`, or set `history:`** in a machine's
+   `config.yaml`. An older warden stops at such a hook, and ignores such a
+   file with everything in it.
+8. **If you use `pre_push_prefix`,** list the exit status your queue gives a
+   cancelled job in `pre_push_prefix_cancel_exits`. Without it, warden takes
+   the cancellation for a broken queue and runs the gate at once.
+
+Also expect:
+
+- **After a rebase, push with `git push --force-with-lease`.** `git push`
+  alone now stops with exit 4 and says so.
+- **A push of nothing stops with exit 4** while a commit that is not
+  pushed is checked out.
+- **On Windows a dry run is not recognised yet.** Use
+  `git push --dry-run --no-verify` there.
+- **On Windows a gate does not notice that its `git push` is gone.** To stop
+  a push, end its `warden run pre-push` process too.
+
+### Security
+
+- A pre-push gate started by hand published its commit, and could push the
+  branch (0.6.0 to 0.53.0). It now publishes nothing.
+- `git push --dry-run` did the same. It now publishes nothing on Linux and
+  macOS.
+- `git push` without a force option replaced a remote branch after a rebase
+  (0.19.0 to 0.53.0), against the documentation. It now stops. Commits by
+  other people were already protected.
+- A gate went on when its `git push` had been killed or withdrawn, and
+  published the commit once its checks passed (0.6.0 to 0.53.0). It now stops
+  with its `git push`, on Linux and macOS.
+
+  The security advisory of this release says how to check what a remote
+  holds.
+
 ### Added
 
 - **`warden import` takes over prek and Lefthook 2** (#558). The tool runs its
@@ -35,7 +96,13 @@ All notable changes to warden are documented here. The format follows
 
   **It is on by default.** `history: false` in your own `config.yaml` switches
   it off. Update every warden on the machine before you set the key: an older
-  one refuses the file.
+  one ignores the whole file then, and runs the gate without your
+  `pre_push_prefix`.
+
+- **A notice for an imported `security-scan` that scans nothing at a push.**
+  Until 0.53.0 `warden import` wrote one from a `gitleaks` or `trufflehog`
+  hook. That command looks only at staged or new files. The notice prints the
+  line to put in its place, and changes no result.
 
 - **The format of a published note is documented, and a note can be checked
   without warden** (#560). `docs/note-format.md` names every field, the bytes
@@ -46,6 +113,33 @@ All notable changes to warden are documented here. The format follows
   (re-attested, external or partial). CI runs it without warden installed.
 
 ### Changed
+
+- **A pre-push gate you start by hand publishes nothing** (ADR 0016 §1.4).
+  `warden run pre-push` checks the commit and keeps its note in the clone; the
+  next `git push` reuses the pass and publishes it. `--publish` publishes the
+  note and the commit at once, but never a branch. `--attest-only` is
+  unchanged, and so is the gate of a `git push`.
+
+  **Upgrade note.** A script that starts `warden run pre-push` without a
+  terminal now gets exit 4 instead of a publication. Give it `--attest-only`
+  or `--publish` to publish, or `--local` when only the check matters.
+
+  A hook of another tool that runs warden must pass on git's list of refs: in
+  Lefthook set `use_stdin: true` for the job. Without the list warden cannot
+  tell what git pushes. It now stops such a push with exit 4 and says why,
+  unless the current commit is already on a branch of `origin`. A push of
+  nothing stops as well while a commit that is not pushed is checked out.
+
+  **Upgrade note.** After a rebase, `git push` alone no longer replaces the
+  remote branch: git names such a branch to the hook only when you force the
+  push. warden stops with exit 4 and names `git push --force-with-lease`.
+
+- **`git push --dry-run` publishes nothing** (ADR 0016 §1.5). The gate runs and
+  its pass is kept for the real push. warden recognises a dry run on Linux and
+  macOS; on Windows use `git push --dry-run --no-verify`.
+
+- **Publishing a note sends the anchor of its own commit only,** no longer
+  every anchor in the clone.
 
 - **`warden import` writes other steps for pre-commit and Lefthook** (#558).
   Only a new import changes; an existing `.warden.yaml` stays as it is.

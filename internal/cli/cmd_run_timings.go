@@ -15,7 +15,7 @@ import (
 	"go.klarlabs.de/warden/internal/service"
 )
 
-const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key tree --runner ID] [--merge-result REMOTE/BASE] [--existing-hook FILE [-- ARGS...]]"
+const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only | --publish | --local] [--timings-json PATH] [--proof-key tree --runner ID] [--merge-result REMOTE/BASE] [--existing-hook FILE [-- ARGS...]]"
 
 // runOptions are the flags `warden run` takes after the hook name.
 type runOptions struct {
@@ -32,6 +32,10 @@ type runOptions struct {
 	// result a forge's update-branch would make of HEAD and that base, in
 	// place of HEAD (ADR 0012). A caller's flag, never a .warden.yaml key.
 	mergeResult string
+	// publish makes a gate started by hand publish its note and commit; local
+	// says that no publication is wanted, so its absence is a success (ADR 0016
+	// §1.4).
+	publish, local bool
 	// existingHook is the hook the repository had before warden, which the
 	// shim names, and hookArgs git's own arguments to it (#559).
 	existingHook string
@@ -107,6 +111,10 @@ func parseRunArgs(args []string) (runOptions, error) {
 		switch {
 		case a == "--attest-only":
 			opts.attestOnly = true
+		case a == "--publish":
+			opts.publish = true
+		case a == "--local":
+			opts.local = true
 		case a == "--timings-json":
 			if i+1 >= len(args) {
 				return opts, errors.New("--timings-json needs a file path")
@@ -121,6 +129,12 @@ func parseRunArgs(args []string) (runOptions, error) {
 		default:
 			return opts, fmt.Errorf("unknown argument %q", a)
 		}
+	}
+	if opts.attestOnly && (opts.publish || opts.local) || opts.publish && opts.local {
+		return opts, errors.New("--attest-only, --publish and --local exclude each other")
+	}
+	if (opts.publish || opts.local) && (opts.mergeResult != "" || opts.existingHook != "") {
+		return opts, errors.New("--publish and --local are for a gate started by hand")
 	}
 	if opts.existingHook == "" && opts.hookArgs != nil {
 		return opts, errors.New("arguments after -- are git's, for --existing-hook")

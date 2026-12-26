@@ -2063,7 +2063,7 @@ ready", so a retry wrapper can tell them apart without parsing prose:
 | `1` | the gate reached a verdict about your change | no |
 | `2` | usage error | no |
 | `3` | **passed**, and *warden* performed the push (see below) | no — you're done |
-| `4` | checks passed, but provenance publication is incomplete | repair notes; inspect `push_performed` before retrying a branch push |
+| `4` | checks passed, but provenance publication is incomplete; also a gate started [by hand](#running-the-gate-by-hand) without a terminal, and a push whose list of refs did not reach warden | repair notes; inspect `push_performed` before retrying a branch push |
 | `75` | a step couldn't run: another process holds its lock (`EX_TEMPFAIL`) | **yes**, later |
 | `78` | a step couldn't run: its toolchain/deps aren't installed (`EX_CONFIG`) | no — run the remediation |
 
@@ -2157,7 +2157,47 @@ What helps with long gates:
   push fails with it. To push on a fresh, unshared connection:
   `GIT_SSH_COMMAND='ssh -o ControlMaster=no -o ControlPath=none' git push`.
 - **Run the gate first, push after.** `warden run pre-push` runs the same
-  gate without git holding a connection open. Push once it has passed.
+  gate without git holding a connection open. Push once it has passed: within
+  an hour, `git push` reuses that pass and runs no step.
+
+### Running the gate by hand
+
+`warden run pre-push`, started by you and not by `git push`, checks the
+current commit and **publishes nothing**: no branch, note, pull request or
+status. The signed note stays in this clone, and the next `git push` of the
+same commit publishes it.
+
+| flag | effect |
+|---|---|
+| none | exit 0 on a terminal, exit 4 without one |
+| `--local` | exit 0 in both cases: only the check was wanted |
+| `--publish` | also publishes the note and the commit, but never a branch |
+| `--attest-only` | for CI: publishes the note, exit 0 |
+
+**If another tool's hook runs warden,** it must pass on the list of refs that git
+writes to the hook's stdin. In Lefthook, set `use_stdin: true` for the job. If
+git started the gate and the list is empty, warden stops the push with exit 4
+unless the current commit is already on a branch of `origin`: the branch would
+go out without its note. You also see this when there was nothing to push and a
+commit you have not pushed is checked out.
+
+**A dry run publishes nothing.** For `git push --dry-run` warden runs the gate,
+keeps the pass for the real push, and says "dry run: nothing was published". A
+hook kept with `--keep-existing` does not run then. git does not tell a hook
+about a dry run, so warden reads git's own command line. **On Windows it cannot
+yet:** there a dry run publishes the note and the commit, and pushes a branch
+you force. Use `git push --dry-run --no-verify`, which starts no hook. Where the
+command line cannot be read on Linux or macOS, warden says so at the push.
+
+**A push that is gone publishes nothing.** If the `git push` that started the
+gate is killed or withdrawn, warden notices within about a second, also while it
+waits for a queue, stops the steps and exits with "the git push that started
+this gate is gone". It looks once more right before it publishes. On Windows it
+cannot see this yet: end the `warden run pre-push` process there too.
+
+When a step rewrites the commit, the branch stays where it is and no note is
+written; `git push` applies the rewrite. Agents that start the gate through
+`warden axi` or MCP run it by hand too.
 
 ## Rebasing a gated branch (`push.force`)
 
@@ -2165,8 +2205,9 @@ Warden **performs the push itself** — it validates, then pushes, then fails th
 hook so git's own (now redundant) push can't race it. Git does not pass the
 hook a `--force` flag, but it does tell warden one thing: it runs the pre-push
 hook for a ref that does not fast-forward the remote **only when you forced the
-push** (`--force`, `--force-with-lease`, `+refspec`). An unforced one is rejected
-before the hook runs.
+push** (`--force`, `--force-with-lease`, `+refspec`). It leaves an unforced one
+out of the list it hands the hook. warden then pushes nothing, exits 4 and names
+`git push --force-with-lease`.
 
 So when the commit you pushed rewrites the remote branch, you asked for that,
 and warden detects it (the remote tip is no longer an ancestor of yours) and,

@@ -62,7 +62,7 @@ func (s *Service) AttestExternal(commitish string, ref domain.ExternalRunRef, pu
 	if existing, _ := s.repo.ReadNote(sha); existing != nil && existing.Attests(sha) {
 		res := ExternalAttestResult{SHA: sha, RunID: existing.RunID, AlreadyHad: true}
 		if push {
-			if err := s.repo.PushNotes(s.remote); err != nil {
+			if err := s.repo.PushNotes(s.remote, sha); err != nil {
 				return res, fmt.Errorf("%w: existing note not published: %v", ErrExternalAttestation, err)
 			}
 		}
@@ -104,7 +104,7 @@ func (s *Service) AttestExternal(commitish string, ref domain.ExternalRunRef, pu
 		// Not best-effort here: an attestation that reaches no remote is one
 		// nobody else can use, and this command exists to publish it. PushNotes
 		// reconciles a losing race itself (#186).
-		if err := s.repo.PushNotes(s.remote); err != nil {
+		if err := s.repo.PushNotes(s.remote, sha); err != nil {
 			return ExternalAttestResult{SHA: sha, RunID: rec.RunID},
 				fmt.Errorf("%w: note written but not published: %v", ErrExternalAttestation, err)
 		}

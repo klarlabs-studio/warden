@@ -19,6 +19,7 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/infrastructure/attach"
 	"go.klarlabs.de/warden/internal/infrastructure/git"
+	"go.klarlabs.de/warden/internal/infrastructure/gitpush"
 	"go.klarlabs.de/warden/internal/infrastructure/notify"
 	"go.klarlabs.de/warden/internal/service"
 	"go.klarlabs.de/warden/internal/tui"
@@ -90,6 +91,10 @@ func prePushExitCode(res application.RunResult) int {
 		if res.Provenance == "missing" || res.Provenance == "local" {
 			return exitProvenanceIncomplete
 		}
+		// A gate by hand that published pushed no branch: nothing to stand down.
+		if res.ByHand {
+			return 0
+		}
 		// exit 3 exists to stop git racing a push warden already performed. An
 		// --attest-only run performs NO push, so there is nothing to stand down
 		// and nothing stale to guard against: a pass is a plain success.
@@ -144,6 +149,11 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if (opts.publish || opts.local) && hook != domain.PrePush {
+		_, _ = fmt.Fprintln(stderr, "warden: --publish and --local apply to pre-push (it is the hook that writes the note)")
+		return 2
+	}
+
 	// The hook that was here before warden (#559). One that may not run stops
 	// the commit or push now, not after a long gate.
 	existing, err := newExistingHook(hook, opts, stdout, stderr)
@@ -163,6 +173,18 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// names the drift and the command (#468). Here rather than after gating:
 	// the run may exit early.
 	hookPins(stderr, Version)
+
+	// A dry run publishes nothing, whatever the hook that runs warden asks for.
+	var push *gitpush.Push // the git push that started this gate, if one did
+	var pushErr error
+	if hook == domain.PrePush {
+		push, pushErr = gitpush.Find()
+	}
+	dry := push != nil && push.DryRun
+	if dry && opts.mergeResult != "" {
+		_, _ = fmt.Fprintln(stdout, "warden: dry run: nothing was published, and the merge result was not checked, because its result is only useful when published.")
+		return 0
+	}
 
 	// A merge-result run gates one commit warden builds, not the push git is
 	// making: it reads no pushed-ref list and never moves a branch.
@@ -189,7 +211,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		}
 		if gatable, err := pushGatable(strings.NewReader(string(payload))); err == nil && !gatable {
 			_, _ = fmt.Fprintln(stdout, "warden: push advances no branch; nothing to gate.")
-			if existing != nil {
+			if existing != nil && !dry {
 				if err := existing.run(string(payload)); err != nil {
 					return fail(stderr, fmt.Errorf("%w. Nothing was pushed", err))
 				}
@@ -216,6 +238,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 				return fail(stderr, err)
 			}
 			pushTargetBranch, pushTargetTip = branch, head
+			dryRunUnknown(pushErr, stderr)
 		}
 	}
 
@@ -224,6 +247,14 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// it can auto-approve (see Runner.resolvePushGate).
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// And from the git push that started it: one that was withdrawn must not
+	// leave a gate behind that waits, runs and publishes. An --attest-only run
+	// is no part of a push.
+	if attestOnly {
+		push = nil
+	}
+	ctx, unwatch := push.Watch(ctx, watchGitEvery)
+	defer unwatch()
 
 	// A pre-push run on a real terminal gets the live TUI; the fast pre-commit
 	// path and non-interactive streams (CI, agents) print inline (§4.4).
@@ -232,8 +263,8 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// A tree-keyed run likewise: it is a runner's mode, and its notice must
 	// reach the output.
 	// Nor does a run that starts the existing hook: it needs the terminal.
-	if hook == domain.PrePush && isInteractive() && existing == nil && !attestOnly && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
-		return runWithTUI(ctx, hook, stdout, stderr)
+	if hook == domain.PrePush && isInteractive() && existing == nil && !attestOnly && !opts.publish && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
+		return runWithTUI(ctx, hook, opts.local, push, stdout, stderr)
 	}
 
 	svc, err := newService(newTerminalApprover(os.Stdin, stdout))
@@ -241,6 +272,10 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	svc.SetAttestOnly(attestOnly)
+	svc.SetPublish(opts.publish)
+	svc.SetStartedByGit(startedByGit())
+	svc.SetDryRun(dry)
+	svc.SetStillWanted(push.Check)
 	svc.SetProofKey(opts.proofKey, opts.runner)
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
 	if existing != nil && hook == domain.PrePush {
@@ -258,14 +293,16 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		defer server.Close()
 	}
 
+	head, _ := svc.Repo().HeadSHA()
 	res, err := svc.Run(ctx, hook)
 	if err != nil {
 		// An infrastructure error reaches no verdict, but the time up to it
 		// was spent: report it before failing.
 		renderTimings(stdout, res.Timings, res.QueuedMS)
 		reportTimings(opts.timingsPath, res, err, stderr)
-		return fail(stderr, err)
+		return fail(stderr, withCause(ctx, err))
 	}
+	sayGone(ctx, res, stderr)
 	server.PublishDone(res) // nil-safe; broadcasts the outcome to any watcher
 	printFindings(stdout, res.Findings)
 	reportTimings(opts.timingsPath, res, nil, stderr)
@@ -274,7 +311,11 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	case domain.PreCommit:
 		return runPreCommitExit(svc, res, stdout, stderr)
 	default:
-		return runPrePushExit(res, stdout)
+		code := runPrePushExit(res, stdout)
+		if dry && res.Outcome == domain.OutcomePassed {
+			return 0 // git pushes nothing after it
+		}
+		return localExit(ctx, svc.Repo(), head, res, opts.local, code, stdout)
 	}
 }
 
@@ -420,13 +461,37 @@ func isZeroSHA(s string) bool {
 	return strings.Trim(s, "0") == ""
 }
 
+// watchGitEvery is how often a gate looks whether its git push still runs.
+const watchGitEvery = time.Second
+
+// withCause names the vanished git push as the reason of an error it led to.
+func withCause(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), gitpush.ErrGone) && !errors.Is(err, gitpush.ErrGone) {
+		return fmt.Errorf("%w (%w)", gitpush.ErrGone, err)
+	}
+	return err
+}
+
+// sayGone does the same for a run that ended without an error, such as one
+// whose step was stopped, so that it does not read as a failed check.
+func sayGone(ctx context.Context, res application.RunResult, stderr io.Writer) {
+	if errors.Is(context.Cause(ctx), gitpush.ErrGone) && res.Outcome != domain.OutcomePassed {
+		_, _ = fmt.Fprintf(stderr, "warden: %v\n", gitpush.ErrGone)
+	}
+}
+
 // runWithTUI drives a pre-push run under the live TUI.
-func runWithTUI(ctx context.Context, hook domain.Hook, stdout, stderr io.Writer) int {
+func runWithTUI(ctx context.Context, hook domain.Hook, local bool, push *gitpush.Push, stdout, stderr io.Writer) int {
 	br := tui.NewApprover()
 	svc, err := newService(br)
 	if err != nil {
 		return fail(stderr, err)
 	}
+	svc.SetStartedByGit(startedByGit())
+	dry := push != nil && push.DryRun
+	svc.SetDryRun(dry)
+	svc.SetStillWanted(push.Check)
+	head, _ := svc.Repo().HeadSHA()
 	resolved, err := svc.Explain(hook, "", nil)
 	if err != nil {
 		return fail(stderr, err)
@@ -438,8 +503,9 @@ func runWithTUI(ctx context.Context, hook domain.Hook, stdout, stderr io.Writer)
 	start := time.Now()
 	res, err := tui.Run(ctx, svc, br, hook, resolved.Steps, server)
 	if err != nil {
-		return fail(stderr, err)
+		return fail(stderr, withCause(ctx, err))
 	}
+	sayGone(ctx, res, stderr)
 	server.PublishDone(res)
 	maybeNotify(svc, res, time.Since(start))
 	// Reprint the findings of a FAILED run to plain stdout, even though the TUI
@@ -461,7 +527,10 @@ func runWithTUI(ctx context.Context, hook domain.Hook, stdout, stderr io.Writer)
 	// Exit 0 only when git is completing the push itself; otherwise warden
 	// already pushed and must fail the hook so git's stale push is stopped — and
 	// a run stopped by the environment says so in its code (see runPrePushExit).
-	return prePushExitCode(res)
+	if dry && res.Outcome == domain.OutcomePassed {
+		return 0 // git pushes nothing after it
+	}
+	return localExit(ctx, svc.Repo(), head, res, local, prePushExitCode(res), stdout)
 }
 
 // reportAfterTUI prints what must outlive the TUI's final frame: a failed
@@ -530,6 +599,9 @@ func printRunWarnings(w io.Writer, res application.RunResult) {
 // then reports the real outcome and warden exits 0, so there is nothing to
 // apologize for. On a real failure git's error is correct and stands.
 func noteGitPushError(w io.Writer, res application.RunResult) {
+	if res.ByHand {
+		return // no branch was pushed, by warden or by git
+	}
 	if res.Outcome == domain.OutcomePassed && res.GitCompletesPush && !res.AttestOnly && prePushExitCode(res) == 0 {
 		notePushAgain(w, res)
 		return

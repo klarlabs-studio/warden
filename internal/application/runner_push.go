@@ -36,7 +36,7 @@ var ErrRewriteNotConsented = errors.New("the gate rewrote the branch and pushing
 //
 // Git is the witness for "asked". It runs the pre-push hook for a ref that does
 // not fast-forward the remote only when the push was forced (--force,
-// --force-with-lease, +refspec); an unforced one is rejected before the hook and
+// --force-with-lease, +refspec); an unforced one is left out of the hook's list and
 // never reaches warden. So when the developer's commit (seedTip) itself rewrites
 // the remote, they forced it, and push.force decides as before. When their
 // commit fast-forwards and only the gate's result (finalSHA) does not — the
@@ -169,10 +169,54 @@ func (r *Runner) beforePush(ctx context.Context, push *OwnPush) error {
 // beforeGitsPush is beforePush for the push git is waiting to make. The gate's
 // note is published by now, and stays: the gate did pass.
 func (r *Runner) beforeGitsPush(ctx context.Context, commit string) error {
-	if err := r.beforePush(ctx, nil); err != nil {
+	err := r.beforePush(ctx, nil)
+	if err == nil {
+		err = r.stillWanted()
+	}
+	if err != nil {
 		return fmt.Errorf("%w. The gate passed for %s and its note is published, but git's push is stopped and nothing was pushed; pushing again soon can reuse the gate", err, short12(commit))
 	}
 	return nil
+}
+
+// stillWanted returns an error when the push this gate belongs to is gone.
+func (r *Runner) stillWanted() error {
+	if r.Settings.StillWanted == nil {
+		return nil
+	}
+	return r.Settings.StillWanted()
+}
+
+// byHandStart says why a gate published nothing by itself.
+func (r *Runner) byHandStart() string {
+	switch {
+	case r.Settings.DryRun:
+		return "dry run"
+	case r.Settings.StartedByGit:
+		return "git named no branch"
+	}
+	return "started by hand"
+}
+
+// byHandMessage says what a gate without git's ref list left behind.
+func byHandMessage(sha string, published bool, start string) string {
+	if published {
+		return "gate passed for " + short12(sha) + "; " + start + " (--publish): the note and the commit were published, no branch was pushed"
+	}
+	return "gate passed for " + short12(sha) + "; " + start + ": nothing was published or pushed. git push publishes it"
+}
+
+// byHandRewritten ends a gate by hand whose steps rewrote the commit.
+func (r *Runner) byHandRewritten(run *domain.Run, record *domain.RunRecord, checked, head string) (RunResult, error) {
+	msg := fmt.Sprintf("checks passed for %s, which a step made of your %s; %s: the branch stays where it is and no note was written. git push applies the rewrite",
+		short12(checked), short12(head), r.byHandStart())
+	if err := run.MarkPushed(*record, msg); err != nil {
+		return RunResult{}, err
+	}
+	res := r.result(run, "")
+	res.Record = nil // it was bound to nothing
+	res.NoteWithheld = true
+	return res, nil
 }
 
 // delegateToGit reports whether the push git is ALREADY about to perform is

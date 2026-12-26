@@ -75,6 +75,7 @@ func (w *fakeWorktree) Clone(bool) (Worktree, error) {
 }
 
 type fakeGit struct {
+	localNote *domain.RunRecord // kept local by a gate started by hand
 	gitDir    string
 	root      string
 	branch    string
@@ -307,7 +308,18 @@ func (g *fakeGit) NotedCommit(sha string) (AnchorCandidate, bool, error) {
 	}
 	return AnchorCandidate{}, false, nil
 }
-func (g *fakeGit) PushNotes(string) error {
+func (g *fakeGit) WriteLocalNote(_ string, rec domain.RunRecord) error {
+	g.localNote = &rec
+	return g.writeNoteErr
+}
+func (g *fakeGit) PromoteLocalNote(string, string) error {
+	if g.localNote == nil {
+		return errors.New("no local note")
+	}
+	g.wroteNote, g.note = true, *g.localNote
+	return nil
+}
+func (g *fakeGit) PushNotes(string, ...string) error {
 	if g.afterPushNotes != nil {
 		defer g.afterPushNotes()
 	}
