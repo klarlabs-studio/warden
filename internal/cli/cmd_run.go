@@ -144,6 +144,20 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	// The hook that was here before warden (#559). One that may not run stops
+	// the commit or push now, not after a long gate.
+	existing, err := newExistingHook(hook, opts, stdout, stderr)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if existing != nil && hook == domain.PreCommit {
+		// First, because it may format and stage: warden checks what is
+		// really committed.
+		if err := existing.run(""); err != nil {
+			return fail(stderr, fmt.Errorf("%w. The commit is stopped; warden's checks did not run", err))
+		}
+	}
+
 	// A newer stamped release re-pins the hooks and says so; anything else
 	// (a development build, a prerelease, an older or equal release) only
 	// names the drift and the command (#468). Here rather than after gating:
@@ -175,7 +189,15 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		}
 		if gatable, err := pushGatable(strings.NewReader(string(payload))); err == nil && !gatable {
 			_, _ = fmt.Fprintln(stdout, "warden: push advances no branch; nothing to gate.")
+			if existing != nil {
+				if err := existing.run(string(payload)); err != nil {
+					return fail(stderr, fmt.Errorf("%w. Nothing was pushed", err))
+				}
+			}
 			return 0
+		}
+		if existing != nil {
+			existing.refs = string(payload)
 		}
 		if strings.TrimSpace(string(payload)) != "" {
 			repo, err := git.Open(".")
@@ -209,7 +231,8 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// So does a run whose timings a machine is collecting.
 	// A tree-keyed run likewise: it is a runner's mode, and its notice must
 	// reach the output.
-	if hook == domain.PrePush && isInteractive() && !attestOnly && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
+	// Nor does a run that starts the existing hook: it needs the terminal.
+	if hook == domain.PrePush && isInteractive() && existing == nil && !attestOnly && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
 		return runWithTUI(ctx, hook, stdout, stderr)
 	}
 
@@ -220,6 +243,10 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	svc.SetAttestOnly(attestOnly)
 	svc.SetProofKey(opts.proofKey, opts.runner)
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
+	if existing != nil && hook == domain.PrePush {
+		existing.repo = svc.Repo()
+		svc.SetBeforePush(existing.beforePush)
+	}
 
 	// Every non-interactive gate run publishes to the attach socket, so another
 	// terminal can watch it with `warden attach`, and a background `warden

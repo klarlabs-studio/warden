@@ -305,6 +305,11 @@ type Settings struct {
 	// does a record that cannot be signed: an unsigned composed note would
 	// pass an older verifier on Attests alone.
 	ComposeRecord func(*domain.RunRecord) error
+	// BeforePush runs after a passed gate and before the push it allows, for
+	// the hook a repository had before warden (#559). push describes warden's
+	// own push, for which git runs no hook; it is nil when git pushes. An
+	// error stops the push. Never called by a run that pushes nothing.
+	BeforePush func(ctx context.Context, push *OwnPush) error
 	// KeepNoteLocal writes the note without publishing it, for a caller
 	// that publishes on its own terms (`warden reattest` without --push).
 	KeepNoteLocal bool
@@ -613,6 +618,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// failed, reuses that pass when it is exactly this push (ADR 0016).
 	if reused, ok := r.reuseGate(ctx, resolved, branch, seedTip, cfg); ok {
 		provenance = reused.Provenance
+		if reused.Outcome == domain.OutcomePassed && provenance == "published" {
+			if err := r.beforeGitsPush(ctx, seedTip); err != nil {
+				return RunResult{}, err
+			}
+		}
 		return reused, nil
 	}
 	wt, err := r.seedWorktree(domain.PrePush, branch, resolved)
@@ -850,6 +860,9 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	}
 	// Signing and trace validation must succeed before any branch publication.
 	if !gitCompletes && !r.Settings.AttestOnly {
+		if err := r.beforePush(ctx, &OwnPush{Remote: r.Settings.Remote, Branch: branch, Commit: finalSHA}); err != nil {
+			return r.result(run, ""), fmt.Errorf("%w. The gate passed for %s; nothing was pushed and no note was written, so the next push runs the gate again", err, short12(finalSHA))
+		}
 		if err := r.Git.Push(r.Settings.Remote, branch, pushForce); err != nil {
 			return r.result(run, ""), fmt.Errorf("push: %w", err)
 		}
@@ -923,6 +936,13 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		}
 		if noteErr != nil {
 			return r.result(run, ""), fmt.Errorf("%w: %v", ErrAttestationNotWritten, noteErr)
+		}
+	}
+	// Before anything says that the push goes on. A push that is stopped anyway,
+	// for want of a published note, sends nothing.
+	if gitCompletes && provenance == "published" {
+		if err := r.beforeGitsPush(ctx, finalSHA); err != nil {
+			return r.result(run, ""), err
 		}
 	}
 	msg := pushedMessage(finalSHA, seedTip, r.Settings.Remote, branch, gitCompletes, r.Settings.AttestOnly)

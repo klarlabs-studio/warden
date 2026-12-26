@@ -15,7 +15,7 @@ import (
 	"go.klarlabs.de/warden/internal/service"
 )
 
-const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key tree --runner ID] [--merge-result REMOTE/BASE]"
+const runUsage = "usage: warden run <pre-commit|pre-push> [--attest-only] [--timings-json PATH] [--proof-key tree --runner ID] [--merge-result REMOTE/BASE] [--existing-hook FILE [-- ARGS...]]"
 
 // runOptions are the flags `warden run` takes after the hook name.
 type runOptions struct {
@@ -32,6 +32,10 @@ type runOptions struct {
 	// result a forge's update-branch would make of HEAD and that base, in
 	// place of HEAD (ADR 0012). A caller's flag, never a .warden.yaml key.
 	mergeResult string
+	// existingHook is the hook the repository had before warden, which the
+	// shim names, and hookArgs git's own arguments to it (#559).
+	existingHook string
+	hookArgs     []string
 }
 
 // flagValue reads a "--name VALUE" or "--name=VALUE" flag at args[*i],
@@ -82,6 +86,17 @@ func parseRunArgs(args []string) (runOptions, error) {
 			opts.mergeResult = v
 			continue
 		}
+		if v, ok, err := flagValue(args, &i, "--existing-hook"); ok {
+			if err != nil {
+				return opts, err
+			}
+			opts.existingHook = v
+			continue
+		}
+		if a == "--" {
+			opts.hookArgs = args[i+1:]
+			break
+		}
 		if v, ok, err := flagValue(args, &i, "--runner"); ok {
 			if err != nil {
 				return opts, err
@@ -106,6 +121,12 @@ func parseRunArgs(args []string) (runOptions, error) {
 		default:
 			return opts, fmt.Errorf("unknown argument %q", a)
 		}
+	}
+	if opts.existingHook == "" && opts.hookArgs != nil {
+		return opts, errors.New("arguments after -- are git's, for --existing-hook")
+	}
+	if opts.existingHook != "" && (opts.attestOnly || opts.mergeResult != "") {
+		return opts, errors.New("--existing-hook is for a push git makes; --attest-only and --merge-result push nothing")
 	}
 	if opts.proofKey == domain.ProofKeyEquivalent {
 		return opts, errors.New("--proof-key equivalent is a verify key: a run proves a merge result with --merge-result <remote>/<base>")

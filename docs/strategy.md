@@ -1,6 +1,7 @@
 # Warden product direction
 
-- Status: **Proposed**. The owner decisions at the end are still open.
+- Status: **Proposed**. Of the owner decisions at the end, those marked
+  "Decided" are made; the others are still open.
 - Date: 2026-12-06
 - Baseline: `main` at `9f59224`; installed binary `warden v0.47.1`
 - Scope: product direction and a current-state audit. It specifies no feature
@@ -206,7 +207,7 @@ artefacts, not exit codes.
 |---|---|
 | 1. **prek-aware pre-commit import** (first step, below) | `prek.toml` and `.pre-commit-config.yaml` both import. The first gated commit succeeds on a machine that has only prek, and on one that has only pre-commit. **Built in #558**: the tool runs its own configuration as a step of its own, not as `lint`. |
 | 2. Minimal import output | `import --write` emits only non-default keys. A config imported on version N loads on version N-2. Golden test. |
-| 3. Foreign-hook chaining in `init` | Opt-in `--chain`: Warden's shim runs the existing hook (prek, pre-commit, Lefthook, Git LFS) **outside** the gate and preserves its exit status and arguments, then runs the gate. A Git LFS repository adopts the pre-push gate, LFS objects still upload, and an e2e test proves both. |
+| 3. Foreign-hook chaining in `init` | Opt-in `--keep-existing` (#559, [ADR 0021](adr/0021-run-next-to-an-existing-hook.md)): Warden runs the existing hook (Git LFS, a script, prek, pre-commit; Lefthook is refused, see step 4) **outside** the gate, with Git's own arguments and input. At pre-commit the existing hook runs first, because it may format and stage. At pre-push the gate runs first, because the existing hook may upload and nothing should leave before the gate has passed. A failure of either stops the commit or push. A Git LFS repository adopts the pre-push gate, LFS objects still upload, and an e2e test proves both. |
 | 4. Lefthook 2.x import | **Built in #558**, differently from the first idea: nothing is translated. Lefthook runs its own `jobs:`, `commands:` and `scripts:` with `--all-files`, and a hook that cannot run faithfully is refused with a note. |
 | 5. Truthful hook selection | Imported `hooks:` honoured by `init`. |
 | **P1 exit** | Corpus: the owner's 15 pre-commit configs, 5 Husky directories, and published Lefthook and prek examples. ≥ 90 % reach a first gated commit in ≤ 2 commands (`import --write`, `init`) with the native hook set executed. 0 configs where a hook is dropped without an import note. p50 added latency ≤ 300 ms over the native runner on the same staged change. |
@@ -332,7 +333,7 @@ P2 latency data. Chaining an existing prek shim is P1 step 3.
 |---|---|---|
 | D1 | Publicise "Prove they passed" before the skipped-step-recorded-as-passed and wrong-remote defects are fixed? | **No.** Fix both first. They contradict the claim directly. |
 | D2 | Disclosure of the open gate defects in this public repository: private security advisories, or public issues? | **Private GitHub security advisories**, published with each fix release. |
-| D3 | Should `init` offer to chain foreign hooks (prek, pre-commit, Lefthook, Git LFS), or keep refusing? | **Offer `--chain`, opt-in.** Refusing is safe but is the main adoption blocker, and Git LFS repositories cannot adopt without it. |
+| D3 | Should `init` offer to chain foreign hooks (prek, pre-commit, Lefthook, Git LFS), or keep refusing? | **Offer it, opt-in.** Refusing is safe but is the main adoption blocker, and Git LFS repositories cannot adopt without it. **Decided 2026-12-26**: opt-in, as `--keep-existing` ([ADR 0021](adr/0021-run-next-to-an-existing-hook.md)). |
 | D4 | Should the default pre-push sequence keep built-in `review`/`intent`/`document` agent steps and the `credentials` detector? | **Remove them from the defaults** and keep them as recipes. Priority 5 says Warden orchestrates checks and does not perform them. Behaviour change: next minor, with a CHANGELOG "Changed" entry. **Decided in part (owner, 2026-12-25, #561):** the agent steps leave the defaults. Whether `credentials` leaves too is still open; until then it stays. |
 | D5 | Should the P2 metrics log be on by default (local only), or opt-in? | **On by default.** It is local, never transmitted, kept in `.git/` and bounded in size, and it is needed for an honest corpus. |
 | D6 | Order: P1 first step versus the P2 prerequisites (outcome truthfulness, remote targeting)? | **Do both in parallel.** The prek import is small and isolated. The truthfulness fixes gate the measurement and the public claim. |

@@ -52,6 +52,8 @@ type Service struct {
 	// hookPin, when set, is the release a shim Init or SetHook installs
 	// pins (#468); otherwise the running version.
 	hookPin string
+	// keepExisting: see KeepExistingHooks.
+	keepExisting bool
 	// retired are the retired keys single-commit verification accepts within
 	// their bound, set only by WithRetiredKeys for a roster-mode verify
 	// (#497). verify --range never reads them: it takes its own from the
@@ -484,7 +486,7 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 	if err != nil {
 		return InitResult{}, err
 	}
-	if err := hooks.Check(gitDir, selected); err != nil {
+	if err := hooks.Check(gitDir, selected, s.keepExisting); err != nil {
 		return InitResult{}, err
 	}
 	// An existing config is kept unread and unwritten (#445), so it must at
@@ -519,7 +521,7 @@ func (s *Service) Init(selected []domain.Hook, reAdopt bool) (InitResult, error)
 	if err != nil {
 		return InitResult{}, err
 	}
-	if err := hooks.Install(gitDir, selected, pin); err != nil {
+	if err := hooks.Install(gitDir, selected, pin, s.keepExisting); err != nil {
 		return InitResult{}, err
 	}
 	res := InitResult{Lang: lang, ConfigKept: kept, Previous: previous}
@@ -588,7 +590,7 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 		if err != nil {
 			return err
 		}
-		return hooks.Install(gitDir, []domain.Hook{hook}, pin)
+		return hooks.Install(gitDir, []domain.Hook{hook}, pin, s.keepExisting)
 	}
 	return hooks.Remove(gitDir, hook)
 }
@@ -621,6 +623,28 @@ func (s *Service) PinHooksTo(version string) error {
 	return nil
 }
 
+// KeepExistingHooks makes Init and SetHook keep a hook that is not warden's
+// and run it next to the gate, instead of refusing (#559).
+func (s *Service) KeepExistingHooks() { s.keepExisting = true }
+
+// KeptHooks reports, per hook, what became of the one that was there before
+// warden. Empty when git runs hooks from another directory.
+func (s *Service) KeptHooks() (map[domain.Hook]hooks.Kept, error) {
+	if conflict, err := s.HookPathConflict(); err != nil || conflict != "" {
+		return nil, err
+	}
+	gitDir, err := s.hooksGitDir(false)
+	if err != nil {
+		return nil, err
+	}
+	return hooks.KeptHooks(gitDir), nil
+}
+
+// SetBeforePush sets what runs after a passed gate and before the push.
+func (s *Service) SetBeforePush(f func(context.Context, *application.OwnPush) error) {
+	s.runner.Settings.BeforePush = f
+}
+
 func (s *Service) pinVersion() (string, error) {
 	if s.hookPin != "" {
 		return s.hookPin, nil
@@ -647,7 +671,7 @@ func (s *Service) RepinHook(hook domain.Hook, version string) error {
 	if err != nil {
 		return err
 	}
-	return hooks.Install(gitDir, []domain.Hook{hook}, version)
+	return hooks.Install(gitDir, []domain.Hook{hook}, version, false)
 }
 
 // InstalledHooks reports managed shims in Git's active hook directory. A shim

@@ -14,6 +14,19 @@ All notable changes to warden are documented here. The format follows
   `import` names every hook it leaves out, and why. See
   [the hook bridge](docs/hook-ecosystem-bridge.md#pre-commit-prek-and-lefthook).
 
+- **Warden can run next to a hook that is already there, such as the one of
+  Git LFS** (#559, ADR 0021). `warden init --keep-existing`, or `warden hooks
+  enable <hook> --keep-existing`, keeps the old hook as
+  `<hook>.before-warden`. At pre-commit it runs before warden, at pre-push
+  after the gate and before the push, also when warden pushes itself. A
+  failure of either stops the commit or push. `warden hooks disable <hook>`
+  puts the old file back unchanged. Without the flag warden refuses, as
+  before, and now names it.
+
+  **Upgrade note.** Upgrade every warden on the machine before you use the
+  flag. An older one stops at such a hook, and its `hooks repin` would write
+  the hook without the kept one; `warden status` says so.
+
 - **The format of a published note is documented, and a note can be checked
   without warden** (#560). `docs/note-format.md` names every field, the bytes
   the signature covers and the rule for new fields.

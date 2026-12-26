@@ -11,7 +11,7 @@ import (
 
 func TestInstallAndInstalled(t *testing.T) {
 	gitDir := t.TempDir()
-	if err := Install(gitDir, domain.AllHooks, "0.6.0"); err != nil {
+	if err := Install(gitDir, domain.AllHooks, "0.6.0", false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -26,7 +26,7 @@ func TestInstallAndInstalled(t *testing.T) {
 		}
 		raw, _ := os.ReadFile(path)
 		data := string(raw)
-		if !strings.Contains(data, "hook="+string(h)) || !strings.Contains(data, `run "$hook"`) {
+		if !strings.Contains(data, "_wd_hook="+string(h)) || !strings.Contains(data, `run "$_wd_hook"`) {
 			t.Errorf("hook %s does not invoke warden run: %q", h, data)
 		}
 		if !strings.Contains(data, "pinned: 0.6.0") {
@@ -54,7 +54,7 @@ func TestInstall_RefusesToClobberForeignHook(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Install(gitDir, []domain.Hook{domain.PreCommit}, "0.6.0"); err == nil {
+	if err := Install(gitDir, []domain.Hook{domain.PreCommit}, "0.6.0", false); err == nil {
 		t.Fatal("expected Install to refuse overwriting a non-managed hook")
 	}
 	// The user's hook must be intact.
@@ -66,7 +66,7 @@ func TestInstall_RefusesToClobberForeignHook(t *testing.T) {
 
 func TestRemove(t *testing.T) {
 	gitDir := t.TempDir()
-	if err := Install(gitDir, []domain.Hook{domain.PrePush}, "0.6.0"); err != nil {
+	if err := Install(gitDir, []domain.Hook{domain.PrePush}, "0.6.0", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := Remove(gitDir, domain.PrePush); err != nil {
@@ -115,7 +115,7 @@ func TestInstall_AForeignHookLeavesNothingInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Install(gitDir, []domain.Hook{domain.PreCommit, domain.PrePush}, "0.6.0"); err == nil {
+	if err := Install(gitDir, []domain.Hook{domain.PreCommit, domain.PrePush}, "0.6.0", false); err == nil {
 		t.Fatal("expected Install to refuse when one of the hooks is not warden's")
 	}
 	if _, err := os.Stat(filepath.Join(hooksDir, "pre-commit")); !os.IsNotExist(err) {
@@ -139,7 +139,7 @@ func TestCheck(t *testing.T) {
 	}{
 		{"no hooks directory", func(*testing.T, string) {}, false},
 		{"warden's own hooks", func(t *testing.T, gitDir string) {
-			if err := Install(gitDir, both, "0.6.0"); err != nil {
+			if err := Install(gitDir, both, "0.6.0", false); err != nil {
 				t.Fatal(err)
 			}
 		}, false},
@@ -158,7 +158,7 @@ func TestCheck(t *testing.T) {
 			gitDir := t.TempDir()
 			tt.prepare(t, gitDir)
 			before := snapshotDir(t, filepath.Join(gitDir, "hooks"))
-			err := Check(gitDir, both)
+			err := Check(gitDir, both, false)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Check error = %v, wantErr %v", err, tt.wantErr)
 			}
