@@ -604,8 +604,9 @@ func (s *Service) SetHook(hook domain.Hook, enabled bool) error {
 
 // ConfigDeprecations are notices for what the repository's configuration sets
 // that has no effect: deprecated keys (#474), and an agent step it sets up but
-// does not list, now that no default step asks an AI (#561). A configuration
-// that does not load gives no notice for the second; loading it reports why.
+// does not list, now that no default step asks an AI (#561). It also names an
+// imported security-scan that scans nothing. A configuration that does not load
+// gives only the first; loading it reports why.
 func (s *Service) ConfigDeprecations() []string {
 	notes := s.configs.Deprecations()
 	cfg, err := s.Config()
@@ -615,6 +616,11 @@ func (s *Service) ConfigDeprecations() []string {
 	if unlisted := domain.UnlistedAgentSteps(cfg); len(unlisted) > 0 {
 		notes = append(notes, fmt.Sprintf("%s: set up in the configuration but not run at push: the default pre-push steps no longer include intent, review and document. List the steps you want under steps.pre_push in .warden.yaml; the defaults are now [%s] (#561).",
 			domain.JoinSteps(unlisted), domain.JoinSteps(domain.DefaultSteps(domain.PrePush))))
+	}
+	if command, replacement, found := domain.StagedOnlyScan(cfg); found {
+		tool, _, _ := strings.Cut(replacement, " ")
+		notes = append(notes, fmt.Sprintf("security-scan scans nothing at pre-push: it runs %#q, and that hook, as its project ships it, looks only at staged or new files, which a push does not have. The step passes all the same, so earlier passes of it prove nothing. In .warden.yaml, under commands:, replace the line with\n    security-scan: %q\n  It needs %s to be installed.",
+			command, replacement, tool))
 	}
 	return notes
 }

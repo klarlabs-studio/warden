@@ -138,6 +138,24 @@ func UnlistedAgentSteps(cfg Config) []StepName {
 	return out
 }
 
+// stagedOnlyScans are the commands `warden import` wrote as security-scan for
+// two pre-commit hooks up to 0.53. As their projects ship them, both hooks look
+// only at staged or new files, and when a push is gated there are none: the
+// step passed and scanned nothing. The value scans the files of the tree.
+var stagedOnlyScans = map[string]string{
+	"pre-commit run --all-files gitleaks":   "gitleaks dir . --redact",
+	"pre-commit run --all-files trufflehog": "trufflehog filesystem . --results=verified --fail",
+}
+
+// StagedOnlyScan reports whether cfg runs such a command as security-scan at
+// pre-push, and the command to put in its place. Only the exact command
+// counts: another one is the user's own.
+func StagedOnlyScan(cfg Config) (command, replacement string, found bool) {
+	command = strings.TrimSpace(cfg.Commands[string(StepSecurityScan)])
+	replacement, found = stagedOnlyScans[command]
+	return command, replacement, found && slices.Contains(cfg.Steps[PrePush.ConfigKey()], StepSecurityScan)
+}
+
 // DeferredSteps returns the steps in later that ran is missing — the checks a
 // split policy postpones to a subsequent hook. It is the domain rule behind
 // "lint is green, tests are unrun": a hook that reports a bare pass invites the
