@@ -131,9 +131,16 @@ func (h *historyRun) finish(ctx context.Context, res application.RunResult, runE
 }
 
 func historyResult(ctx context.Context, res application.RunResult, runErr error) domain.HistoryResult {
+	var queue *application.GateQueueEnded
 	switch {
-	case ctx.Err() != nil, errors.Is(runErr, application.ErrGateQueueCancelled):
+	case ctx.Err() != nil:
 		return domain.HistoryInterrupted
+	case errors.As(runErr, &queue):
+		// No gate ran: somebody cancelled the wait, or the queue is broken.
+		if queue.Cancelled {
+			return domain.HistoryInterrupted
+		}
+		return domain.HistoryEnvironment
 	case runErr != nil:
 		return domain.HistoryError
 	case res.ReusedGate != nil:

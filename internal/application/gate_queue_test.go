@@ -117,8 +117,8 @@ func TestGateQueue_APrefixNeverDecidesTheResult(t *testing.T) {
 		fail                  bool
 		want                  domain.Outcome
 	}{
-		{name: "prefix failed, gate passes", notice: "gate prefix failed (exit 3), running the gate without it", want: domain.OutcomePassed},
-		{name: "prefix failed, gate fails", notice: "gate prefix failed (exit 3), running the gate without it", fail: true, want: domain.OutcomeFailed},
+		{name: "prefix failed, gate passes", notice: "gate prefix failed (q: not found), running the gate without it", want: domain.OutcomePassed},
+		{name: "prefix failed, gate fails", notice: "gate prefix failed (q: not found), running the gate without it", fail: true, want: domain.OutcomeFailed},
 		{name: "working prefix, gate fails", fail: true, want: domain.OutcomeFailed},
 		{name: "prefix ended during the gate", releaseNotice: "gate prefix ended before the gate finished (exit 137)", want: domain.OutcomePassed},
 	} {
@@ -245,9 +245,9 @@ func TestGateQueue_APushThatReusesAPassedGateNeverQueues(t *testing.T) {
 // cancellation, as a cancelled push does.
 func TestGateQueue_ACancelledPrefixRunsNoGate(t *testing.T) {
 	kernel := &fakeKernel{}
-	q := &fakeQueue{err: &GateQueueCancelled{How: "exit 9"}}
+	q := &fakeQueue{err: &GateQueueEnded{How: "exit 9", Cancelled: true}}
 	_, err := queuedRunner(t, kernel, q).Run(context.Background(), domain.PrePush)
-	if !errors.Is(err, ErrGateQueueCancelled) {
+	if !errors.Is(err, ErrGateQueueEnded) {
 		t.Fatalf("err = %v, want the queue's cancellation", err)
 	}
 	if err.Error() != "gate prefix cancelled (exit 9); no gate ran, push again to requeue" {

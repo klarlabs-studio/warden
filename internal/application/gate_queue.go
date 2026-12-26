@@ -17,35 +17,48 @@ import (
 //
 // The prefix never runs the gate. It runs warden's own helper, which says
 // "admitted" and holds the slot; warden runs the steps itself and then lets
-// the helper go. So a prefix that fails, refuses or is missing can only cost
-// the queue, never the gate: the gate always runs, and its result is always
-// its own.
+// the helper go. A prefix that is not installed costs the queue, not the gate.
+// One that ends without admitting the gate runs no gate (#572). An admitted
+// gate's result is always its own.
 type GateQueue interface {
 	// Enter waits until the prefix admits the gate, or until it ends without
-	// admitting it. It returns an error only when ctx ends first (the push was
-	// cancelled): then the prefix and its helper are gone and no gate may
-	// run. Every other failure is a notice, and the gate runs without the
-	// prefix.
+	// admitting it. An error means that no gate may run, and that the prefix
+	// and its helper are gone: ctx ended first (the push was cancelled), or
+	// the prefix ended first (ErrGateQueueEnded). A prefix that is missing or
+	// not usable is a notice, and the gate runs without it.
 	Enter(ctx context.Context, repo string) (GateSlot, error)
 }
 
-// ErrGateQueueCancelled is what Enter returns when the prefix ended with an
-// exit status the user named as "cancelled" (#546), before it admitted the
-// gate. No gate may run, as for a cancelled push.
-var ErrGateQueueCancelled = errors.New("gate prefix cancelled")
+// ErrGateQueueEnded is what Enter returns when the prefix was started and
+// ended before it admitted the gate (#572). No gate may run, as for a
+// cancelled push.
+var ErrGateQueueEnded = errors.New("gate prefix ended before it let the gate run")
 
-// GateQueueCancelled is ErrGateQueueCancelled with how the prefix ended.
-type GateQueueCancelled struct {
+// GateQueueEnded is ErrGateQueueEnded with how the prefix ended.
+type GateQueueEnded struct {
 	// How is how the prefix ended, such as "exit 9".
 	How string
+	// Cancelled is set when How is an exit status the user named as
+	// "cancelled" (#546): somebody took the wait out of the queue.
+	Cancelled bool
+	// Setting is the file that names the prefix, for the message.
+	Setting string
 }
 
-func (e *GateQueueCancelled) Error() string {
-	return "gate prefix cancelled (" + e.How + "); no gate ran, push again to requeue"
+func (e *GateQueueEnded) Error() string {
+	if e.Cancelled {
+		return "gate prefix cancelled (" + e.How + "); no gate ran, push again to requeue"
+	}
+	setting := "pre_push_prefix"
+	if e.Setting != "" {
+		setting += " in " + e.Setting
+	}
+	return "gate prefix ended (" + e.How + ") before it let the gate run; no gate ran, push again. " +
+		"If it ends like this every time, repair the program or take out " + setting
 }
 
-// Is makes errors.Is(err, ErrGateQueueCancelled) hold.
-func (e *GateQueueCancelled) Is(target error) bool { return target == ErrGateQueueCancelled }
+// Is makes errors.Is(err, ErrGateQueueEnded) hold.
+func (e *GateQueueEnded) Is(target error) bool { return target == ErrGateQueueEnded }
 
 // GateSlot is the outcome of GateQueue.Enter.
 type GateSlot interface {

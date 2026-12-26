@@ -31,9 +31,8 @@ type Settings struct {
 	PrePushPrefix []string `yaml:"pre_push_prefix"`
 	// PrefixCancelExits (pre_push_prefix_cancel_exits) are the prefix's
 	// exit statuses that mean the wait was cancelled from the queue's side
-	// (#546): then no gate runs and the push fails, as a cancelled push does.
-	// Whole numbers 1 to 255. Unset, every prefix failure runs the gate
-	// without it.
+	// (#546). Whole numbers 1 to 255. They only change what warden says: no
+	// prefix that ends without admitting the gate runs one (#572).
 	PrefixCancelExits []int `yaml:"pre_push_prefix_cancel_exits"`
 	// History (history) switches the local run history (#562) on or off.
 	// Unset leaves it to warden's default.

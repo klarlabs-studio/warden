@@ -51,7 +51,7 @@ func gateQueueFor(configDir, exe string, insideStep bool, out io.Writer) applica
 	if exe == "" {
 		return gateprefix.Unusable{Reason: "warden cannot find its own executable to hold the slot"}
 	}
-	return &gateprefix.Prefix{Args: s.PrePushPrefix, Helper: []string{exe}, Output: out, CancelExits: s.PrefixCancelExits}
+	return &gateprefix.Prefix{Args: s.PrePushPrefix, Helper: []string{exe}, Output: out, CancelExits: s.PrefixCancelExits, Setting: filepath.Join(configDir, userconfig.FileName)}
 }
 
 // isGoTestBinary reports whether exe is a binary `go test` built.

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"go.klarlabs.de/warden/internal/application"
 )
 
 // The fakes are small sh scripts in a temporary directory. They stand in for
@@ -139,9 +141,9 @@ exit $rc
 	}
 }
 
-// #542 tests 2 and 3: a prefix that ends without admitting the gate is one
-// notice, and the gate runs without it.
-func TestPrefix_FailedPrefixIsANotice(t *testing.T) {
+// #542 test 2: a prefix that is not installed is one notice, and the gate runs
+// without it.
+func TestPrefix_MissingPrefixIsANotice(t *testing.T) {
 	dir := t.TempDir()
 	helper := fakeHelper(t, dir)
 	for _, tc := range []struct {
@@ -149,8 +151,8 @@ func TestPrefix_FailedPrefixIsANotice(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"not found", []string{filepath.Join(dir, "no-such-prefix")}, "gate prefix failed ("},
-		{"exit 3", []string{script(t, dir, "exit3", "exit 3\n")}, "gate prefix failed (exit 3), running the gate without it"},
+		{"no such file", []string{filepath.Join(dir, "no-such-prefix")}, "not found"},
+		{"not on PATH", []string{"warden-test-no-such-prefix"}, "not found"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, notice := enter(t, newPrefix(tc.args, helper))
@@ -254,6 +256,15 @@ func TestPrefix_ReadyFileFromSomeoneElse(t *testing.T) {
 		}
 		return s.Notice(), s.Release()
 	}
+	// The helper cannot write over the file and ends: no slot, so no gate.
+	refused := func(t *testing.T, body string) {
+		t.Helper()
+		pre := script(t, t.TempDir(), "prefix", lastArg+body)
+		slot, err := newPrefix([]string{pre}, helper).Enter(context.Background(), "shop")
+		if slot != nil || !errors.Is(err, application.ErrGateQueueEnded) || !strings.Contains(err.Error(), "exit 1") {
+			t.Errorf("slot %v, err %v: the file must not admit the gate", slot, err)
+		}
+	}
 	t.Run("prefix writes it and holds", func(t *testing.T) {
 		notice, rel := run(t, `printf x > "$f"; exec cat >/dev/null`+"\n")
 		if notice != "" || rel != "" {
@@ -274,19 +285,13 @@ func TestPrefix_ReadyFileFromSomeoneElse(t *testing.T) {
 		if err := os.WriteFile(target, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		notice, _ := run(t, `ln -s "`+target+`" "$f"; "$@"`+"\n")
-		if !strings.Contains(notice, "gate prefix failed (exit 1)") {
-			t.Errorf("notice %q: a symlink must not admit the gate, and the helper cannot write over it", notice)
-		}
+		refused(t, `ln -s "`+target+`" "$f"; "$@"`+"\n")
 	})
 	t.Run("another owner", func(t *testing.T) {
 		own := ownerOK
 		ownerOK = func(os.FileInfo) bool { return false }
 		t.Cleanup(func() { ownerOK = own })
-		notice, _ := run(t, `printf x > "$f"; "$@"`+"\n")
-		if !strings.Contains(notice, "gate prefix failed (exit 1)") {
-			t.Errorf("notice %q: a file of another owner must not admit the gate", notice)
-		}
+		refused(t, `printf x > "$f"; "$@"`+"\n")
 	})
 }
 

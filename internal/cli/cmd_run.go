@@ -300,7 +300,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		// was spent: report it before failing.
 		renderTimings(stdout, res.Timings, res.QueuedMS)
 		reportTimings(opts.timingsPath, res, err, stderr)
-		return fail(stderr, withCause(ctx, err))
+		return failRun(stderr, withCause(ctx, err))
 	}
 	sayGone(ctx, res, stderr)
 	server.PublishDone(res) // nil-safe; broadcasts the outcome to any watcher
@@ -480,6 +480,16 @@ func sayGone(ctx context.Context, res application.RunResult, stderr io.Writer) {
 	}
 }
 
+// failRun reports a run that reached no verdict. A queue that ended without
+// letting the gate run says "try again" (#572), not "your change failed".
+func failRun(stderr io.Writer, err error) int {
+	code := fail(stderr, err)
+	if errors.Is(err, application.ErrGateQueueEnded) {
+		return exitContention
+	}
+	return code
+}
+
 // runWithTUI drives a pre-push run under the live TUI.
 func runWithTUI(ctx context.Context, hook domain.Hook, local bool, push *gitpush.Push, stdout, stderr io.Writer) int {
 	br := tui.NewApprover()
@@ -503,7 +513,7 @@ func runWithTUI(ctx context.Context, hook domain.Hook, local bool, push *gitpush
 	start := time.Now()
 	res, err := tui.Run(ctx, svc, br, hook, resolved.Steps, server)
 	if err != nil {
-		return fail(stderr, withCause(ctx, err))
+		return failRun(stderr, withCause(ctx, err))
 	}
 	sayGone(ctx, res, stderr)
 	server.PublishDone(res)
