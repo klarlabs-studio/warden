@@ -55,7 +55,7 @@ func localExit(ctx context.Context, repo *git.Repo, head string, res application
 		ctx, cancel := context.WithTimeout(ctx, askRemoteTimeout)
 		defer cancel()
 		pushed, err := repo.OnRemoteBranch(ctx, service.DefaultRemote, head)
-		notice, code := lostRefs(service.DefaultRemote, short(head), pushed, err, local)
+		notice, code := lostRefs(service.DefaultRemote, short(head), pushed, rewrites(repo), err, local)
 		_, _ = fmt.Fprintln(w, "warden: git started this gate but named no branch to push. "+notice)
 		return code
 	case local || isInteractive():
@@ -66,8 +66,19 @@ func localExit(ctx context.Context, repo *git.Repo, head string, res application
 	return code
 }
 
+// rewrites reports whether the current branch does not fast-forward its
+// counterpart on the remote. It only words a notice, so an error is a no.
+func rewrites(repo *git.Repo) bool {
+	branch, err := repo.CurrentBranch()
+	if err != nil || branch == "" {
+		return false
+	}
+	yes, err := repo.PushRewritesHistory(service.DefaultRemote, branch)
+	return err == nil && yes
+}
+
 // lostRefs decides about a push whose list of refs is empty, and says why.
-func lostRefs(remote, commit string, pushed bool, err error, local bool) (notice string, code int) {
+func lostRefs(remote, commit string, pushed, rewritten bool, err error, local bool) (notice string, code int) {
 	switch {
 	case local:
 		return "The push goes on because of --local, and no note was published.", 0
@@ -75,7 +86,12 @@ func lostRefs(remote, commit string, pushed bool, err error, local bool) (notice
 		return fmt.Sprintf("%s is already on %s, so there was nothing to push. If you did push another branch, it was not checked: %s", commit, remote, passRefsOn), 0
 	}
 	where := fmt.Sprintf("%s is not on %s yet", commit, remote)
-	if err != nil {
+	switch {
+	case rewritten:
+		return fmt.Sprintf("Your branch does not fast-forward the one on %s, and git leaves such a branch out unless you force the push. "+
+			"Nothing was pushed (exit 4). To replace the branch there, run `git push --force-with-lease`; otherwise take its commits over first. "+
+			"If you did force it, the list got lost. %s", remote, passRefsOn), exitProvenanceIncomplete
+	case err != nil:
 		where = fmt.Sprintf("%s could not be asked whether it has %s (%v)", remote, commit, err)
 	}
 	return where + ". The push is stopped (exit 4): its commit could go out without a published note. " +

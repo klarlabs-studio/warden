@@ -2191,8 +2191,9 @@ Warden **performs the push itself** — it validates, then pushes, then fails th
 hook so git's own (now redundant) push can't race it. Git does not pass the
 hook a `--force` flag, but it does tell warden one thing: it runs the pre-push
 hook for a ref that does not fast-forward the remote **only when you forced the
-push** (`--force`, `--force-with-lease`, `+refspec`). An unforced one is rejected
-before the hook runs.
+push** (`--force`, `--force-with-lease`, `+refspec`). It leaves an unforced one
+out of the list it hands the hook. warden then pushes nothing, exits 4 and names
+`git push --force-with-lease`.
 
 So when the commit you pushed rewrites the remote branch, you asked for that,
 and warden detects it (the remote tip is no longer an ancestor of yours) and,

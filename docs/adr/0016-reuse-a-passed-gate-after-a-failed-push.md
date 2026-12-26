@@ -124,13 +124,16 @@ There was nothing to push, for which git starts the hook too. Or the hook that
 runs warden does not pass the list on: Lefthook does so only with `use_stdin:
 true`, and a wrapper script may read it or have another stdin. git then pushes
 the branch as soon as the hook exits 0, and the note would stay in the clone.
-warden knows that git started it by `GIT_PREFIX`, which a run by hand does not
-have, and asks the remote for its branches:
+A third case is a branch that does not fast-forward: git leaves it out of the
+list unless the push is forced. warden knows that git started it by
+`GIT_PREFIX`, which a run by hand does not have, and asks the remote for its
+branches:
 
 - **HEAD is on a branch of `origin`:** exit 0, with a line saying that git named
   no branch, and that another branch pushed at the same time was not checked.
 - **HEAD is not there, or `origin` cannot be asked:** exit 4, on a terminal too.
-  git stops the push. The output names both cases and how to pass the list on.
+  git stops the push. The output names the cases and how to pass the list on,
+  or, for a branch that does not fast-forward, how to force the push.
   The pass is kept, so the repaired push can reuse it.
 - **`--local`:** exit 0, with a line saying that no note was published.
 

@@ -36,7 +36,7 @@ var ErrRewriteNotConsented = errors.New("the gate rewrote the branch and pushing
 //
 // Git is the witness for "asked". It runs the pre-push hook for a ref that does
 // not fast-forward the remote only when the push was forced (--force,
-// --force-with-lease, +refspec); an unforced one is rejected before the hook and
+// --force-with-lease, +refspec); an unforced one is left out of the hook's list and
 // never reaches warden. So when the developer's commit (seedTip) itself rewrites
 // the remote, they forced it, and push.force decides as before. When their
 // commit fast-forwards and only the gate's result (finalSHA) does not — the

@@ -56,17 +56,18 @@ func TestKeptLocal(t *testing.T) {
 // let a push go on whose refs warden never saw.
 func TestLostRefs(t *testing.T) {
 	for name, tc := range map[string]struct {
-		pushed, local bool
-		err           error
-		want          int
-		says          string
+		pushed, rewritten, local bool
+		err                      error
+		want                     int
+		says                     string
 	}{
 		"already pushed":         {pushed: true, want: 0, says: "already on origin"},
 		"not pushed":             {want: 4, says: "is not on origin yet"},
+		"rebased, not forced":    {rewritten: true, want: 4, says: "--force-with-lease"},
 		"the remote is silent":   {err: errors.New("no route"), want: 4, says: "no route"},
 		"only the check, please": {local: true, want: 0, says: "no note was published"},
 	} {
-		notice, code := lostRefs("origin", "abc", tc.pushed, tc.err, tc.local)
+		notice, code := lostRefs("origin", "abc", tc.pushed, tc.rewritten, tc.err, tc.local)
 		if code != tc.want || !strings.Contains(notice, tc.says) || !tc.local && !strings.Contains(notice, "use_stdin: true") {
 			t.Errorf("%s: %d %q", name, code, notice)
 		}

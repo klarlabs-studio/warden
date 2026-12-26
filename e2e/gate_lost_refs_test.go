@@ -89,6 +89,24 @@ func TestE2E_PushWhoseRefListIsLostIsStopped(t *testing.T) {
 	}
 }
 
+// git leaves a branch it would reject out of the list. Nobody asked for the
+// remote branch to be replaced, so warden does not do it, and names the way.
+func TestE2E_UnforcedPushOfARewrittenBranchIsStopped(t *testing.T) {
+	b := newByHand(t, "")
+	b.commitFile("one.txt", "1\n")
+	b.git("push", "--no-verify", "origin", "main")
+	b.git("commit", "--no-verify", "--amend", "-m", "rewritten")
+	b.unchanged("an unforced push", func() {
+		out, ok := b.push(false, "origin", "main")
+		if ok || !strings.Contains(out, "does not fast-forward") || !strings.Contains(out, "git push --force-with-lease") {
+			t.Errorf("ok = %v\n%s", ok, out)
+		}
+	})
+	if out, _ := b.push(false, "--force-with-lease", "origin", "main"); remoteRef(t, b.remote, "refs/heads/main") != b.local("HEAD") {
+		t.Errorf("the forced push did not land:\n%s", out)
+	}
+}
+
 // A commit the remote's branch already holds: the push may go on, and warden
 // still says what it did not learn.
 func TestE2E_LostRefListOfAPushedCommit(t *testing.T) {

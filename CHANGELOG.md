@@ -63,6 +63,10 @@ All notable changes to warden are documented here. The format follows
   unless the current commit is already on a branch of `origin`. A push of
   nothing stops as well while a commit that is not pushed is checked out.
 
+  **Upgrade note.** After a rebase, `git push` alone no longer replaces the
+  remote branch: git names such a branch to the hook only when you force the
+  push. warden stops with exit 4 and names `git push --force-with-lease`.
+
 - **Publishing a note sends the anchor of its own commit only,** no longer
   every anchor in the clone.
 
