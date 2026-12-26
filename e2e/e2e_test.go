@@ -120,12 +120,18 @@ func (h *harness) wardenIn(stdin string, args ...string) (string, int) {
 }
 
 // pushedRefs is what git writes to a pre-push hook for a push of the current
-// branch. A bare `run pre-push` in these tests stands for the gate of a push;
-// gate_by_hand_test.go covers the one git did not start.
+// branch. `run pre-push` in these tests stands for the gate of a push, unless a
+// flag says otherwise; gate_by_hand_test.go covers the one git did not start.
 func pushedRefs(t *testing.T, dir string, args []string) string {
 	t.Helper()
-	if len(args) != 2 || args[0] != "run" || args[1] != "pre-push" {
+	if len(args) < 2 || args[0] != "run" || args[1] != "pre-push" {
 		return ""
+	}
+	for _, arg := range args[2:] {
+		switch arg {
+		case "--attest-only", "--publish", "--local", "--merge-result":
+			return ""
+		}
 	}
 	git := func(args ...string) string {
 		out, _ := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
