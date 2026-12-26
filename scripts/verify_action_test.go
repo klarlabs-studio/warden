@@ -2,6 +2,7 @@ package scripts_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -289,7 +290,7 @@ func TestGateActionMinProfileFailsClosed(t *testing.T) {
 			"PATH="+dir+":"+os.Getenv("PATH"),
 			"GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"),
 			"IN_BASE=base", "IN_HEAD=head", "REQUIRE_SIGNED=false", "SKIP_MERGES=true",
-			"KEY="+actionTestPin, "MIN_PROFILE="+tc.profile,
+			"KEY="+actionTestPin, "MIN_PROFILE="+tc.profile, "REQUIRE_REFERENCE_STEPS=false",
 			"VERIFY_ARGS="+argsFile, "VERIFY_STATUS="+tc.status,
 		)
 		out, err := cmd.CombinedOutput()
@@ -420,6 +421,86 @@ func TestVerifyActionDeclaresScopeOutputs(t *testing.T) {
 	for _, name := range []string{"validated", "scope", "validated-workspaces"} {
 		if got, want := action.Outputs[name].Value, "${{ steps.check.outputs."+name+" }}"; got != want {
 			t.Errorf("output %s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// warden-gate passes --require-reference-steps only when asked to, and refuses
+// a value that is neither true nor false: "yes" must not read as off.
+func TestGateActionRequireReferenceSteps(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX action")
+	}
+	data, err := os.ReadFile(repoFile(t, ".github/actions/warden-gate/action.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var action struct {
+		Inputs map[string]struct {
+			Default string `yaml:"default"`
+		} `yaml:"inputs"`
+		Runs struct {
+			Steps []struct {
+				Name string            `yaml:"name"`
+				Run  string            `yaml:"run"`
+				Env  map[string]string `yaml:"env"`
+			} `yaml:"steps"`
+		} `yaml:"runs"`
+	}
+	if err := yaml.Unmarshal(data, &action); err != nil {
+		t.Fatal(err)
+	}
+	if got := action.Inputs["require-reference-steps"].Default; got != "false" {
+		t.Errorf("default = %q, want false: nobody's CI changes without choosing it", got)
+	}
+	var gate string
+	for _, step := range action.Runs.Steps {
+		if step.Name == "Gate the range" {
+			gate = step.Run
+			if step.Env["REQUIRE_REFERENCE_STEPS"] != "${{ inputs.require-reference-steps }}" {
+				t.Error("the input must reach the gate through REQUIRE_REFERENCE_STEPS")
+			}
+		}
+	}
+	for _, tc := range []struct {
+		value, status string
+		code          int
+		ran, flag     bool
+	}{
+		{"false", "0", 0, true, false},
+		{"true", "0", 0, true, true},
+		{"true", "1", 1, true, true},
+		{"yes", "0", 2, false, false},
+		{"", "0", 2, false, false},
+	} {
+		dir := t.TempDir()
+		mock := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$VERIFY_ARGS\"\nexit \"$VERIFY_STATUS\"\n"
+		if err := os.WriteFile(filepath.Join(dir, "warden"), []byte(mock), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		argsFile, summary := filepath.Join(dir, "args"), filepath.Join(dir, "summary")
+		cmd := exec.Command("bash", "-c", gate)
+		cmd.Env = append(os.Environ(),
+			"PATH="+dir+":"+os.Getenv("PATH"), "GITHUB_STEP_SUMMARY="+summary,
+			"IN_BASE=base", "IN_HEAD=head", "REQUIRE_SIGNED=false", "SKIP_MERGES=true", "KEY=", "MIN_PROFILE=",
+			"REQUIRE_REFERENCE_STEPS="+tc.value, "VERIFY_ARGS="+argsFile, "VERIFY_STATUS="+tc.status,
+		)
+		out, err := cmd.CombinedOutput()
+		var ee *exec.ExitError
+		if err != nil && !errors.As(err, &ee) {
+			t.Fatal(err)
+		}
+		if code := cmd.ProcessState.ExitCode(); code != tc.code {
+			t.Errorf("%q: exit %d, want %d: %s", tc.value, code, tc.code, out)
+		}
+		args, err := os.ReadFile(argsFile)
+		if (err == nil) != tc.ran || strings.Contains(string(args), "--require-reference-steps\n") != tc.flag {
+			t.Errorf("%q: ran %v with %q, want ran %v, flag %v", tc.value, err == nil, args, tc.ran, tc.flag)
+		}
+		if tc.status == "1" {
+			if text, _ := os.ReadFile(summary); !strings.Contains(string(text), "--require-reference-steps") {
+				t.Errorf("the command to reproduce the failure lacks the flag:\n%s", text)
+			}
 		}
 	}
 }

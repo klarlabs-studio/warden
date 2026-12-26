@@ -114,7 +114,7 @@ Failing is opt-in: `--require-reference-steps` turns any missing step, and a com
 |---|---|
 | `verify` without `--against`, and `doctor` | there is no reference: the commit's own policy says the step may fail |
 | `verify --range` without the flag | it names the step and decides nothing, as for a dropped step |
-| the `warden-gate` action and the GitLab template | they do not pass the flag, so they do not fail for a dropped step either |
+| the `warden-gate` action and the GitLab template, unless `require-reference-steps` is set | off by default, so that nobody's CI changes without choosing it. A dropped step passes there too |
 | `attest --sign`, and the summary with `--predicate vsa` | both say what plain `verify` says. The full statement shows `unit.advisory` in its evidence; the summary has no place for steps |
 
 `--min-profile` is not in the table: a step that a profile requires cannot be advisory (ADR 0017).

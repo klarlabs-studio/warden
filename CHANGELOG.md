@@ -13,6 +13,11 @@ All notable changes to warden are documented here. The format follows
   [description](docs/note-format-v2.md) with a JSON Schema, and test vectors for
   readers in `testdata/statement-v2`. What warden writes and accepts has not
   changed.
+- **CI can refuse a branch that drops or softens a step.** The `warden-gate`
+  action has the input `require-reference-steps`, and so has the GitLab template,
+  together with `reference-branch`. Both are off by default. Without them, CI
+  does not fail when a branch removes a step that the target branch requires, or
+  makes it advisory.
 
 ### Changed
 

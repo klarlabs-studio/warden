@@ -1085,7 +1085,7 @@ func targetName(ref string) string {
 	if domain.IsFullObjectName(ref) {
 		return "the base " + short(ref)
 	}
-	return ref
+	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/remotes/")
 }
 
 // printRangeReference is printReference for one commit of a range, whose

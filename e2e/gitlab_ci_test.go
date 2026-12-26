@@ -325,3 +325,54 @@ func TestGitLabCI_NoKeyFailsClosed(t *testing.T) {
 	out, code, v := glVerify(t, glCheckout(t, p.remote, sha), nil)
 	assertGLVerdict(t, out, code, v, 1, "false", "no-key", sha)
 }
+
+// The target requires unit. A branch that makes it advisory, or drops it, fails
+// the job from a runner's shallow checkout, also when a tag carries the name of
+// the target branch. The same branch with the step kept passes.
+func TestGitLabCI_RequireReferenceSteps(t *testing.T) {
+	const kept = refBase
+	for name, tc := range map[string]struct {
+		cfg, says string
+		passes    bool
+	}{
+		"kept":     {kept + "# a change\n", "", true},
+		"advisory": {strings.Replace(kept, `unit: "true"`, `unit: "false"`, 1) + "advisory: [unit]\n", "unit is advisory in this change and required on origin/main", false},
+		"dropped":  {strings.Replace(kept, "[lint, unit]", "[lint]", 1), refMissingUnit, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := &glProducer{goldenRepo: refRepo(t, kept), cfgDir: t.TempDir()}
+			p.git("push", "--no-verify", "origin", "main")
+			p.git("checkout", "-b", "feature")
+			p.writeFile(".warden.yaml", tc.cfg)
+			p.git("commit", "--no-verify", "-am", name)
+			if out, code := p.wardenEnv([]string{"WARDEN_CONFIG_DIR=" + p.cfgDir}, "run", "pre-push"); code != 0 && code != 3 {
+				t.Fatalf("gate: %d %s", code, out)
+			}
+			sha := p.revParse("HEAD")
+			p.git("update-ref", "refs/tags/origin/main", sha) // no "git tag": the machine may sign tags
+			p.git("push", "--no-verify", "origin", "feature", "refs/tags/origin/main", "refs/notes/warden")
+
+			checkout := t.TempDir()
+			glGit(t, checkout, "init", "-q")
+			glGit(t, checkout, "remote", "add", "origin", "file://"+p.remote)
+			glGit(t, checkout, "fetch", "-q", "--depth", "1", "origin", "+refs/heads/feature:refs/remotes/origin/feature", "+refs/tags/origin/main:refs/tags/origin/main")
+			glGit(t, checkout, "checkout", "-q", "--detach", sha)
+
+			inputs := map[string]string{"key": p.fingerprint()}
+			out, code, v := glVerify(t, checkout, inputs)
+			assertGLVerdict(t, out, code, v, 0, "true", "validated", sha) // off by default
+
+			inputs["require-reference-steps"], inputs["reference-branch"] = "true", "main"
+			out, code, v = glVerify(t, checkout, inputs)
+			if tc.passes {
+				assertGLVerdict(t, out, code, v, 0, "true", "validated", sha)
+				return
+			}
+			assertGLVerdict(t, out, code, v, 1, "false", "unverified", sha)
+			if !strings.Contains(out, tc.says) {
+				t.Errorf("the job must say %q:\n%s", tc.says, out)
+			}
+		})
+	}
+}
