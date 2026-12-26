@@ -73,10 +73,18 @@ never tags, pushes or publishes, and it writes no tracked file.
    - npm and its platform packages are at the new version; the cask's
      sha256 matches.
    - `v0` points at the new tag.
-8. **Close the relicta run (preparer).** After step 7:
-   `relicta publish --skip-tag --skip-push --skip-plugins`. With this
-   configuration it only marks the run published; it creates no tag, pushes
-   nothing and writes no file.
+8. **Close the relicta run (preparer).** After step 7, in the clone that
+   holds the plan:
+
+   ```sh
+   git fetch origin '+refs/tags/v0:refs/tags/v0'
+   relicta publish --skip-tag --skip-push --skip-plugins
+   ```
+
+   The release has moved `v0`. Without the first line git refuses to replace
+   the old `v0` in your clone, and relicta stops because it cannot fetch. With
+   this configuration `publish` only marks the run published; it creates no
+   tag, pushes nothing and writes no file.
 9. **Upgrade (each machine's operator).** Upgrade warden, then
    `warden hooks repin vX.Y.Z` in each clone, then any configuration the
    upgrade notes name, in their order.
