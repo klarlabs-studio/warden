@@ -30,7 +30,7 @@ func gitRepo(t *testing.T) string {
 			t.Fatalf("git %v: %v: %s", args, err, out)
 		}
 	}
-	git("init")
+	git("init", "-b", "main") // not init.defaultBranch, which differs between machines
 	git("config", "user.email", "warden-test")
 	git("config", "user.name", "t")
 	git("commit", "--allow-empty", "-m", "init")
