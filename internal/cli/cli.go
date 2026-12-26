@@ -74,6 +74,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return cmdFeedback(rest, stdout, stderr)
 	case "attach":
 		return cmdAttach(rest, stdout, stderr)
+	case "report":
+		return cmdReport(rest, stdout, stderr)
 	case "axi":
 		return cmdAxi(rest, stdout, stderr)
 	case "mcp":
@@ -130,7 +132,10 @@ Usage:
   warden watch --staged [--once]                precompute opted-in staged container checks
   warden feedback status [--format json|sarif|problems]  what the staged watcher last observed, with freshness
   warden attach                                watch a running gate live from another terminal
-  warden clean [--legacy-containers]           remove the build cache (and stopped pre-v0.38.0 containers)
+  warden report [--days N] [--hook H] [--json] where the time of this clone's gate runs goes, from the
+                                              local run history (config.yaml: history: false
+                                              switches it off)
+  warden clean [--legacy-containers]           remove the build cache, step logs and run history (and stopped pre-v0.38.0 containers)
   warden axi <verb>                           agent surface (TOON output)
   warden mcp serve                            MCP server over stdio
   warden version

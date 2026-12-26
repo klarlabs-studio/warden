@@ -27,6 +27,16 @@ All notable changes to warden are documented here. The format follows
   flag. An older one stops at such a hook, and its `hooks repin` would write
   the hook without the kept one; `warden status` says so.
 
+- **A local history of gate runs, and `warden report`** (#562, ADR 0022).
+  warden keeps one line per run in the clone's git directory: times, results
+  and step names, nothing a step printed. It never leaves the machine. The
+  report shows the time per step, the waiting, repeated runs and the most
+  frequent failures. `warden clean` removes the history.
+
+  **It is on by default.** `history: false` in your own `config.yaml` switches
+  it off. Update every warden on the machine before you set the key: an older
+  one refuses the file.
+
 - **The format of a published note is documented, and a note can be checked
   without warden** (#560). `docs/note-format.md` names every field, the bytes
   the signature covers and the rule for new fields.

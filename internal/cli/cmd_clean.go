@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"go.klarlabs.de/warden/internal/infrastructure/buildcache"
+	"go.klarlabs.de/warden/internal/infrastructure/runhistory"
 	"go.klarlabs.de/warden/internal/infrastructure/steplogs"
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
 )
@@ -54,6 +55,11 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 	}
 	if c := cleanStepLogs(gitDir, dir, stdout, stderr); code == 0 {
 		code = c
+	}
+	if removed, err := runhistory.Clean(gitDir); err != nil {
+		code = fail(stderr, fmt.Errorf("run history: %w", err))
+	} else if removed {
+		_, _ = fmt.Fprintf(stdout, "removed run history %s\n", runhistory.Path(gitDir))
 	}
 	if *legacy {
 		if c := cleanLegacyContainers(stdout, stderr); code == 0 {

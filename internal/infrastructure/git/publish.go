@@ -587,6 +587,9 @@ func (r *Repo) CommitsSince(ref, adoptionSHA string) ([]string, error) {
 	return splitLines(out), nil
 }
 
+// IndexTree returns the tree of what is staged.
+func (r *Repo) IndexTree() (string, error) { return r.run("write-tree") }
+
 // TreeSHA returns a commit's tree object SHA — its content fingerprint,
 // independent of history or commit metadata. Two commits with the same TreeSHA
 // have byte-identical working trees, which is what lets a squash-merge commit be

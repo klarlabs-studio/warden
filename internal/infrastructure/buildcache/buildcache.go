@@ -26,6 +26,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.klarlabs.de/warden/internal/infrastructure/filelock"
 )
 
 // EnvMax names the environment variable that overrides the bound. An
@@ -196,14 +198,14 @@ func removeExclusive(dir string) (Eviction, error) {
 		return Eviction{}, err
 	}
 	defer func() { _ = f.Close() }()
-	acquired, err := tryLockExclusive(f)
+	acquired, err := filelock.TryExclusive(f)
 	if err != nil {
 		return Eviction{}, err
 	}
 	if !acquired {
 		return Eviction{Busy: true}, nil
 	}
-	defer func() { _ = unlock(f) }()
+	defer func() { _ = filelock.Unlock(f) }()
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return Eviction{}, nil
 	}
@@ -222,14 +224,14 @@ func Exclusive(dir string, fn func() error) (busy bool, err error) {
 		return false, err
 	}
 	defer func() { _ = f.Close() }()
-	acquired, err := tryLockExclusive(f)
+	acquired, err := filelock.TryExclusive(f)
 	if err != nil {
 		return false, err
 	}
 	if !acquired {
 		return true, nil
 	}
-	defer func() { _ = unlock(f) }()
+	defer func() { _ = filelock.Unlock(f) }()
 	return false, fn()
 }
 
@@ -240,12 +242,12 @@ func Share(dir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := lockShared(f); err != nil {
+	if err := filelock.Shared(f); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
 	return func() {
-		_ = unlock(f)
+		_ = filelock.Unlock(f)
 		_ = f.Close()
 	}, nil
 }

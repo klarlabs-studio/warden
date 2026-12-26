@@ -228,6 +228,11 @@ Until these hold, coverage numbers overstate.
 One JSON line per run, appended to `.git/warden/metrics.jsonl` in the
 repository's Git directory. It is never committed and never sent anywhere.
 
+*Built in #562, in a smaller form: `history.jsonl` and `warden report`. It holds
+no commit, remote, exit code, machine load or `invoker`; see
+[ADR 0022](adr/0022-a-local-history-of-gate-runs.md). It is on by default
+(D5).*
+
 | Field | Purpose |
 |---|---|
 | `schema`, `warden_version`, `run_id`, `hook`, `started_at` | Identity |
@@ -335,5 +340,5 @@ P2 latency data. Chaining an existing prek shim is P1 step 3.
 | D2 | Disclosure of the open gate defects in this public repository: private security advisories, or public issues? | **Private GitHub security advisories**, published with each fix release. |
 | D3 | Should `init` offer to chain foreign hooks (prek, pre-commit, Lefthook, Git LFS), or keep refusing? | **Offer it, opt-in.** Refusing is safe but is the main adoption blocker, and Git LFS repositories cannot adopt without it. **Decided 2026-12-26**: opt-in, as `--keep-existing` ([ADR 0021](adr/0021-run-next-to-an-existing-hook.md)). |
 | D4 | Should the default pre-push sequence keep built-in `review`/`intent`/`document` agent steps and the `credentials` detector? | **Remove them from the defaults** and keep them as recipes. Priority 5 says Warden orchestrates checks and does not perform them. Behaviour change: next minor, with a CHANGELOG "Changed" entry. **Decided in part (owner, 2026-12-25, #561):** the agent steps leave the defaults. Whether `credentials` leaves too is still open; until then it stays. |
-| D5 | Should the P2 metrics log be on by default (local only), or opt-in? | **On by default.** It is local, never transmitted, kept in `.git/` and bounded in size, and it is needed for an honest corpus. |
+| D5 | Should the P2 metrics log be on by default (local only), or opt-in? | **Decided 2026-12-26: on by default** ([ADR 0022](adr/0022-a-local-history-of-gate-runs.md)). It is local, never transmitted, kept in `.git/` and bounded in size, and it is needed for an honest corpus. |
 | D6 | Order: P1 first step versus the P2 prerequisites (outcome truthfulness, remote targeting)? | **Do both in parallel.** The prek import is small and isolated. The truthfulness fixes gate the measurement and the public claim. |
