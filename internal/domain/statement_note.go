@@ -40,10 +40,20 @@ func (n *StatementNote) Confirm(tree string, now time.Time) {
 	}
 	n.confirmed = true
 	switch p := n.Provenance; {
-	case tree == "" || p.Tree != tree:
+	case tree == "":
+		n.refusal = refused(RefusedTree, "commit %s is not in this repository, so nothing but the note names its tree", n.commit)
+	case p.Tree != tree:
 		n.refusal = refused(RefusedTree, "the note names tree %s, which is not the commit's", p.Tree)
 	case p.FinishedAt.After(now.Add(StatementClockSkew)):
 		n.refusal = refused(RefusedFuture, "the run ended at %s, in the future", p.FinishedAt.Format(time.RFC3339))
+	}
+}
+
+// ConfirmOriginal refuses a re-attested note whose original, confirmed by
+// itself, is refused.
+func (n *StatementNote) ConfirmOriginal(original *StatementNote) {
+	if err := original.Refusal(); n.refusal == nil && err != nil {
+		n.refusal = refused(RefusedTree, "the original: %v", err)
 	}
 }
 

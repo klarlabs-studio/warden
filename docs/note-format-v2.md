@@ -112,6 +112,11 @@ is inside it. warden accepts it only if all of this holds:
 
 1. `reattested.original` is the original note, complete. It is checked by itself
    as above, by the same pinned keys, for the commit `reattested.from`.
+   That includes the tree git has for `reattested.from`. After a squash merge a
+   fresh clone does not have that commit. **Refuse the note until it is there**:
+   without it, the tree is only what the note says. warden keeps the commit at
+   the remote as `refs/warden/attested/<commit>`, so it can be fetched. Format 1
+   has the same rule.
 2. The original is of the kind `gate`. An original that is itself re-attested is
    refused: there is one level only.
 3. `tree`, `policy.digest` and the whole of `runner` are the same in both, and

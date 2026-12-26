@@ -176,7 +176,14 @@ func (s *RunScope) Label() string {
 // public key or a fingerprint in either scheme's encoding (an ed25519
 // fingerprint from `warden key show`, or an SSH key or SHA256 fingerprint off
 // a forge). It checks identity only: the caller checks the signature verifies.
+//
+// A format 2 note that only relocates an original says nothing of its own, so
+// its signer cannot vouch for it: the original has to be signed by one of keys
+// as well.
 func (r RunRecord) SignedByAny(keys []string) bool {
+	if orig := r.CarriedOriginal; r.Statement != nil && orig != nil && r.IsPlainReattest() && !orig.SignedValidlyByAny(keys) {
+		return false
+	}
 	fp := r.SignerFingerprint()
 	for _, k := range keys {
 		if k == "" {

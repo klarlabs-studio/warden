@@ -456,6 +456,9 @@ func (r *Repo) decodeNote(content []byte) (*domain.RunRecord, error) {
 		}
 		one.Statement.Confirm(tree, time.Now())
 	}
+	if rec.CarriedOriginal != nil {
+		rec.Statement.ConfirmOriginal(rec.CarriedOriginal.Statement)
+	}
 	return rec, nil
 }
 

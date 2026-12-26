@@ -142,6 +142,10 @@ func TestStatementReattested(t *testing.T) {
 		// With nothing to run again the note only points to the original, so
 		// who wrote it does not matter (ADR 0011).
 		{name: "only relocated", config: onlyTreeScoped, want: sound},
+		{name: "only relocated, by a trusted key", config: onlyTreeScoped, want: sound, change: func(_ *recheckFixture, n *note) { n.outerSigner = "trusted" }},
+		{name: "only relocated, by a trusted key, the original by a key nobody trusts", config: onlyTreeScoped, want: refused, change: func(_ *recheckFixture, n *note) {
+			n.outerSigner, n.origSigner = "trusted", "stranger"
+		}},
 		{name: "nothing ran again although something had to", want: refused, change: func(_ *recheckFixture, n *note) { pred(n.outer)["steps"] = []any{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,10 +160,11 @@ func TestStatementReattested(t *testing.T) {
 				outer: statement2(f.c, tree, step2("commit-msg", true)),
 			}
 			pred(n.outer)["kind"], pred(n.outer)["diffBase"] = "reattested", f.base
-			if tc.name == "only relocated" {
+			if strings.HasPrefix(tc.name, "only relocated") {
 				pred(n.orig)["steps"], pred(n.outer)["steps"] = []any{step2("test", false)}, []any{}
 				n.outerSigner = "stranger"
-			} else if tc.change != nil {
+			}
+			if tc.change != nil {
 				tc.change(f, &n)
 			}
 			var original any = seal(t, n.orig, n.origSigner)
