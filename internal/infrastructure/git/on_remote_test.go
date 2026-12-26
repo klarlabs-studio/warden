@@ -6,8 +6,13 @@ import (
 )
 
 func TestOnRemoteBranch(t *testing.T) {
-	bare, a, b, mine, theirs := twoWriters(t)
-	base := gitRev(t, a.Dir, "HEAD~1")
+	bare, a, b, _, _ := twoWriters(t)
+	// A clone checks main out only where git's default branch is main too.
+	for _, r := range []*Repo{a, b} {
+		gitRun(t, r.Dir, "checkout", "-q", "-B", "work", "origin/main")
+		gitRun(t, r.Dir, "commit", "--allow-empty", "--no-verify", "-m", "work in "+r.Dir)
+	}
+	base, mine, theirs := gitRev(t, a.Dir, "origin/main"), gitRev(t, a.Dir, "HEAD"), gitRev(t, b.Dir, "HEAD")
 	check := func(what, commit string, want bool) {
 		t.Helper()
 		got, err := a.OnRemoteBranch(context.Background(), "origin", commit)
