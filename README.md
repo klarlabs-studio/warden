@@ -862,6 +862,24 @@ declaration order); step `add`/`skip` are unioned. `warden policy explain`
 prints the result — the intended mitigation for a rule that misconfigures the
 gate — including a `schedule:` line that shows exactly which steps run at once.
 
+### A step without a command
+
+`lint` and `test` run the command you set under `commands:`. **Without one the
+step passes and checks nothing.** That is on purpose: a project can start with
+warden before it has written every command. The same holds for `intent`, `review`
+and `document` without an agent or a command.
+
+A run says so (`lint: skipped, no command configured`), and so do `warden status`
+and `warden steps list`:
+
+```
+  lint           (built-in; no command, skipped)
+```
+
+The [profiles](#compliance-profiles) `standard` and `strict` refuse a
+configuration that lacks the command of a step they require. A custom step without
+a command or program, `security-scan` included, always stops the gate.
+
 ### Compliance profiles
 
 `profile: permissive|standard|strict` names a built-in set of defaults and
@@ -1716,18 +1734,25 @@ hold` creates the file and holds until its stdin closes. warden then runs the
 steps itself, and afterwards closes that stdin, so the helper and your
 program end and the slot is free again.
 
-**The gate always runs, and its result is always its own.**
+**A queue that ends without letting its command run stops the push.** No step
+starts, no note is written, and the exit code is `75`, "try again":
 
 ```
-warden: gate prefix failed (exit 3), running the gate without it
-warden: gate prefix ended before the gate finished (exit 137); the gate's result is its own
+warden: gate prefix ended (exit 3) before it let the gate run; no gate ran, push again. If it ends like this every time, repair the program or take out pre_push_prefix in ~/.config/warden/config.yaml
 ```
 
-- A program that isn't found, refuses, times out or exits without letting
-  its command run is one line, and the gate runs without it.
+- That holds for every exit status and signal, for a program that may not be
+  run, and for one that cannot start `warden hold`.
+- **A program that isn't installed** is one line, and the gate runs without it:
+  `warden: gate prefix failed (queue-tool: not found), running the gate without it`.
+- **Once your program let its command run, the gate is admitted** and its result
+  is its own, even if the program ends early:
+  `warden: gate prefix ended before the gate finished (exit 137); the gate's result is its own`.
 - A ready file that isn't the helper's (a symlink, another owner's file) never
   admits the gate. The helper will not create its file over it and exits
-  with an error; once your program ends, the gate runs without it.
+  with an error; once your program ends, the push stops.
+- **To push while the queue is broken,** take `pre_push_prefix` out of
+  `config.yaml`; the gate then runs at once.
 - warden sets no timeout of its own on the wait: your program's limit
   decides. Ctrl-C ends your program and the helper, and no gate runs.
 - The wait is shown apart from validation, and is in `--timings-json` as
@@ -1740,30 +1765,23 @@ warden: step timings (validation 1m3s)
 
 **A wait the queue cancels.** Many queue programs let an operator cancel a
 waiting entry, to let an urgent job go first, and then exit with a status
-of their own. Without more, warden takes that as a failed prefix and runs the
-gate at once, outside the queue: the opposite of what the cancel was for.
-Name the statuses that mean "cancelled" (your program's documentation lists
-them):
+of their own. The push stops then too. If you name the statuses that mean
+"cancelled" (your program's documentation lists them), warden says that it was
+cancelled, and not that your program may be broken:
 
 ```yaml
 pre_push_prefix: [queue-tool, wait, --]
 pre_push_prefix_cancel_exits: [9]
 ```
 
-If the prefix ends with a listed status **before** it let its command run,
-no step starts, no note is written, and the push fails, as Ctrl-C would end
-it:
-
 ```
 warden: gate prefix cancelled (exit 9); no gate ran, push again to requeue
 ```
 
 - Push again to queue again.
-- Only a plain exit status counts. A prefix killed by a signal, and every
-  status you did not list, still runs the gate without the prefix.
-- Once the prefix let its command run, the gate is admitted. A listed status
-  after that, even one that comes before warden looked, is the prefix's end,
-  not a cancel: the gate runs and its result is its own.
+- **Before 0.55 the list was needed:** a status you did not list, and a signal,
+  ran the gate at once, without the queue. Keep it while an older warden is on
+  the machine.
 - Whole numbers from 1 to 255. Anything else makes warden refuse the file,
   and the gate runs without the prefix, saying why. Like `pre_push_prefix`,
   the key is yours only: in `.warden.yaml` it is ignored with one notice.
@@ -2064,7 +2082,7 @@ ready", so a retry wrapper can tell them apart without parsing prose:
 | `2` | usage error | no |
 | `3` | **passed**, and *warden* performed the push (see below) | no — you're done |
 | `4` | checks passed, but provenance publication is incomplete; also a gate started [by hand](#running-the-gate-by-hand) without a terminal, and a push whose list of refs did not reach warden | repair notes; inspect `push_performed` before retrying a branch push |
-| `75` | a step couldn't run: another process holds its lock (`EX_TEMPFAIL`) | **yes**, later |
+| `75` | a step couldn't run: another process holds its lock (`EX_TEMPFAIL`); or your [queue](#waiting-for-a-queue-before-the-gates-steps-pre_push_prefix) ended without letting the gate run | **yes**, later |
 | `78` | a step couldn't run: its toolchain/deps aren't installed (`EX_CONFIG`) | no — run the remediation |
 
 A passing pre-push usually exits `0`. It exits `3` in the one case where warden

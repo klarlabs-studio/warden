@@ -6,6 +6,30 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A queue that ends without letting the gate run now stops the push** (#572).
+  This only concerns you if you set `pre_push_prefix`. A cancelled, killed or
+  broken queue used to start the gate at once, on a machine that was already
+  busy, unless you had listed its exit status in
+  `pre_push_prefix_cancel_exits`. Now no gate runs, and warden exits with `75`,
+  "try again", and names the setting. A queue program that is not installed is
+  a notice as before, and the gate runs.
+
+  One case stays as it was: if warden cannot use your `config.yaml`, for example
+  because of a key it does not know, it says why and runs the gate without the
+  queue (#577).
+
+  **Upgrade note.** A queue that ends early every time, for example at its own
+  time limit, now stops every push. Repair it, or take `pre_push_prefix` out of
+  `config.yaml`. A script that starts `warden run pre-push` gets `75` for a
+  cancelled wait, where it got `1` before.
+
+- **`warden status` and `warden steps list` say which steps have nothing to
+  run** (#567): `lint (built-in; no command, skipped)`. Such a step passes and
+  checks nothing, and both commands listed it like any other step. The README
+  explains it now. What a gate runs has not changed.
+
 ## [0.54.1] - 2026-12-26
 
 v0.54.1 repairs the hooks of a clone that has no warden on `PATH`. They

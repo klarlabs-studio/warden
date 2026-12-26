@@ -134,3 +134,29 @@ func TestCompareToReference_ASkippedStepIsNotExtra(t *testing.T) {
 		t.Errorf("extra by name = %v", byName.Extra)
 	}
 }
+
+// #567: only a built-in step whose skip the policy alone decides is named.
+func TestNothingToRun(t *testing.T) {
+	plain := ResolvedPolicy{Commands: map[string]string{"test": "true", "lint": " "}, Agents: map[StepName]string{StepIntent: "claude", StepDocument: "auto"}}
+	workspaces := ResolvedPolicy{Workspaces: &ResolvedWorkspaces{Steps: map[StepName]PerWorkspaceStep{StepLint: {Each: "true"}}}}
+	for _, tc := range []struct {
+		policy ResolvedPolicy
+		step   StepName
+		want   string
+	}{
+		{plain, StepTest, ""},
+		{plain, StepLint, "no command"},
+		{plain, StepReview, "no agent"},
+		{plain, StepIntent, ""},
+		{plain, StepDocument, "no agent"}, // "auto" starts no agent
+		{plain, StepRebase, ""},
+		{plain, StepCredentials, ""},
+		{plain, StepSecurityScan, ""}, // stops the gate instead
+		{workspaces, StepLint, ""},
+		{workspaces, StepTest, "no command"},
+	} {
+		if got := tc.policy.NothingToRun(tc.step); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.step, got, tc.want)
+		}
+	}
+}

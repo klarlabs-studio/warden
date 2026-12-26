@@ -5,6 +5,8 @@ package gateprefix
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +14,9 @@ import (
 	"go.klarlabs.de/warden/internal/application"
 )
 
-// #546: a prefix that ends with an exit status the user named as "cancelled",
-// before it admitted the gate, runs no gate. Every other end is today's
-// fail-open notice, and an admitted gate is a gate result whatever the
+// #572: a prefix that was started and ends before it admitted the gate runs no
+// gate, however it ends. An exit status the user named as "cancelled" (#546)
+// only changes the message. An admitted gate is a gate result whatever the
 // prefix's exit.
 
 func TestPrefix_ListedCancelExitRunsNoGate(t *testing.T) {
@@ -25,7 +27,7 @@ func TestPrefix_ListedCancelExitRunsNoGate(t *testing.T) {
 	if slot != nil {
 		t.Fatalf("a cancelled wait admitted the gate (notice %q)", slot.Notice())
 	}
-	if !errors.Is(err, application.ErrGateQueueCancelled) {
+	if !errors.Is(err, application.ErrGateQueueEnded) {
 		t.Fatalf("err = %v, want the cancellation", err)
 	}
 	want := "gate prefix cancelled (exit 9); no gate ran, push again to requeue"
@@ -34,28 +36,38 @@ func TestPrefix_ListedCancelExitRunsNoGate(t *testing.T) {
 	}
 }
 
-func TestPrefix_OtherExitsStayFailOpen(t *testing.T) {
+func TestPrefix_EveryOtherEndRunsNoGate(t *testing.T) {
 	dir := t.TempDir()
 	helper := fakeHelper(t, dir)
+	notExecutable := filepath.Join(dir, "not-executable")
+	if err := os.WriteFile(notExecutable, []byte("#!/bin/sh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
-		name   string
-		exit   string
-		cancel []int
+		name, prefix, how string
 	}{
-		{"an unlisted status", "exit 8\n", []int{9}},
-		{"no cancel statuses set", "exit 9\n", nil},
+		{"a failure", script(t, dir, "fails", "exit 8\n"), "exit 8"},
+		{"a success that ran nothing", script(t, dir, "nothing", "exit 0\n"), "exit 0"},
+		{"a listed number, but a signal", script(t, dir, "killed", "kill -9 $$\n"), "killed by SIGKILL"},
+		{"warden cannot be started", script(t, dir, "no-warden", "exec '"+dir+"/no-such-warden' \"$@\"\n"), "exit 12"}, // 126 or 127, by shell
+		{"a program without the right to run", notExecutable, "permission denied"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := newPrefix([]string{script(t, dir, "pre-"+strings.ReplaceAll(tc.name, " ", "-"), tc.exit)}, helper)
-			p.CancelExits = tc.cancel
+			p := newPrefix([]string{tc.prefix}, helper)
+			p.CancelExits = []int{9, 137}
+			p.Setting = "/home/me/config.yaml"
 			slot, err := p.Enter(context.Background(), "shop")
-			if err != nil {
-				t.Fatalf("err = %v; a prefix failure must not stop the gate", err)
+			if slot != nil || !errors.Is(err, application.ErrGateQueueEnded) {
+				t.Fatalf("slot %v, err %v; want no gate", slot, err)
 			}
-			if n := slot.Notice(); !strings.HasPrefix(n, "gate prefix failed (exit ") || !strings.HasSuffix(n, "running the gate without it") {
-				t.Errorf("notice %q, want today's fail-open notice", n)
+			for _, want := range []string{tc.how, "no gate ran", "push again", "pre_push_prefix in /home/me/config.yaml"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("message lacks %q: %s", want, err)
+				}
 			}
-			_ = slot.Release()
+			if strings.Contains(err.Error(), "cancelled") {
+				t.Errorf("nobody cancelled it: %s", err)
+			}
 		})
 	}
 }
@@ -98,20 +110,5 @@ exit 9
 	}
 	if n := slot.Release(); n != "gate prefix ended with exit 9; the gate's result is its own" {
 		t.Errorf("release notice %q", n)
-	}
-}
-
-// A signal is not an exit status: a prefix killed by one is never read as
-// cancelled, whatever number the user listed.
-func TestPrefix_KilledPrefixIsNotACancel(t *testing.T) {
-	dir := t.TempDir()
-	p := newPrefix([]string{script(t, dir, "killed", "kill -9 $$\n")}, fakeHelper(t, dir))
-	p.CancelExits = []int{9, 137}
-	slot, err := p.Enter(context.Background(), "shop")
-	if err != nil {
-		t.Fatalf("err = %v; a killed prefix stays fail-open", err)
-	}
-	if n := slot.Notice(); !strings.Contains(n, "killed by") {
-		t.Errorf("notice %q", n)
 	}
 }

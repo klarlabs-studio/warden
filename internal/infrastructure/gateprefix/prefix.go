@@ -9,9 +9,13 @@
 // where <file> is a fresh path in a directory only this user can read. The
 // helper writes the file and holds until its stdin closes. When warden sees
 // the file it runs the gate's steps itself; afterwards it closes the helper's
-// stdin, the helper exits and the prefix ends. So whatever the prefix does,
-// the gate runs and its result is its own: a prefix that fails, refuses or is
-// missing is one notice, and the gate runs without it.
+// stdin, the helper exits and the prefix ends.
+//
+// A prefix that is not installed is one notice, and the gate runs without it.
+// One that was started and ends before the helper wrote the file runs no gate
+// (#572): whoever set up a queue wants its turn kept, and a stopped push can
+// be repeated. Once the gate is admitted its result is its own, whatever the
+// prefix does.
 package gateprefix
 
 import (
@@ -51,10 +55,12 @@ type Prefix struct {
 	// Poll is how often the ready file is looked for.
 	Poll time.Duration
 	// CancelExits are the prefix's exit statuses that mean the wait was
-	// cancelled from the queue's side (#546), named by the user. A prefix
-	// that ends with one before it admitted the gate runs no gate. Any other
-	// end keeps the fail-open notice.
+	// cancelled from the queue's side (#546), named by the user. No other end
+	// admits the gate either (#572); a listed one is only said as a cancel.
 	CancelExits []int
+	// Setting is the file that names the prefix, for the message of a prefix
+	// that ends without admitting the gate.
+	Setting string
 }
 
 // ownerOK reports whether a ready file belongs to this user. A file of
@@ -62,10 +68,11 @@ type Prefix struct {
 // other owner, which it cannot be.
 var ownerOK = ownedByMe
 
-// Enter starts the prefix and waits until it admits the gate or ends. Only a
-// cancelled ctx is an error: the prefix and the helper are then ended, and no
-// gate may run. There is no timeout of warden's own: a long wait is the
-// point, and the prefix's own limit decides.
+// Enter starts the prefix and waits until it admits the gate or ends. It is an
+// error, and no gate may run, when ctx is cancelled (the prefix and the helper
+// are then ended) and when a prefix that is installed cannot be started or
+// ends first. There is no timeout of warden's own: a long wait is the point,
+// and the prefix's own limit decides.
 func (p *Prefix) Enter(ctx context.Context, repo string) (application.GateSlot, error) {
 	if len(p.Args) == 0 {
 		return &slotState{}, nil
@@ -91,7 +98,10 @@ func (p *Prefix) Enter(ctx context.Context, repo string) (application.GateSlot, 
 	cmd.WaitDelay = p.grace()
 	if err := cmd.Start(); err != nil {
 		_ = os.RemoveAll(dir)
-		return failed(startError(argv[0], err)), nil
+		if notInstalled(err) {
+			return failed(argv[0] + ": not found"), nil
+		}
+		return nil, p.ended(err)
 	}
 	s := &slotState{dir: dir, cmd: cmd, stdin: stdin, done: make(chan struct{}), grace: p.grace()}
 	go func() {
@@ -114,16 +124,18 @@ func (p *Prefix) Enter(ctx context.Context, repo string) (application.GateSlot, 
 				return s, nil
 			}
 			s.cleanup()
-			if p.cancelled(s.exitErr) {
-				return nil, &application.GateQueueCancelled{How: exitText(s.exitErr)}
-			}
-			return failed(exitText(s.exitErr)), nil
+			return nil, p.ended(s.exitErr)
 		case <-tick.C:
 			if ready(file) {
 				return s, nil
 			}
 		}
 	}
+}
+
+// ended is a prefix that did not admit the gate, as the error that stops it.
+func (p *Prefix) ended(err error) error {
+	return &application.GateQueueEnded{How: exitText(err), Cancelled: p.cancelled(err), Setting: p.Setting}
 }
 
 // cancelled reports whether a prefix's end is one of the exit statuses the
@@ -198,7 +210,7 @@ type slotState struct {
 	released bool
 }
 
-// failed is the slot of a prefix that did not admit the gate: the notice
+// failed is the slot of a prefix that could not be tried at all: the notice
 // says so, and the gate runs without it.
 func failed(why string) *slotState {
 	return &slotState{notice: "gate prefix failed (" + why + "), running the gate without it"}
@@ -275,12 +287,10 @@ func exitText(err error) string {
 	return err.Error()
 }
 
-// startError says why a prefix could not start, naming the program.
-func startError(program string, err error) string {
-	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
-		return program + ": not found"
-	}
-	return err.Error()
+// notInstalled reports whether a prefix did not start because there is no such
+// program.
+func notInstalled(err error) bool {
+	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist)
 }
 
 // Unusable is a gate prefix that is configured but cannot be used, such as a

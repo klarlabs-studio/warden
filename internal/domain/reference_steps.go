@@ -106,3 +106,23 @@ func (p ResolvedPolicy) ConfiguredToExecute(s StepName) bool {
 		return true
 	}
 }
+
+// NothingToRun names why step s passes as skipped under p at every run (#567):
+// a built-in step without its command, an agent step without an agent. It is
+// empty for a step with something to run, and where only the run can tell:
+// rebase and per-workspace steps. A custom step is never skipped; without a
+// command or binary it stops the gate.
+func (p ResolvedPolicy) NothingToRun(s StepName) string {
+	if s == StepRebase || !s.IsBuiltin() || p.ConfiguredToExecute(s) {
+		return ""
+	}
+	if p.Workspaces != nil {
+		if _, ok := p.Workspaces.Steps[s]; ok {
+			return ""
+		}
+	}
+	if s.IsAgentStep() {
+		return "no agent"
+	}
+	return "no command"
+}

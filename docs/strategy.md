@@ -168,7 +168,7 @@ capabilities; the status column says how far each one has been checked.
 |---|---|---|---|
 | pre-commit/pre-commit#1564 | Hook speed: skip the before/after diff via a read-only flag | Disposable worktree per step (ADR 0001). `writes:` marks tree-writers, so read-only steps batch in parallel. The Husky bridge compares tree hashes instead of diffing. | present; parity measured n = 1 |
 | pre-commit/pre-commit#3162 | Install Rust tools with `--locked` | None: environments are delegated. The note records lockfile hashes (`sbom: go.mod sha256:…`). | gap; out of scope (hook manager's job) |
-| j178/prek#2997 | Lock hook environments (`prek.lock`) | The note could bind the hook config and lock digests to the record, proving *which* hook versions passed | missing; natural fit |
+| j178/prek#2997 | Lock hook environments (`prek.lock`) | The note is bound to a commit, and the commit holds the hook configuration with each `rev`, and the lock file if it is tracked. That already names the *configured* versions; a digest in the note would add nothing. Which hooks ran is not recorded (#566, below) | configured versions: present; hooks that ran: not claimed |
 | j178/prek#1238 | Remote / shared configuration | `extends:` (a local path) | partial; no remote, pinned base |
 | evilmartians/lefthook#1647 | Pre-commit fixes on partially staged files | Validates exactly the staged snapshot; unstaged edits are never seen | proven (opposite trade-off: no auto-fix) |
 | evilmartians/lefthook#832 | Apply a hook to all repositories | `extends:` plus `fleet status` across a directory of repositories | partial; per-repo `init` still required |
@@ -187,9 +187,10 @@ Signals for Warden's direction:
    Husky#1520 and Husky#1431 are all about hook installation and ownership.
    Warden's main friction point is the same: `init` refusing foreign hooks.
 2. **Users want proof of which versions ran.** prek#2997 and pre-commit#3162
-   ask for locked, reproducible environments. Warden can attest to the hook
-   config and lock digests that actually passed, without re-implementing
-   provisioning.
+   ask for locked, reproducible environments. A note names the commit, and
+   with it the hook configuration and a tracked lock file that were in force,
+   without re-implementing provisioning. It does not say which hooks ran; see
+   the correction under the first step for P1.
 3. **Attestation tools struggle at the PR and repository edge.** Chainloop#3265
    and gittuf#1222 sit there. Warden's commit-bound span model already
    addresses part of it.
@@ -326,8 +327,16 @@ that cannot run on a prek-only machine. The change is local to
 3. Keep lifting local system test hooks into `test`, for both formats.
 4. Add tests: table-driven unit tests over both formats, plus one e2e
    scenario. It imports, inits, commits with only prek on `PATH`, and asserts
-   that the **note lists the hook ids that ran**, not merely exit 0. (#558
-   makes a run without any hook fail; the ids in the note are #566.)
+   that a run without any hook fails, not merely exit 0. (Built in #558.)
+
+   **Corrected 2026-12-26 (#566):** this asked for a note that lists the hook
+   ids that ran. warden will not write that. It could learn them only from the
+   text the tool prints, and a hook can print a line that looks the same, so
+   the note would claim something warden did not observe. prek 0.6.2, pre-commit
+   4.7.0 and Lefthook 2.3.3 offer no other output. Which hooks were *configured*
+   is provable without it: the commit holds the configuration. A list in the note
+   is worth another look when a tool reports its hooks in a way that a hook
+   cannot imitate.
 
 **Not in this step.** Staged-only runs (`run` without `--all-files`) wait for
 P2 latency data. Chaining an existing prek shim is P1 step 3.

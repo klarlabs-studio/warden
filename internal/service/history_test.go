@@ -76,7 +76,8 @@ func TestHistoryResult(t *testing.T) {
 		"failed":       {res: application.RunResult{Outcome: domain.OutcomeFailed}, want: domain.HistoryFail},
 		"missing tool": {res: application.RunResult{Outcome: domain.OutcomeFailed, Blocker: domain.BlockerEnvironment}, want: domain.HistoryEnvironment},
 		"error":        {err: errors.New("x"), want: domain.HistoryError},
-		"queue ended":  {err: &application.GateQueueCancelled{}, want: domain.HistoryInterrupted},
+		"queue cancel": {err: &application.GateQueueEnded{Cancelled: true}, want: domain.HistoryInterrupted},
+		"queue broken": {err: &application.GateQueueEnded{}, want: domain.HistoryEnvironment},
 		"interrupted":  {ctx: ctx, res: application.RunResult{Outcome: domain.OutcomeFailed}, want: domain.HistoryInterrupted},
 	} {
 		if tc.ctx == nil {
