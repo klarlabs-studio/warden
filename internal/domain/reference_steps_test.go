@@ -54,7 +54,7 @@ func TestCompareToReference_ByName(t *testing.T) {
 // execute for it (a command, an agent), and named as listed but skipped. A
 // step the reference would skip too (no command, no agent, or rebase, whose
 // work depends on the repository) is not missing. Unobserved counts as
-// skipped; cached, predicted and advisory as run.
+// skipped; cached and predicted as run.
 func TestCompareToReference_WithOutcomes(t *testing.T) {
 	ran := []StepName{"rebase", "lint", "unit", "review"}
 	for name, tc := range map[string]struct {
@@ -74,8 +74,8 @@ func TestCompareToReference_WithOutcomes(t *testing.T) {
 		"unobserved counts as skipped": {
 			map[StepName]StepOutcome{"rebase": StepExecuted, "lint": StepExecuted, "review": StepExecuted},
 			[]StepName{"unit"}, []StepName{"unit"}},
-		"cached, predicted and advisory count as run": {
-			map[StepName]StepOutcome{"rebase": StepExecuted, "lint": StepCached, "unit": StepPredicted, "review": StepAdvisory}, nil, nil},
+		"cached and predicted count as run": {
+			map[StepName]StepOutcome{"rebase": StepExecuted, "lint": StepCached, "unit": StepPredicted, "review": StepExecuted}, nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := CompareToReference(refPolicy(), note(ran, tc.outcomes))
@@ -158,5 +158,44 @@ func TestNothingToRun(t *testing.T) {
 		if got := tc.policy.NothingToRun(tc.step); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.step, got, tc.want)
 		}
+	}
+}
+
+// An advisory step may have failed, so it does not meet what the reference
+// requires. The evidence says so in every note, with outcomes or without.
+func TestCompareToReference_AnAdvisoryStepMeetsNoRequirement(t *testing.T) {
+	ran := []StepName{"lint", "unit"}
+	for name, tc := range map[string]struct {
+		change  func(*ResolvedPolicy)
+		missing []StepName
+	}{
+		"the reference requires it":         {func(*ResolvedPolicy) {}, []StepName{"unit"}},
+		"the reference has it advisory too": {func(p *ResolvedPolicy) { p.AdvisorySteps = map[StepName]bool{"unit": true} }, nil},
+		"the reference does not have it":    {func(p *ResolvedPolicy) { p.Steps = []StepName{"lint"} }, nil},
+		"the reference runs it by workspace": {func(p *ResolvedPolicy) {
+			p.Workspaces = &ResolvedWorkspaces{Steps: map[StepName]PerWorkspaceStep{"unit": {}}}
+		}, []StepName{"unit"}},
+	} {
+		ref := refPolicy()
+		ref.Steps = ran
+		tc.change(&ref)
+		for _, recorded := range []bool{false, true} {
+			rec := note(ran, nil)
+			if recorded {
+				rec = note(ran, map[StepName]StepOutcome{"lint": StepExecuted, "unit": StepAdvisory})
+			}
+			rec.Evidence = []EvidenceEntry{{Kind: "lint.pass"}, {Kind: "unit.advisory"}}
+			got := CompareToReference(ref, rec)
+			if !reflect.DeepEqual(got.Missing, tc.missing) || !reflect.DeepEqual(got.ListedButAdvisory, tc.missing) || got.ListedButSkipped != nil {
+				t.Errorf("%s, outcomes recorded %v: %+v, want %v", name, recorded, got, tc.missing)
+			}
+		}
+	}
+	// The reference has no command for lint: it would skip the step itself.
+	ref := ResolvedPolicy{Steps: []StepName{"lint"}}
+	rec := note([]StepName{"lint"}, nil)
+	rec.Evidence = []EvidenceEntry{{Kind: "lint.advisory"}}
+	if got := CompareToReference(ref, rec); got.Missing != nil {
+		t.Errorf("the reference has nothing to run for lint: %+v", got)
 	}
 }

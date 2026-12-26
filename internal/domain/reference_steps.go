@@ -32,7 +32,10 @@ type ReferenceComparison struct {
 	// note's steps the reference does not have, in the note's order.
 	Missing          []StepName `json:"-"`
 	ListedButSkipped []StepName `json:"listed_but_skipped,omitempty"`
-	Extra            []StepName `json:"-"`
+	// ListedButAdvisory are those of Missing that ran as an advisory step:
+	// the note does not say how they ended, so they meet no requirement.
+	ListedButAdvisory []StepName `json:"listed_but_advisory,omitempty"`
+	Extra             []StepName `json:"-"`
 }
 
 // CompareToReference names the steps the reference policy runs that the note
@@ -42,15 +45,21 @@ type ReferenceComparison struct {
 // has no observed outcome, did not run: it counts as missing when the
 // reference has something to execute for it (ConfiguredToExecute), so a skip
 // the reference would make too (no command, no agent, rebase with nothing to
-// rebase onto) is not named. Cached, predicted and advisory steps ran, or
-// were satisfied by a pass that ran; an advisory step's exit is not in the
-// note, so whether it failed is not compared. A note without outcomes is
-// compared by name.
+// rebase onto) is not named. Cached and predicted steps were satisfied by a
+// pass that ran. A step that was advisory in the note may have failed, and the
+// note does not say: it counts as missing, unless the reference has it as
+// advisory too or has nothing to run for it. Apart from that, a note without
+// outcomes is compared by name.
 func CompareToReference(ref ResolvedPolicy, rec RunRecord) ReferenceComparison {
 	out := ReferenceComparison{OutcomesRecorded: rec.StepOutcomes != nil}
 	for _, s := range ref.Steps {
 		if !slices.Contains(rec.StepsRun, s) {
 			out.Missing = append(out.Missing, s)
+			continue
+		}
+		if rec.wasAdvisory(s) && !ref.AdvisorySteps[s] && ref.NothingToRun(s) == "" {
+			out.Missing = append(out.Missing, s)
+			out.ListedButAdvisory = append(out.ListedButAdvisory, s)
 			continue
 		}
 		if !out.OutcomesRecorded {
@@ -76,6 +85,14 @@ func CompareToReference(ref ResolvedPolicy, rec RunRecord) ReferenceComparison {
 		out.Extra = append(out.Extra, s)
 	}
 	return out
+}
+
+// wasAdvisory reports whether step s ran as an advisory step. Its evidence says
+// so in every note since advisory steps exist, with outcomes or without.
+func (r RunRecord) wasAdvisory(s StepName) bool {
+	kind := string(s) + "." + string(StepAdvisory)
+	return r.StepOutcomes[s].Outcome == StepAdvisory ||
+		slices.ContainsFunc(r.Evidence, func(e EvidenceEntry) bool { return e.Kind == kind })
 }
 
 // ConfiguredToExecute reports whether the policy alone gives step s something

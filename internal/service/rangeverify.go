@@ -76,7 +76,9 @@ type RangeProfile struct {
 
 // RangeVerifyResult is the per-commit outcome of a `base..head` gate.
 type RangeVerifyResult struct {
-	Base    string
+	Base string
+	// BaseRef is the base as the caller named it, for messages.
+	BaseRef string
 	Head    string
 	Commits []domain.CommitVerdict
 	// Effective is the options actually enforced, with TrustedKeys resolved from
@@ -184,7 +186,7 @@ func (s *Service) VerifyRange(base, head string, opts RangeVerifyOptions) (Range
 		return RangeVerifyResult{}, fmt.Errorf("walk %s..%s: %w", base, head, err)
 	}
 
-	res := RangeVerifyResult{Base: baseSHA, Head: headSHA, Effective: opts, RosterFromBase: rosterFromBase, Profiles: profiles}
+	res := RangeVerifyResult{Base: baseSHA, BaseRef: base, Head: headSHA, Effective: opts, RosterFromBase: rosterFromBase, Profiles: profiles}
 	for _, sha := range shas {
 		res.Commits = append(res.Commits, s.gateVerdict(sha, opts, profiles))
 	}
@@ -498,6 +500,7 @@ func (s *Service) withReferenceSteps(v domain.CommitVerdict, rec *domain.RunReco
 	}
 	cmp := domain.CompareToReference(policy, *rec)
 	v.ReferenceMissing, v.ReferenceSkipped, v.ReferenceExtra = cmp.Missing, cmp.ListedButSkipped, cmp.Extra
+	v.ReferenceAdvisory = cmp.ListedButAdvisory
 	recorded := cmp.OutcomesRecorded
 	v.ReferenceOutcomesRecorded = &recorded
 	if opts.RequireReferenceSteps && len(cmp.Missing) > 0 {

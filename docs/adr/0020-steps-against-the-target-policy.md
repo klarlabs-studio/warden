@@ -50,7 +50,8 @@ verify prints the reference it used, as ref and commit, for example `reference: 
   - `credentials` always.
 
   `rebase` and per-workspace steps are never missing for a skip: whether they do work depends on the repository and the change at run time, not on policy. A step the reference would skip too (no command, no agent) is not missing either.
-- `cached`, `predicted` and `advisory` outcomes count as run.
+- `cached` and `predicted` outcomes count as run.
+- A step that was **advisory** in the note is **missing**, unless the reference has it as advisory too or has nothing to run for it (amended 2026-12-26, see below). The note's evidence says `unit.advisory` with or without outcomes.
 - A note that records no outcomes is compared by name only, and verify says so: "outcomes not recorded: compared by step name only".
 - A step the note ran that the reference does not have is listed for information only (`extra`); where outcomes are recorded, a step the note listed but skipped is not one it ran and is not extra. In `--range` extra steps appear in `--json` only, and each compared commit says in text and JSON whether its outcomes were recorded.
 - A comparison that cannot be made changes no exit code without the flag. The cases: the reference does not resolve, its config does not load, or there is no merge base (a shallow clone, unrelated history). verify prints "no comparison: <reason>"; with `--require-reference-steps` it fails.
@@ -99,7 +100,24 @@ Failing is opt-in: `--require-reference-steps` turns any missing step, and a com
   - A caller that verifies only by exit code, without the flag, sees no change.
   - The reference's rules are matched by the change's **paths** (and its risk), not by a branch name: a note does not record the branch it was pushed from. A reference rule that matches only a branch does not apply, and a step it would skip can be named.
   - The comparison is by step **name** and recorded **outcome**. A step kept by name but changed in what it runs (`unit: "true"`) is not caught here; that is the commands digest's job, a separate question.
-  - An **advisory** step that failed is not caught. The note records that it ran as advisory, not how its command ended, so a step that is advisory on the branch but required in the target reads as run.
+
+## Amendment: an advisory step meets no requirement
+
+- **Decided by the owner on 2026-12-26, in 0.56.** Until then this was a known limit: a branch could list a required step under `advisory:`, let it fail, and pass `--require-reference-steps`.
+- **The target decides.** A step that is advisory on the target itself is not required, and passes as before.
+- **It fails at once,** without a release that only warns, and only under the flag. The report line without the flag names the step too.
+- **The message says what to do:** make it a normal step again, or change the rule on the target first.
+
+**Where an advisory step still counts as passed, and why:**
+
+| Where | Why |
+|---|---|
+| `verify` without `--against`, and `doctor` | there is no reference: the commit's own policy says the step may fail |
+| `verify --range` without the flag | it names the step and decides nothing, as for a dropped step |
+| the `warden-gate` action and the GitLab template | they do not pass the flag, so they do not fail for a dropped step either |
+| `attest --sign`, and the summary with `--predicate vsa` | both say what plain `verify` says. The full statement shows `unit.advisory` in its evidence; the summary has no place for steps |
+
+`--min-profile` is not in the table: a step that a profile requires cannot be advisory (ADR 0017).
 
 ## Golden-fleet scenarios (added with the code)
 

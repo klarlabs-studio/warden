@@ -14,6 +14,19 @@ All notable changes to warden are documented here. The format follows
   readers in `testdata/statement-v2`. What warden writes and accepts has not
   changed.
 
+### Changed
+
+- **`--require-reference-steps` refuses a step that the target branch requires
+  and the change made advisory.** A branch could list a step under `advisory:`,
+  let it fail and still pass `verify --against` and `verify --range` with this
+  flag. The message names the step and the branch, and says what to do. A step
+  that is advisory on the target branch itself passes as before (ADR 0020).
+
+  **Upgrade note.** This only concerns you if you use
+  `--require-reference-steps`. If verify now refuses a change, make the step a
+  normal one again, or make it advisory on the target branch first. Without the
+  flag, only the text of the report changes.
+
 ## [0.55.0] - 2026-12-26
 
 v0.55.0 makes a gate say more about what it did: which steps have nothing
