@@ -311,8 +311,7 @@ shadow plans but no completed-run measurement adapter.
 an in-repository `CI` run completes, it reads its retained original plan (when
 available) and compares nine
 exact job names against successful baseline run `39917037757` (the v0.45.0
-release PR). It can also backfill a completed run through `workflow_dispatch`
-on `main`. Fork runs are excluded. The collector has read-only repository and
+release PR). Fork runs are excluded. The collector has read-only repository and
 Actions permissions, executes tooling from the reviewed default-branch revision,
 and never executes candidate commands. Original-plan artifacts are consumed only
 as advisory JSON data; they cannot authorize a gate or a skip.

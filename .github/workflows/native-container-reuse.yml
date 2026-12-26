@@ -1,7 +1,6 @@
 name: Native container reuse integration
 
 on:
-  workflow_dispatch:
   # The gate runs the full test suite inside the image, so outside drift
   # (runner, registry, Docker) also breaks it. Check weekly.
   schedule:

@@ -1,7 +1,6 @@
 name: Linux test pilot
 
 on:
-  workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/linux-test-pilot.yml'

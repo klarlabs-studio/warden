@@ -4,26 +4,20 @@ on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  workflow_dispatch:
-    inputs:
-      run-id:
-        description: Completed CI run to measure against the reviewed baseline
-        required: true
-        type: string
 
 permissions:
   contents: read
   actions: read
 
 concurrency:
-  group: ci-shadow-${{ github.event.workflow_run.id || inputs.run-id }}
+  group: ci-shadow-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
 
 jobs:
   measure:
-    # workflow_run loads this workflow from the default branch. Manual backfills
-    # also use main. Fork runs are excluded; no candidate commands are executed.
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.full_name == github.repository)
+    # workflow_run loads this workflow from the default branch. Fork runs are
+    # excluded; no candidate commands are executed.
+    if: github.ref == 'refs/heads/main' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,7 +25,7 @@ jobs:
       attestations: read # verify the plan archive's attestation
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN_ID: ${{ github.event.workflow_run.id || inputs.run-id }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
       # Successful PR CI run for the v0.45.0 release preparation. Keep the
       # baseline explicit and review changes alongside policy and job mapping.
       BASELINE_RUN_ID: '39917037757'
