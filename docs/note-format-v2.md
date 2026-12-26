@@ -1,9 +1,8 @@
 # The format of a warden note, version 2
 
-> **Draft until warden 0.56.0 is released.** Until then the rules and the test
-> vectors can still change; take a copy from the release. warden 0.56.0 reads
-> this format, and no released warden writes it. [Format 1](note-format.md) is
-> what warden writes today.
+> **warden reads this format since 0.56.0. No released warden writes it yet:**
+> [format 1](note-format.md) is what warden writes today. Take the test vectors
+> from a release.
 
 Any tool that gates a commit can write such a note, and any tool can check one.
 It takes three standards and no warden: Git, a

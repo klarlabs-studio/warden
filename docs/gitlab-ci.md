@@ -88,7 +88,7 @@ candidate commit can edit `.gitlab-ci.yml`.
 | `require-reference-steps` | `false` | `true`: the note must show every step that the policy of `reference-branch` requires, and not only as advisory. **Without it, a branch can drop a step, or make it advisory so that it may fail, and this job still passes.** It fetches the full history. Needs `warden-version` 0.53.0 or newer, and 0.56.0 or newer for advisory steps and for notes from `reattest --runner`, which older versions refuse. |
 | `reference-branch` | `''` | The target branch for `require-reference-steps`, such as `main`. Write the name itself. With a variable, whoever starts a pipeline can choose another branch. |
 | `remote` | `origin` | The remote that holds `refs/notes/warden`. |
-| `warden-version` | `0.55.0` | The warden release to install. It must be an exact version, 0.29.0 or newer. |
+| `warden-version` | `0.56.0` | The warden release to install. It must be an exact version, 0.29.0 or newer. |
 | `stage` | `.pre` | The stage the job runs in. |
 | `image` | `buildpack-deps:bookworm-scm` | The job image. It needs bash, git, curl, tar, mktemp and sha256sum or shasum. |
 
