@@ -6,6 +6,16 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The format of a published note is documented, and a note can be checked
+  without warden** (#560). `docs/note-format.md` names every field, the bytes
+  the signature covers and the rule for new fields.
+  `scripts/verify-note.sh <commit> <fingerprint>` checks a note with `git`,
+  `jq`, `openssl` and, for SSH signatures, `ssh-keygen`. It refuses what does
+  not hold, and says "not judged" for a claim only warden can check
+  (re-attested, external or partial). CI runs it without warden installed.
+
 ### Changed
 
 - **The default push gate no longer asks an AI** (#561). Without

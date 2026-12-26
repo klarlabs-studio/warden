@@ -271,6 +271,44 @@ jobs:
           WARDEN_REQUIRE_CURRENT_PINS: "1"
         run: go test -count=1 -run '^TestProtectedReusePinsMatchContract$' -v ./scripts/
 
+  # docs/note-format.md promises that a note can be checked without warden, so
+  # this job installs neither warden nor Go. It checks a note this repository
+  # published, stored as a file so that a later note cannot change the result,
+  # and then that a wrong signer and an edited note are refused.
+  note-without-warden:
+    name: Check a note without warden
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the published note
+        env:
+          COMMIT: 0055f63276fb8feded120a0dd01824a8517fb083
+          SIGNER: 18df642847f69902
+          NOTE: scripts/testdata/published-note.json
+        run: |
+          set -euo pipefail
+          git config user.name warden-ci
+          git config user.email warden-ci
+          put() { git notes --ref=warden add -f -F "$1" "$COMMIT"; }
+          refused() {
+            code=0
+            scripts/verify-note.sh "$COMMIT" "$1" || code=$?
+            [ "$code" = 1 ] || { echo "want exit 1 (refused), got $code"; exit 1; }
+          }
+          put "$NOTE"
+          scripts/verify-note.sh "$COMMIT" "$SIGNER"
+          refused 0123456789abcdef
+          jq -c '.steps_run += ["review"]' "$NOTE" > "$RUNNER_TEMP/edited.json"
+          put "$RUNNER_TEMP/edited.json"
+          refused "$SIGNER"
+
   # The shared klarlabs-studio Go CI: gofmt, golangci-lint (gocritic), race
   # tests, the coverctl coverage gate, and a nox security scan (SARIF -> code
   # scanning). Pinned tool/action versions live in one place and every repo
