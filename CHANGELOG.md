@@ -8,6 +8,28 @@ All notable changes to warden are documented here. The format follows
 
 ### Changed
 
+- **The default push gate no longer asks an AI** (#561). Without
+  `steps.pre_push`, a push now runs `rebase, test, lint, credentials`;
+  `intent`, `review` and `document` are out of the default. The default
+  gate is faster and gives the same answer for the same change.
+
+  **Upgrade note.** A project that lists `steps.pre_push` keeps exactly
+  what it lists. A project that does not list it, and has no command or
+  agent for these steps, loses nothing that ran: they were reported as
+  "skipped, no agent configured". Only a project that set one up (a
+  `commands.review`, a rule's `agent:`, or a profile with `agent: claude`
+  or `codex`) without listing `steps.pre_push` stops running it, and
+  warden says so on stderr at each command until `steps.pre_push` is set.
+  To keep the old gate, set:
+
+  ```yaml
+  steps:
+    pre_push: [intent, rebase, review, document, test, lint, credentials]
+  ```
+
+  A rule with `insert_after: intent`, `review` or `document` and no such
+  list now adds its step at the end. No profile's required steps change.
+
 - Releases are prepared with relicta: the version plan, notes drawn from
   the commits, and the approval record. It never tags, pushes or
   publishes, and writes no tracked file; the owner's yes comes before the

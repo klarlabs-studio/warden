@@ -36,7 +36,7 @@ func states(t *testing.T, m map[string]any) map[string]any {
 func TestChart_PrePushSequence(t *testing.T) {
 	p := domain.ResolvedPolicy{
 		Hook:  domain.PrePush,
-		Steps: domain.DefaultSteps(domain.PrePush),
+		Steps: []domain.StepName{domain.StepRebase, domain.StepReview, domain.StepTest, domain.StepLint},
 		Agents: map[domain.StepName]string{
 			domain.StepReview: "claude-code",
 		},

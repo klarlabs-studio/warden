@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -204,7 +205,7 @@ func TestLoad_UnknownProfileIsALoadError(t *testing.T) {
 }
 
 func TestLoad_PermissiveHasNoFloors(t *testing.T) {
-	dir := writeChain(t, map[string]string{FileName: "profile: permissive\nexecution: { mode: host }\nagent: claude\n"})
+	dir := writeChain(t, map[string]string{FileName: "profile: permissive\nexecution: { mode: host }\nagent: claude\nsteps: { pre_push: [review] }\n"})
 	cfg, err := NewRepository(dir).Load()
 	if err != nil {
 		t.Fatalf("permissive@1 enforces nothing at load: %v", err)
@@ -232,11 +233,16 @@ func TestResolve_AgentAppliesOnlyForBundledPresets(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg, err := NewRepository(writeChain(t, map[string]string{FileName: tc.yaml})).Load()
+			cfg, err := NewRepository(writeChain(t, map[string]string{FileName: tc.yaml + "steps: { pre_push: [review, lint] }\n"})).Load()
 			if err != nil {
 				t.Fatal(err)
 			}
 			res := policy.Resolve(cfg, policy.Input{Hook: domain.PrePush, Branch: "main"})
+			// Listed, since no default step is an agent step (#561): an agent
+			// that is not assigned proves nothing when the step is not there.
+			if !slices.Contains(res.Steps, domain.StepReview) {
+				t.Fatalf("review is not among the steps: %v", res.Steps)
+			}
 			if got := res.AgentFor(domain.StepReview); got != tc.want {
 				t.Errorf("review agent = %q, want %q", got, tc.want)
 			}
