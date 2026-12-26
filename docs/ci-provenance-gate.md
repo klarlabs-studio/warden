@@ -104,7 +104,9 @@ Each commit in the range is classified, and the gate fails on the first problem:
   this check still passes.** The log names the step, but nothing turns red. It is
   off by default, because a change that renames or removes a step on purpose then
   has to land on the target branch first. See
-  [ADR 0020](adr/0020-steps-against-the-target-policy.md).
+  [ADR 0020](adr/0020-steps-against-the-target-policy.md). Before 0.56.0 this
+  is too strict after `reattest --runner`: the steps that such a note carries
+  from its original are reported as not run.
 
 ### The committed roster (recommended over passing `key:`)
 

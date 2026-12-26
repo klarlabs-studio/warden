@@ -199,3 +199,45 @@ func TestCompareToReference_AnAdvisoryStepMeetsNoRequirement(t *testing.T) {
 		t.Errorf("the reference has nothing to run for lint: %+v", got)
 	}
 }
+
+// ADR 0013: a re-checked note lists only what it re-ran. A step it carries is
+// judged on the original note, never on the new one's lack of outcomes.
+func TestCompareToReference_CarriedStepsKeepTheirOutcome(t *testing.T) {
+	ref := refPolicy()
+	ref.Steps = []StepName{"lint", "unit"}
+	outer := note([]StepName{"lint"}, nil)
+	original := func(outcome StepOutcome) *RunRecord {
+		rec := note([]StepName{"lint", "unit"}, map[StepName]StepOutcome{"lint": StepExecuted, "unit": outcome})
+		return &rec
+	}
+	byName := note([]StepName{"lint", "unit"}, nil)
+	without := note([]StepName{"lint"}, nil)
+	for name, tc := range map[string]struct {
+		original                   *RunRecord
+		carried                    []StepName
+		missing, skipped, advisory []StepName
+	}{
+		"passed":                        {original(StepExecuted), []StepName{"unit"}, nil, nil, nil},
+		"no outcomes in either":         {&byName, []StepName{"unit"}, nil, nil, nil},
+		"skipped":                       {original(StepSkipped), []StepName{"unit"}, []StepName{"unit"}, []StepName{"unit"}, nil},
+		"advisory":                      {original(StepAdvisory), []StepName{"unit"}, []StepName{"unit"}, nil, []StepName{"unit"}},
+		"the original does not list it": {&without, []StepName{"unit"}, []StepName{"unit"}, nil, nil},
+		"in the original, not carried":  {original(StepExecuted), nil, []StepName{"unit"}, nil, nil},
+		"no original":                   {nil, []StepName{"unit"}, []StepName{"unit"}, nil, nil},
+	} {
+		rec := outer
+		rec.CarriedOriginal = tc.original
+		got := CompareToReference(ref, rec, tc.carried...)
+		if !reflect.DeepEqual(got.Missing, tc.missing) || !reflect.DeepEqual(got.ListedButSkipped, tc.skipped) || !reflect.DeepEqual(got.ListedButAdvisory, tc.advisory) {
+			t.Errorf("%s: missing %v, skipped %v, advisory %v; want %v, %v, %v", name, got.Missing, got.ListedButSkipped, got.ListedButAdvisory, tc.missing, tc.skipped, tc.advisory)
+		}
+	}
+
+	// A step the new note ran itself is judged there: the original cannot
+	// repair it, nor name it as carried.
+	rec := note([]StepName{"lint", "unit"}, map[StepName]StepOutcome{"lint": StepExecuted, "unit": StepSkipped})
+	rec.CarriedOriginal = original(StepExecuted)
+	if got := CompareToReference(ref, rec, "unit"); !reflect.DeepEqual(got.Missing, []StepName{"unit"}) {
+		t.Errorf("the note's own skip was repaired by its original: %+v", got)
+	}
+}

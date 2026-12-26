@@ -32,6 +32,14 @@ All notable changes to warden are documented here. The format follows
   normal one again, or make it advisory on the target branch first. Without the
   flag, only the text of the report changes.
 
+### Fixed
+
+- **`--require-reference-steps` counts the steps that a note from
+  `reattest --runner` carries.** Such a note lists only the steps it re-ran, so
+  verify named the others as missing although they had passed. A carried step
+  now counts by the outcome it has in the original note, once both notes are
+  verified.
+
 ## [0.55.0] - 2026-12-26
 
 v0.55.0 makes a gate say more about what it did: which steps have nothing

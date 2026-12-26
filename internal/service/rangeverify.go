@@ -450,7 +450,11 @@ func (s *Service) verdictFor(sha string, opts RangeVerifyOptions) (domain.Commit
 	if !opts.ScopePolicy.Accepts(rec) {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonAffectedScope}, rec
 	}
-	return domain.CommitVerdict{SHA: sha}, rec
+	v := domain.CommitVerdict{SHA: sha}
+	if !rec.IsPlainReattest() {
+		v.Carried = s.carriedSteps(sha, rec, opts.declAnchor)
+	}
+	return v, rec
 }
 
 // forgeVerdict classifies an un-noted commit as forge-authored, and applies the
@@ -498,7 +502,7 @@ func (s *Service) withReferenceSteps(v domain.CommitVerdict, rec *domain.RunReco
 		}
 		return v
 	}
-	cmp := domain.CompareToReference(policy, *rec)
+	cmp := domain.CompareToReference(policy, *rec, v.Carried...)
 	v.ReferenceMissing, v.ReferenceSkipped, v.ReferenceExtra = cmp.Missing, cmp.ListedButSkipped, cmp.Extra
 	v.ReferenceAdvisory = cmp.ListedButAdvisory
 	recorded := cmp.OutcomesRecorded

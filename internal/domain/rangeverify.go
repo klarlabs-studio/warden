@@ -101,6 +101,9 @@ type CommitVerdict struct {
 	// NotRechecked names, with ReasonNotRechecked, the commit-scoped steps the
 	// re-attestation did not re-run on this commit.
 	NotRechecked []StepName `json:"not_rechecked,omitempty"`
+	// Carried are the steps a re-checked note that holds takes from its
+	// original. Set only after both notes were verified.
+	Carried []StepName `json:"-"`
 	// NotRecheckedWhy says why a step declared tree_safe is in NotRechecked.
 	NotRecheckedWhy []string `json:"not_rechecked_why,omitempty"`
 	// ProfileFailures lists, for ReasonProfile, each profile clause the note

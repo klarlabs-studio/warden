@@ -22,9 +22,12 @@ type VerifyResult struct {
 	// the gate's no-base case applied.
 	PushBaseCommit, PushBaseSource string
 	RequirementFailures            []string
-	SHA                            string
-	Validated                      bool // a warden note exists and its evidence chain is intact
-	Record                         *domain.RunRecord
+	// Carried are the steps a validated re-checked note takes from its
+	// original (ADR 0013). Set only after both notes were verified.
+	Carried   []domain.StepName
+	SHA       string
+	Validated bool // a warden note exists and its evidence chain is intact
+	Record    *domain.RunRecord
 	// Signed reports whether the note carries a signature; SignatureValid whether
 	// that signature verifies against its embedded key; Signer is the signer's
 	// fingerprint. Trusted is true when the caller pinned trusted keys and the
@@ -256,6 +259,9 @@ func (s *Service) judgeRecord(sha string, rec *domain.RunRecord, policy External
 			res.RecheckWhy = why
 			res.RecheckRefused = res.Validated
 			res.Validated = false
+		}
+		if res.Validated {
+			res.Carried = s.carriedSteps(sha, rec, nil)
 		}
 		return res
 	}

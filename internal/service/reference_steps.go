@@ -22,8 +22,9 @@ import (
 // of commitSHA and ref. A comparison that cannot be made (ref does not
 // resolve, its config does not load, no merge base) is reported in the
 // comparison's Error, not returned: it decides nothing unless the caller
-// requires reference steps.
-func (s *Service) ReferenceSteps(ref, commitSHA string, rec *domain.RunRecord) (domain.ReferenceComparison, error) {
+// requires reference steps. rec and carried are the Record and the Carried of
+// one validated VerifyResult.
+func (s *Service) ReferenceSteps(ref, commitSHA string, rec *domain.RunRecord, carried ...domain.StepName) (domain.ReferenceComparison, error) {
 	if !domain.IsFullObjectName(commitSHA) {
 		return domain.ReferenceComparison{}, fmt.Errorf("compare with the reference: %q is not a resolved commit", commitSHA)
 	}
@@ -42,7 +43,7 @@ func (s *Service) ReferenceSteps(ref, commitSHA string, rec *domain.RunRecord) (
 	if rec != nil {
 		note = *rec
 	}
-	cmp := domain.CompareToReference(policy, note)
+	cmp := domain.CompareToReference(policy, note, carried...)
 	cmp.Ref, cmp.SHA = ref, refSHA
 	return cmp, nil
 }

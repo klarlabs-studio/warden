@@ -85,7 +85,7 @@ candidate commit can edit `.gitlab-ci.yml`.
 | `container-steps` | `''` | Checks that must carry trusted container execution evidence. |
 | `container-image-id` | `''` | The inspected `sha256:` image ID required with `container-steps`. |
 | `min-profile` | `''` | The minimum [compliance profile](agent-profiles.md#checking-a-profile-in-ci) the note must conform to: `permissive`, `standard` or `strict`, optionally `name@version`. Fixed text, not a variable reference. Needs `warden-version` 0.37.0 or newer; an older release rejects the flag and the job fails as a configuration error. |
-| `require-reference-steps` | `false` | `true`: the note must show every step that the policy of `reference-branch` requires, and not only as advisory. **Without it, a branch can drop a step, or make it advisory so that it may fail, and this job still passes.** It fetches the full history. Needs `warden-version` 0.53.0 or newer, and 0.56.0 or newer for advisory steps. |
+| `require-reference-steps` | `false` | `true`: the note must show every step that the policy of `reference-branch` requires, and not only as advisory. **Without it, a branch can drop a step, or make it advisory so that it may fail, and this job still passes.** It fetches the full history. Needs `warden-version` 0.53.0 or newer, and 0.56.0 or newer for advisory steps and for notes from `reattest --runner`, which older versions refuse. |
 | `reference-branch` | `''` | The target branch for `require-reference-steps`, such as `main`. Write the name itself. With a variable, whoever starts a pipeline can choose another branch. |
 | `remote` | `origin` | The remote that holds `refs/notes/warden`. |
 | `warden-version` | `0.55.0` | The warden release to install. It must be an exact version, 0.29.0 or newer. |

@@ -358,3 +358,100 @@ func TestRechecked_RangeAndDoctorReadTheSameVerdict(t *testing.T) {
 		})
 	}
 }
+
+// A step carried by reattest --runner is in the original note, not among the
+// steps of the new one. --require-reference-steps counts it, by the outcome it
+// has there, and only where the whole note holds.
+func TestRechecked_CarriedStepsMeetTheReference(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		edit     func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord
+		reason   domain.VerifyReason
+		skipped  []domain.StepName
+		advisory []domain.StepName
+	}{
+		{name: "carried and passed", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			return signAs(t, f.svc, *rec)
+		}},
+		{name: "advisory in the original", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			return f.withOriginal(t, rec, func(o *domain.RunRecord) {
+				o.Evidence = slices.Clone(o.Evidence)
+				o.Evidence[1].Kind = "test.advisory"
+			})
+		}, reason: domain.ReasonReferenceSteps, advisory: []domain.StepName{"test"}},
+		{name: "skipped in the original, and the new note records no outcomes", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			return f.withOriginal(t, rec, func(o *domain.RunRecord) {
+				o.StepOutcomes = map[domain.StepName]domain.StepObservation{"test": {Outcome: domain.StepSkipped}, "commit-msg": {Outcome: domain.StepExecuted}}
+			})
+		}, reason: domain.ReasonReferenceSteps, skipped: []domain.StepName{"test"}},
+		{name: "original signed by an untrusted key", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			stranger := *f
+			_, stranger.svc = newRepoSvc(t)
+			orig := signAs(t, stranger.svc, f.orig)
+			signScope(t, stranger.svc.signer.Sign, &orig)
+			if err := f.svc.Repo().WriteNote(f.p, orig); err != nil {
+				t.Fatal(err)
+			}
+			_, blob, err := f.svc.Repo().ReadNoteOf(f.p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec.CarriedOriginal, rec.SourceNote = &orig, blob
+			return signAs(t, f.svc, *rec)
+		}, reason: domain.ReasonRecheckRefused},
+		{name: "original edited after it was signed", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			orig := f.orig
+			orig.StepsRun = append(slices.Clone(orig.StepsRun), "extra")
+			rec.CarriedOriginal = &orig
+			return signAs(t, f.svc, *rec)
+		}, reason: domain.ReasonRecheckRefused},
+		{name: "no original", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			rec.CarriedOriginal = nil
+			return signAs(t, f.svc, *rec)
+		}, reason: domain.ReasonRecheckRefused},
+		{name: "original not readable", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			rec.SourceNote = strings.Repeat("0", len(f.srcNote))
+			return signAs(t, f.svc, *rec)
+		}, reason: domain.ReasonRecheckRefused},
+		{name: "another tree", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			return f.withOriginal(t, rec, func(o *domain.RunRecord) { o.TreeScope.Tree = strings.Repeat("1", 40) })
+		}, reason: domain.ReasonRecheckRefused},
+		{name: "another policy", edit: func(t *testing.T, f *recheckFixture, rec *domain.RunRecord) domain.RunRecord {
+			return f.withOriginal(t, rec, func(o *domain.RunRecord) { o.TreeScope.Fingerprint.Policy = "sha256:other" })
+		}, reason: domain.ReasonRecheckRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRecheckFixture(t, recheckConfig, nil)
+			rec := f.note(t)
+			f.write(t, tc.edit(t, f, &rec))
+
+			rng, err := f.svc.VerifyRange(f.base, f.c, RangeVerifyOptions{TrustedKeys: f.keys, RequireReferenceSteps: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := rng.Commits[len(rng.Commits)-1]
+			if v.SHA != f.c || v.Reason != tc.reason || !slices.Equal(v.ReferenceSkipped, tc.skipped) || !slices.Equal(v.ReferenceAdvisory, tc.advisory) {
+				t.Errorf("range: %q %q, missing %v, skipped %v, advisory %v; want %q", v.Reason, v.NotRecheckedWhy, v.ReferenceMissing, v.ReferenceSkipped, v.ReferenceAdvisory, tc.reason)
+			}
+
+			// The same on one commit, against a named target.
+			res := f.verify(t, f.keys...)
+			if res.Validated != (tc.reason != domain.ReasonRecheckRefused) {
+				t.Fatalf("verify: validated %v, %q", res.Validated, res.RecheckWhy)
+			}
+			if !res.Validated {
+				if res.Carried != nil {
+					t.Errorf("a refused note names carried steps: %v", res.Carried)
+				}
+				return
+			}
+			cmp, err := f.svc.ReferenceSteps(f.base, f.c, res.Record, res.Carried...)
+			if err != nil || cmp.Error != "" {
+				t.Fatalf("%v %s", err, cmp.Error)
+			}
+			if (len(cmp.Missing) > 0) != (tc.reason != "") || !slices.Equal(cmp.ListedButSkipped, tc.skipped) || !slices.Equal(cmp.ListedButAdvisory, tc.advisory) {
+				t.Errorf("one commit: %+v, want skipped %v, advisory %v", cmp, tc.skipped, tc.advisory)
+			}
+		})
+	}
+}

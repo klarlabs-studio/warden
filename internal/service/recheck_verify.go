@@ -206,8 +206,7 @@ func (s *Service) requiredObstacles(target string, rec *domain.RunRecord, base s
 		return []string{err.Error()}
 	}
 	commitScoped := domain.CommitScopedSteps(withBases(required, bases))
-	origScoped, _ := s.commitScopedOfRun(target, rec, &a)
-	carried := withoutSteps(rec.CarriedOriginal.StepsRun, origScoped)
+	carried := s.carriedSteps(target, rec, &a)
 
 	var why []string
 	for _, st := range required.Steps {
@@ -220,6 +219,14 @@ func (s *Service) requiredObstacles(target string, rec *domain.RunRecord, base s
 		}
 	}
 	return why
+}
+
+// carriedSteps are the steps of rec's original whose verdict depends on the
+// tree alone, so that it stands for target too. It verifies nothing: rec must
+// have passed recheckObstacles with the same anchor.
+func (s *Service) carriedSteps(target string, rec *domain.RunRecord, anchor *declAnchor) []domain.StepName {
+	commitScoped, _ := s.commitScopedOfRun(target, rec, anchor)
+	return withoutSteps(rec.CarriedOriginal.StepsRun, commitScoped)
 }
 
 // reviewedBranch is the name of the remote's default branch, the line a

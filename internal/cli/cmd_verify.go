@@ -178,7 +178,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if *against != "" && res.Validated {
 		// The commit the verification resolved, not the word the caller gave:
 		// one resolution, compared and printed.
-		cmp, err := svc.ReferenceSteps(*against, res.SHA, res.Record)
+		cmp, err := svc.ReferenceSteps(*against, res.SHA, res.Record, res.Carried...)
 		if err != nil {
 			return fail(stderr, err)
 		}
