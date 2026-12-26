@@ -294,6 +294,10 @@ the squash commit reads as though it was never gated. `warden reattest --all`
 backfills anchors, in this clone, for notes written before this existed — worth
 running once on an older repository, before its next `gc`.
 
+A re-attested note is refused in a clone that lacks its source commit. The
+`warden-gate`, `warden-doctor` and `warden-reattest` actions fetch these refs. By
+hand: `git fetch --no-tags origin 'refs/warden/attested/*:refs/warden/attested/*'`.
+
 Reach for `--dry-run` first on a trunk. Omitting `--push` is *not* a preview —
 it still writes notes locally, it only declines to publish them. `--dry-run` is
 the flag that writes nothing. The sweep also prints a line per commit, because a

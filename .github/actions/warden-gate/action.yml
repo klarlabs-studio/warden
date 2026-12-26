@@ -96,6 +96,22 @@ runs:
       shell: bash
       run: git fetch "${{ inputs.remote }}" 'refs/notes/warden:refs/notes/warden' || true
 
+    # A re-attested note counts only while the commit it was carried from is
+    # there to compare trees with, and after a squash merge that commit is on no
+    # branch. warden keeps it under refs/warden/attested. The commits stay under
+    # that name (--no-tags: git would add tags that point at them) and are never
+    # checked out. Without them the gate is as strict as it was, so a remote that
+    # has none, or a fetch that fails, does not stop it here.
+    - name: Fetch the source commits of re-attested notes
+      shell: bash
+      env:
+        INPUT_REMOTE: ${{ inputs.remote }}
+      run: |
+        if ! git fetch --quiet --no-tags "$INPUT_REMOTE" 'refs/warden/attested/*:refs/warden/attested/*' ||
+          [ -z "$(git for-each-ref --count=1 refs/warden/attested)" ]; then
+          echo "warden-gate: no source commits fetched from refs/warden/attested; a re-attested commit whose source is on no branch is refused."
+        fi
+
     - name: Gate the range
       shell: bash
       env:

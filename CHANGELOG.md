@@ -44,6 +44,10 @@ All notable changes to warden are documented here. The format follows
   verify named the others as missing although they had passed. A carried step
   now counts by the outcome it has in the original note, once both notes are
   verified.
+- **The `warden-gate` action accepts a re-attested squash commit whose source is
+  on no branch.** It fetched only the notes, and such a note counts only while
+  its source commit is there. The action now also fetches
+  `refs/warden/attested/*`, where warden keeps those commits.
 
 ## [0.55.0] - 2026-12-26
 
