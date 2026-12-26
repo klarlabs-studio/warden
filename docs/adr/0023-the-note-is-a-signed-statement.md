@@ -9,7 +9,7 @@
 A note is warden's own JSON, signed over warden's own encoding of it. It can be
 checked without warden (#560), but a reader has to rebuild those bytes exactly.
 Facts a careful reader needs are missing or sit outside the signature: whether a
-step was skipped, the tree, the policy, the platform and the tools.
+step was skipped, the tree, the policy, the platform and the programs used.
 
 Each new signed field makes every older warden refuse the note. So the format
 should change once, not field by field.
@@ -22,14 +22,19 @@ should change once, not field by field.
 2. **One signature covers everything,** the times and the tree included.
 3. **A JSON Schema defines the content,** and a reader refuses what it does not
    know. Only `details` may grow, and nothing in it changes a verdict.
-4. **The predicate type is new:** `provenance/v2`. in-toto's `test-result` has no
+4. **Any tool may produce it.** A note names the tool that ran the steps and
+   signed; nothing requires that to be warden. warden owns the format's name and
+   its versions, no more. A reader decides by the keys it pinned.
+5. **The predicate type is new:** `provenance/v2`. in-toto's `test-result` has no
    place for a partial scope, a skipped step or a policy. SLSA's summary carries
    a verdict without what it rests on.
-5. **No verdict about the note's own signature is in the note.** A reader finds
-   that out itself.
-6. **Test vectors are part of the format.** warden and every other reader run the
+6. **No verdict about the note's own signature is in the note.** A reader finds
+   that out itself. For the same reason `reference` lists what a branch requires,
+   not whether it was met.
+7. **An advisory step satisfies no requirement,** because it may have failed.
+8. **Test vectors are part of the format.** warden and every other reader run the
    same files.
-7. **Readers first, writers last.** The schema and the vectors come first, then a
+9. **Readers first, writers last.** The schema and the vectors come first, then a
    warden that accepts format 2, then one that writes it. Format 1 notes stay
    valid and are never rewritten.
 

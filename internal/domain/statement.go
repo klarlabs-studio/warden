@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -67,27 +68,34 @@ type ProvenancePolicy struct {
 	Profile *ProfileRef `json:"profile,omitempty"`
 }
 
-// ProvenanceReference is warden's comparison with a target branch's policy.
+// ProvenanceReference names the steps a target branch's policy needs to have
+// run for this change. Whether they did is for the reader to judge from Steps.
 type ProvenanceReference struct {
 	Ref           string     `json:"ref"`
 	Commit        string     `json:"commit"`
 	RequiredSteps []StepName `json:"requiredSteps"`
-	MissingSteps  []StepName `json:"missingSteps"`
 }
 
-// ProvenanceRunner is the machine the steps ran on, as far as warden saw it.
-// A tool has no path: a path can contain a user name.
+// ProvenanceRunner is the machine the steps ran on, as far as the tool that
+// signed saw it. A program has no path: a path can contain a user name.
 type ProvenanceRunner struct {
-	Platform       string           `json:"platform"`
-	WardenVersion  string           `json:"wardenVersion"`
-	Tools          []ProvenanceTool `json:"tools"`
-	Name           string           `json:"name,omitempty"`
-	OperatorConfig string           `json:"operatorConfig,omitempty"`
+	Platform       string              `json:"platform"`
+	Tool           ProvenanceTool      `json:"tool"`
+	Programs       []ProvenanceProgram `json:"programs"`
+	Name           string              `json:"name,omitempty"`
+	OperatorConfig string              `json:"operatorConfig,omitempty"`
 }
 
-// ProvenanceTool is a program a step's command starts; without a digest it was
-// not found.
+// ProvenanceTool is the tool that ran the steps and signed. It need not be
+// warden.
 type ProvenanceTool struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// ProvenanceProgram is a program a step's command starts; without a digest it
+// was not found.
+type ProvenanceProgram struct {
 	Name   string `json:"name"`
 	Digest string `json:"digest,omitempty"`
 }
@@ -120,6 +128,7 @@ const (
 	RefusedNotRechecked  = "not-rechecked"
 	RefusedStep          = "required-step"
 	RefusedPolicy        = "policy"
+	RefusedRepository    = "repository"
 	RefusedReference     = "reference"
 	RefusedStale         = "too-old"
 	RefusedFuture        = "future"
@@ -138,12 +147,18 @@ type StatementQuestion struct {
 	// Now and MaxAgeSeconds bound the run's end; zero means no bound on age.
 	Now           time.Time `json:"now"`
 	MaxAgeSeconds int64     `json:"maxAgeSeconds,omitempty"`
-	// RequiredSteps must have run: executed, cached or predicted.
+	// RequiredSteps must have passed (an advisory step did not) and not been
+	// skipped. A cached or predicted pass satisfies them.
 	RequiredSteps []StepName `json:"requiredSteps,omitempty"`
+	// ExecutedOnly narrows RequiredSteps to steps that were executed in this
+	// very run: neither cached nor predicted.
+	ExecutedOnly bool `json:"executedOnly,omitempty"`
 	// PolicyDigest, when set, must be the note's.
 	PolicyDigest string `json:"policyDigest,omitempty"`
+	// Repository, when set, must be the note's, character for character.
+	Repository string `json:"repository,omitempty"`
 	// ReferenceCommit, when set, is the target branch's tip: the note must
-	// have been compared with it and miss no step.
+	// name the steps that commit's policy requires, and satisfy each.
 	ReferenceCommit string `json:"referenceCommit,omitempty"`
 }
 
@@ -180,6 +195,9 @@ func refused(code, why string, args ...any) error {
 
 // openEnvelope returns the payload once a key the caller pinned has signed it.
 func openEnvelope(note []byte, q StatementQuestion) ([]byte, error) {
+	if len(note) > MaxStatementSize {
+		return nil, refused(RefusedEnvelope, "the note is larger than %d bytes", MaxStatementSize)
+	}
 	v, err := strictJSON(note)
 	if err != nil {
 		return nil, refused(RefusedEnvelope, "%v", err)
@@ -197,12 +215,15 @@ func openEnvelope(note []byte, q StatementQuestion) ([]byte, error) {
 	if payloadType != StatementPayloadType {
 		return nil, refused(RefusedPayloadType, "payloadType is not %s", StatementPayloadType)
 	}
-	payload, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil {
-		return nil, refused(RefusedEnvelope, "the payload is not base64")
+	payload, ok := strictBase64(encoded)
+	if !ok {
+		return nil, refused(RefusedEnvelope, "the payload is not standard base64 with padding and without line breaks")
 	}
 	if len(sigs) == 0 {
 		return nil, refused(RefusedUnsigned, "the envelope has no signature")
+	}
+	if slices.ContainsFunc(sigs, func(s any) bool { return !wellFormedSignature(s) }) {
+		return nil, refused(RefusedEnvelope, "a signature entry is not sig, in standard base64, and an optional keyid")
 	}
 	message := StatementPAE(payloadType, payload)
 	signedBy := func(key string) bool {
@@ -234,6 +255,34 @@ func openEnvelope(note []byte, q StatementQuestion) ([]byte, error) {
 	return nil, refused(RefusedSigner, "no signature of a pinned key holds")
 }
 
+// strictBase64 decodes the standard alphabet with padding and nothing else.
+// Go's decoder skips line breaks, which other decoders refuse.
+func strictBase64(s string) ([]byte, bool) {
+	if strings.ContainsAny(s, "\r\n") {
+		return nil, false
+	}
+	b, err := base64.StdEncoding.Strict().DecodeString(s)
+	return b, err == nil
+}
+
+func wellFormedSignature(entry any) bool {
+	fields, ok := entry.(map[string]any)
+	if !ok {
+		return false
+	}
+	for name, v := range fields {
+		text, isText := v.(string)
+		if !isText || name != "sig" && name != "keyid" {
+			return false
+		}
+		if _, ok := strictBase64(text); name == "sig" && !ok {
+			return false
+		}
+	}
+	sig, _ := fields["sig"].(string)
+	return sig != ""
+}
+
 func readStatement(payload []byte) (*Provenance, string, error) {
 	v, err := strictJSON(payload)
 	if err != nil {
@@ -261,39 +310,64 @@ func readStatement(payload []byte) (*Provenance, string, error) {
 	if err := json.Unmarshal(payload, &st); err != nil {
 		return nil, "", refused(RefusedSchema, "%v", err)
 	}
+	names := map[StepName]bool{}
+	for _, s := range st.Predicate.Steps {
+		if names[s.Name] {
+			return nil, "", refused(RefusedSchema, "step %s appears twice", s.Name)
+		}
+		names[s.Name] = true
+	}
 	return &st.Predicate, st.Subject[0].Digest.GitCommit, nil
+}
+
+// satisfies reports whether the step called name passed and was not skipped.
+// An advisory step may have failed, so it satisfies nothing. A cached or
+// predicted pass counts unless executedOnly.
+func (p *Provenance) satisfies(name StepName, executedOnly bool) bool {
+	return slices.ContainsFunc(p.Steps, func(s ProvenanceStep) bool {
+		return s.Name == name && s.Result == "pass" && s.Outcome != StepSkipped &&
+			(!executedOnly || s.Outcome == StepExecuted)
+	})
 }
 
 func judgeProvenance(p *Provenance, commit string, q StatementQuestion) error {
 	switch {
+	case p.Signer.Algorithm != "ed25519":
+		return refused(RefusedSigner, "%s signatures are not supported here", p.Signer.Algorithm)
 	case q.Commit == "" || commit != q.Commit:
 		return refused(RefusedCommit, "the note is for commit %s", commit)
 	case q.Tree == "" || p.Tree != q.Tree:
 		return refused(RefusedTree, "the note names tree %s, which is not the commit's", p.Tree)
 	case p.Kind != "gate":
-		return refused(RefusedKind, "%s: warden did not run these steps on this commit", p.Kind)
+		return refused(RefusedKind, "%s: the signer did not run these steps on this commit", p.Kind)
 	case p.Scope.Kind != "full":
 		return refused(RefusedScope, "only some workspaces were checked")
 	case slices.ContainsFunc(p.Steps, func(s ProvenanceStep) bool { return s.NotRechecked }):
 		return refused(RefusedNotRechecked, "a step never ran on this commit")
 	}
 	for _, name := range q.RequiredSteps {
-		ran := func(s ProvenanceStep) bool { return s.Name == name && s.Outcome != StepSkipped }
-		if !slices.ContainsFunc(p.Steps, ran) {
-			return refused(RefusedStep, "required step %s did not run", name)
+		if !p.satisfies(name, q.ExecutedOnly) {
+			return refused(RefusedStep, "required step %s has no pass that counts", name)
 		}
 	}
 	if q.PolicyDigest != "" && p.Policy.Digest != q.PolicyDigest {
 		return refused(RefusedPolicy, "the note has another policy digest")
 	}
+	if q.Repository != "" && p.Repository != q.Repository {
+		return refused(RefusedRepository, "the note is for repository %q", p.Repository)
+	}
 	if q.ReferenceCommit != "" {
 		switch r := p.Reference; {
 		case r == nil:
-			return refused(RefusedReference, "the note has no comparison with the target branch")
+			return refused(RefusedReference, "the note does not say what the target branch requires")
 		case r.Commit != q.ReferenceCommit:
-			return refused(RefusedReference, "the comparison is with %s, not with the branch's tip", r.Commit)
-		case len(r.MissingSteps) > 0:
-			return refused(RefusedReference, "step %s of the target branch did not run", r.MissingSteps[0])
+			return refused(RefusedReference, "the requirements are those of %s, not of the branch's tip", r.Commit)
+		default:
+			for _, name := range r.RequiredSteps {
+				if !p.satisfies(name, false) {
+					return refused(RefusedReference, "step %s, which the target branch requires, has no pass that counts", name)
+				}
+			}
 		}
 	}
 	if p.FinishedAt.Before(p.StartedAt) {

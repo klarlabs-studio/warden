@@ -34,16 +34,21 @@ func strictJSON(data []byte) (any, error) {
 	return v, nil
 }
 
-// maxJSONDepth bounds nesting: a note is read before its signature is known.
-const maxJSONDepth = 64
+// MaxStatementDepth and MaxStatementSize bound what a reader takes: a note is
+// read before its signature is known. The depth counts nested objects and
+// lists, the outermost one included; the size is that of the whole note.
+const (
+	MaxStatementDepth = 64
+	MaxStatementSize  = 1 << 20
+)
 
 func strictValue(dec *json.Decoder, depth int) (any, error) {
-	if depth > maxJSONDepth {
-		return nil, errors.New("nested too deeply")
-	}
 	tok, err := dec.Token()
 	if err != nil {
 		return nil, err
+	}
+	if _, nests := tok.(json.Delim); nests && depth >= MaxStatementDepth {
+		return nil, fmt.Errorf("nested more than %d levels deep", MaxStatementDepth)
 	}
 	switch tok {
 	case json.Delim('{'):

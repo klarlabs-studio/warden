@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://warden.klarlabs.de/provenance/v2",
-  "title": "warden provenance v2",
-  "description": "The in-toto statement in a warden note: the payload of its DSSE envelope. docs/note-format-v2.md explains the fields and the rules a schema cannot express.",
+  "title": "Gate provenance, version 2",
+  "description": "The in-toto statement of a note in format 2: the payload of its DSSE envelope. Any tool may produce it. docs/note-format-v2.md explains the fields and the rules a schema cannot express, such as step names being unique.",
   "type": "object",
   "properties": {
     "_type": {
@@ -80,7 +80,7 @@
             "pass",
             "advisory"
           ],
-          "description": "advisory: the step may fail without stopping the gate"
+          "description": "advisory: the step may have failed; it satisfies no requirement"
         },
         "outcome": {
           "enum": [
@@ -89,7 +89,7 @@
             "predicted",
             "skipped"
           ],
-          "description": "what warden observed; not a verdict"
+          "description": "what the tool that signed observed; not a verdict. Only executed means that the step ran in this run"
         },
         "commitScoped": {
           "type": "boolean",
@@ -117,7 +117,7 @@
             "external",
             "reattested"
           ],
-          "description": "gate: warden ran the steps on this commit"
+          "description": "gate: the tool that signed ran the steps on this commit"
         },
         "tree": {
           "$ref": "#/$defs/gitId",
@@ -191,7 +191,7 @@
         },
         "reference": {
           "type": "object",
-          "description": "warden's comparison with the policy of a target branch",
+          "description": "the steps a target branch's policy needs to have run for this change",
           "properties": {
             "ref": {
               "$ref": "#/$defs/text"
@@ -204,19 +204,12 @@
               "items": {
                 "$ref": "#/$defs/text"
               }
-            },
-            "missingSteps": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/text"
-              }
             }
           },
           "required": [
             "ref",
             "commit",
-            "requiredSteps",
-            "missingSteps"
+            "requiredSteps"
           ],
           "additionalProperties": false
         },
@@ -226,10 +219,24 @@
             "platform": {
               "$ref": "#/$defs/text"
             },
-            "wardenVersion": {
-              "$ref": "#/$defs/text"
+            "tool": {
+              "type": "object",
+              "description": "the tool that ran the steps and signed",
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/text"
+                },
+                "version": {
+                  "$ref": "#/$defs/text"
+                }
+              },
+              "required": [
+                "name",
+                "version"
+              ],
+              "additionalProperties": false
             },
-            "tools": {
+            "programs": {
               "type": "array",
               "items": {
                 "type": "object",
@@ -245,19 +252,21 @@
                   "name"
                 ],
                 "additionalProperties": false
-              }
+              },
+              "description": "the programs the steps' commands start; without a digest it was not found"
             },
             "name": {
               "$ref": "#/$defs/text"
             },
             "operatorConfig": {
-              "$ref": "#/$defs/digest"
+              "$ref": "#/$defs/digest",
+              "description": "settings outside the tree that can change what a step sees, such as git's line endings"
             }
           },
           "required": [
             "platform",
-            "wardenVersion",
-            "tools"
+            "tool",
+            "programs"
           ],
           "additionalProperties": false
         },
@@ -342,7 +351,7 @@
         },
         "details": {
           "type": "object",
-          "description": "more of warden's record. Nothing in it may change a verdict, so its content is not part of this version"
+          "description": "more of the producer's record. Nothing in it may change a verdict, so its content is not part of this version"
         }
       },
       "required": [

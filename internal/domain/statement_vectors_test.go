@@ -30,6 +30,23 @@ type statementVector struct {
 	Note    string `json:"note"`
 	Verdict string `json:"verdict"`
 	Reason  string `json:"reason,omitempty"`
+	// History lets a reader work out question.retiredKeys[].covers itself.
+	History *vectorHistory `json:"history,omitempty"`
+}
+
+// vectorHistory is what git would say: the parents of each commit, and the last
+// commit each retired key may vouch for.
+type vectorHistory struct {
+	Parents    map[string][]string `json:"parents"`
+	LastSigned map[string]string   `json:"lastSigned"`
+}
+
+// covers reports whether commit is last or one of its ancestors.
+func (h vectorHistory) covers(last, commit string) bool {
+	if _, known := h.Parents[last]; !known {
+		return false
+	}
+	return last == commit || slices.ContainsFunc(h.Parents[last], func(p string) bool { return h.covers(p, commit) })
 }
 
 // vectorKey is a key for these tests only, made from its public name.
@@ -62,8 +79,8 @@ func plainStatement() object {
 			"steps":  []any{step("lint", "executed", false), step("test", "executed", false), step("review", "skipped", true)},
 			"policy": object{"digest": digestOf("1"), "branch": "main"},
 			"runner": object{
-				"platform": "linux/amd64", "wardenVersion": "v0.56.0",
-				"tools": []any{object{"name": "go", "digest": digestOf("2")}, object{"name": "make"}},
+				"platform": "linux/amd64", "tool": object{"name": "warden", "version": "v0.56.0"},
+				"programs": []any{object{"name": "go", "digest": digestOf("2")}, object{"name": "make"}},
 			},
 			"repository": "https://git.example/project.git",
 			"pushBase":   hexOf("c"),
@@ -144,17 +161,66 @@ func statementVectors(t *testing.T) map[string]statementVector {
 
 	form("accept-plain", "a full gate of this commit, signed by a pinned key", "", toJSON(t, envelopeOf(plain, pinned)))
 	claim("accept-cached-step", "a step's earlier pass was reused; the plan requires no step", "", func(st object) { stepOf(st, 1)["outcome"] = "cached" })
+	claim("accept-other-producer", "another tool ran the steps and signed; a pinned key decides, not the tool's name", "", func(st object) {
+		predicate(st)["runner"].(object)["tool"] = object{"name": "another-gate", "version": "1.0"}
+	})
 	claim("accept-other-details", "content of details is not judged", "", set("details", object{"new": object{"in": "a later release"}}))
 	form("accept-second-signature", "one signature of a pinned key and one of a key nobody pinned", "", toJSON(t, envelopeOf(plain, signature(plain, "other"), pinned)))
 	form("accept-second-signature-broken", "one signature of a pinned key holds, another does not. DSSE accepts this; a reader may refuse it", "",
 		toJSON(t, envelopeOf(plain, signature([]byte("something else"), "other"), pinned)))
 	form("accept-wrong-keyid", "keyid is only a hint: the pinned key's signature holds", "", toJSON(t, envelopeOf(plain, object{"keyid": "0000000000000000", "sig": pinned["sig"]})))
 	asked("accept-required-steps", "the required steps ran", "", func(q *StatementQuestion) { q.RequiredSteps = []StepName{"lint", "test"} }, "pinned")
-	asked("accept-retired-key", "a retired key, on a commit it may vouch for", "", func(q *StatementQuestion) {
-		q.Keys, q.RetiredKeys = nil, []StatementRetiredKey{{Key: retiredKey, Covers: true}}
-	}, "retired")
-	reference := func(commit string, missing ...any) object {
-		return object{"ref": "origin/main", "commit": commit, "requiredSteps": []any{"lint", "test"}, "missingSteps": append([]any{}, missing...)}
+	// ask: a changed statement and a changed question.
+	ask := func(name, description, reason string, change func(object), question func(*StatementQuestion)) {
+		st, q := plainStatement(), vectorQuestion()
+		change(st)
+		question(&q)
+		payload := toJSON(t, st)
+		add(name, description, reason, q, toJSON(t, envelopeOf(payload, signature(payload, "pinned"))))
+	}
+	needsTest := func(q *StatementQuestion) { q.RequiredSteps = []StepName{"lint", "test"} }
+	needsTestExecuted := func(q *StatementQuestion) { needsTest(q); q.ExecutedOnly = true }
+	testWas := func(field, value string) func(object) { return func(st object) { stepOf(st, 1)[field] = value } }
+	ask("accept-required-step-cached", "a required step was satisfied by its earlier pass on the same input", "", testWas("outcome", "cached"), needsTest)
+	ask("accept-required-step-predicted", "a required step was satisfied by a prediction; it did not run", "", testWas("outcome", "predicted"), needsTest)
+	ask("accept-executed-only", "the required steps were executed in this run, as the caller asks", "", func(object) {}, needsTestExecuted)
+	ask("refuse-executed-only-cached", "the caller asks for execution, and a required step was cached", RefusedStep, testWas("outcome", "cached"), needsTestExecuted)
+	ask("refuse-executed-only-predicted", "the caller asks for execution, and a required step was predicted", RefusedStep, testWas("outcome", "predicted"), needsTestExecuted)
+	ask("refuse-required-step-advisory", "a required step was advisory: it may have failed", RefusedStep, testWas("result", "advisory"), needsTest)
+	// The history: 1 - 2 - 3 - 4, and a side branch 2 - 5 merged in 4. The
+	// question is always about commit a, which stands in for one of them.
+	retired := func(name, description string, covers bool, last, asks string) {
+		id := func(c string) string {
+			if c == asks {
+				return hexOf("a")
+			}
+			return hexOf(c)
+		}
+		h := vectorHistory{LastSigned: map[string]string{retiredKey: id(last)}, Parents: map[string][]string{
+			id("1"): {}, id("2"): {id("1")}, id("3"): {id("2")}, id("5"): {id("2")}, id("4"): {id("3"), id("5")},
+		}}
+		if got := h.covers(id(last), hexOf("a")); got != covers {
+			t.Fatalf("%s: the history says covers = %v", name, got)
+		}
+		reason := RefusedRetired
+		if covers {
+			reason = ""
+		}
+		asked(name, description, reason, func(q *StatementQuestion) {
+			q.Keys, q.RetiredKeys = nil, []StatementRetiredKey{{Key: retiredKey, Covers: covers}}
+		}, "retired")
+		v := out[name]
+		v.History = &h
+		out[name] = v
+	}
+	retired("accept-retired-key", "a retired key, on an ancestor of the last commit it may vouch for", true, "3", "1")
+	retired("accept-retired-key-last-commit", "a retired key, on the very last commit it may vouch for", true, "3", "3")
+	retired("accept-retired-key-merged", "an ancestor through a merge's second parent", true, "4", "5")
+	retired("refuse-retired-key", "a retired key, on a commit after its last one", false, "2", "3")
+	retired("refuse-retired-key-side-branch", "a commit on another branch is no ancestor of the key's last one", false, "3", "5")
+	retired("refuse-retired-key-unknown-commit", "the key's last commit is not in the history", false, "9", "1")
+	reference := func(commit string, more ...any) object {
+		return object{"ref": "origin/main", "commit": commit, "requiredSteps": append([]any{"lint", "test"}, more...)}
 	}
 	withReference := func(name, description, reason string, ref any) {
 		st := plainStatement()
@@ -165,7 +231,7 @@ func statementVectors(t *testing.T) map[string]statementVector {
 		q.ReferenceCommit = hexOf("e")
 		add(name, description, reason, q, toJSON(t, envelopeOf(payload, signature(payload, "pinned"))))
 	}
-	withReference("accept-reference", "compared with the target branch's tip, and no step is missing", "", reference(hexOf("e")))
+	withReference("accept-reference", "the target branch's tip requires two steps, and both passed", "", reference(hexOf("e")))
 
 	// The envelope.
 	tampered := plainStatement()
@@ -174,9 +240,6 @@ func statementVectors(t *testing.T) map[string]statementVector {
 	asked("refuse-unpinned-key", "a valid signature of a key nobody pinned", RefusedSigner, func(*StatementQuestion) {}, "other")
 	form("refuse-borrowed-keyid", "the keyid of a pinned key on another key's signature", RefusedSigner,
 		toJSON(t, envelopeOf(plain, object{"keyid": pinned["keyid"], "sig": signature(plain, "other")["sig"]})))
-	asked("refuse-retired-key", "a retired key, on a commit after its last one", RefusedRetired, func(q *StatementQuestion) {
-		q.RetiredKeys = []StatementRetiredKey{{Key: retiredKey}}
-	}, "retired")
 	form("refuse-no-signature", "an envelope without signatures", RefusedUnsigned, toJSON(t, envelopeOf(plain)))
 	otherType := envelopeOf(plain, pinned)
 	otherType["payloadType"] = "application/json"
@@ -190,6 +253,17 @@ func statementVectors(t *testing.T) map[string]statementVector {
 	form("refuse-envelope-key-twice", "payload is given twice; readers differ in which one they take", RefusedEnvelope,
 		append([]byte(`{"payload":"e30=",`), good[1:]...))
 
+	withBreak := func(s any) string { text := s.(string); return text[:20] + "\n" + text[20:] }
+	broken := envelopeOf(plain, pinned)
+	broken["payload"] = withBreak(broken["payload"])
+	form("refuse-payload-line-break", "a line break inside the base64 of the payload; decoders differ on it", RefusedEnvelope, toJSON(t, broken))
+	form("refuse-signature-line-break", "a line break inside the base64 of the only signature", RefusedEnvelope,
+		toJSON(t, envelopeOf(plain, object{"keyid": pinned["keyid"], "sig": withBreak(pinned["sig"])})))
+	form("refuse-signature-unknown-field", "a signature entry with a field that is not keyid or sig", RefusedEnvelope,
+		toJSON(t, envelopeOf(plain, object{"keyid": pinned["keyid"], "sig": pinned["sig"], "role": "advisory"})))
+	form("refuse-envelope-key-twice-escaped", "payload is given twice, once written with an escape", RefusedEnvelope,
+		append([]byte(`{"p\u0061yload":"e30=",`), good[1:]...))
+
 	// The statement's form. The signature holds in each.
 	raw := func(name, description, reason string, payload []byte) {
 		form(name, description, reason, toJSON(t, envelopeOf(payload, signature(payload, "pinned"))))
@@ -201,6 +275,22 @@ func statementVectors(t *testing.T) map[string]statementVector {
 	claim("refuse-unknown-outcome", "an outcome this version does not have", RefusedSchema, func(st object) { stepOf(st, 0)["outcome"] = "assumed" })
 	claim("refuse-missing-field", "no tree", RefusedSchema, func(st object) { delete(predicate(st), "tree") })
 	claim("refuse-no-steps", "no step at all", RefusedSchema, set("steps", []any{}))
+	claim("refuse-step-twice", "two steps with the same name, one passed and one skipped", RefusedSchema, func(st object) {
+		again := object{"name": "test", "result": "pass", "outcome": "skipped", "commitScoped": false}
+		predicate(st)["steps"] = append(predicate(st)["steps"].([]any), again)
+	})
+	nested := func(levels int) any {
+		var v any = []any{}
+		for range levels - 1 {
+			v = []any{v}
+		}
+		return v
+	}
+	// The statement, its predicate and details are three levels.
+	claim("accept-nested-to-the-limit", "64 levels of objects and lists, the most a reader has to take", "", set("details", object{"deep": nested(MaxStatementDepth - 3)}))
+	claim("refuse-nested-too-deeply", "65 levels of objects and lists", RefusedSchema, set("details", object{"deep": nested(MaxStatementDepth - 2)}))
+	claim("refuse-ssh-signer", "signer.algorithm is ssh; a reader that supports SSH signatures judges those by their own rules", RefusedSigner,
+		func(st object) { predicate(st)["signer"].(object)["algorithm"] = "ssh" })
 	claim("refuse-short-commit", "the subject is an abbreviated commit id", RefusedSchema, func(st object) {
 		st["subject"] = []any{object{"name": "git+commit", "digest": object{"gitCommit": "aaaaaaaaaaaa"}}}
 	})
@@ -234,9 +324,24 @@ func statementVectors(t *testing.T) map[string]statementVector {
 	asked("refuse-required-step-skipped", "a required step was skipped", RefusedStep, func(q *StatementQuestion) { q.RequiredSteps = []StepName{"lint", "review"} }, "pinned")
 	asked("refuse-required-step-absent", "a required step is not in the note", RefusedStep, func(q *StatementQuestion) { q.RequiredSteps = []StepName{"security-scan"} }, "pinned")
 	asked("refuse-other-policy", "not the policy digest the caller pinned", RefusedPolicy, func(q *StatementQuestion) { q.PolicyDigest = digestOf("9") }, "pinned")
-	withReference("refuse-no-reference", "no comparison with the target branch", RefusedReference, nil)
-	withReference("refuse-old-reference", "compared with a commit that is no longer the target branch's tip", RefusedReference, reference(hexOf("f")))
-	withReference("refuse-reference-step-missing", "a step of the target branch did not run", RefusedReference, reference(hexOf("e"), "test"))
+	repository := func(url string) func(*StatementQuestion) {
+		return func(q *StatementQuestion) { q.Repository = url }
+	}
+	ask("accept-repository", "the repository the caller pinned", "", func(object) {}, repository("https://git.example/project.git"))
+	ask("refuse-other-repository", "not the repository the caller pinned", RefusedRepository, func(object) {}, repository("https://git.example/fork.git"))
+	ask("refuse-no-repository", "the caller pinned a repository, and the note names none", RefusedRepository,
+		func(st object) { delete(predicate(st), "repository") }, repository("https://git.example/project.git"))
+	withReference("refuse-no-reference", "the note does not say what the target branch requires", RefusedReference, nil)
+	advisory := plainStatement()
+	stepOf(advisory, 1)["result"] = "advisory"
+	predicate(advisory)["reference"] = reference(hexOf("e"))
+	advisoryPayload, advisoryQuestion := toJSON(t, advisory), vectorQuestion()
+	advisoryQuestion.ReferenceCommit = hexOf("e")
+	add("refuse-reference-step-advisory", "a step the target branch requires was advisory: it may have failed", RefusedReference, advisoryQuestion,
+		toJSON(t, envelopeOf(advisoryPayload, signature(advisoryPayload, "pinned"))))
+	withReference("refuse-old-reference", "the requirements of a commit that is no longer the target branch's tip", RefusedReference, reference(hexOf("f")))
+	withReference("refuse-reference-step-missing", "a step the target branch requires is not in the note", RefusedReference, reference(hexOf("e"), "security-scan"))
+	withReference("refuse-reference-step-skipped", "a step the target branch requires was skipped", RefusedReference, reference(hexOf("e"), "review"))
 	asked("refuse-too-old", "the run ended longer ago than the caller allows", RefusedStale, func(q *StatementQuestion) { q.Now = q.Now.Add(2 * time.Hour) }, "pinned")
 	asked("refuse-future", "the run ended after the verifier's clock", RefusedFuture, func(q *StatementQuestion) { q.Now = q.Now.Add(-time.Hour) }, "pinned")
 	return out
@@ -302,9 +407,31 @@ func TestStatementVectors_CoverEveryRefusal(t *testing.T) {
 	}
 	for _, code := range []string{RefusedEnvelope, RefusedPayloadType, RefusedUnsigned, RefusedSigner, RefusedRetired,
 		RefusedPredicateType, RefusedSchema, RefusedCommit, RefusedTree, RefusedKind, RefusedScope, RefusedNotRechecked,
-		RefusedStep, RefusedPolicy, RefusedReference, RefusedStale, RefusedFuture} {
+		RefusedStep, RefusedPolicy, RefusedRepository, RefusedReference, RefusedStale, RefusedFuture} {
 		if !slices.Contains(seen, code) {
 			t.Errorf("no vector is refused for %s", code)
 		}
+	}
+}
+
+// A note over the size limit is refused before it is parsed. No vector: the
+// file would be larger than all others together.
+func TestJudgeStatement_RefusesATooLargeNote(t *testing.T) {
+	sized := func(size int) []byte {
+		pad := func(n int) []byte {
+			st := plainStatement()
+			predicate(st)["details"] = object{"pad": strings.Repeat("x", n)}
+			payload := toJSON(t, st)
+			return toJSON(t, envelopeOf(payload, signature(payload, "pinned")))
+		}
+		note := pad((size - len(pad(0))) / 4 * 3)
+		return append(note, bytes.Repeat([]byte(" "), size-len(note))...)
+	}
+	if _, err := JudgeStatement(sized(MaxStatementSize), vectorQuestion()); err != nil {
+		t.Errorf("%d bytes: %v", MaxStatementSize, err)
+	}
+	var refusal *StatementRefusal
+	if _, err := JudgeStatement(sized(MaxStatementSize+1), vectorQuestion()); !errors.As(err, &refusal) || refusal.Code != RefusedEnvelope {
+		t.Errorf("%d bytes: %v, want a refusal for %s", MaxStatementSize+1, err, RefusedEnvelope)
 	}
 }

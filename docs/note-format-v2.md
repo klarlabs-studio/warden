@@ -4,7 +4,8 @@
 > published first, so that other tools can build and test a reader before any
 > such note exists. [Format 1](note-format.md) is what warden writes today.
 
-A note in format 2 can be checked with three standards and no warden: Git, a
+Any tool that gates a commit can write such a note, and any tool can check one.
+It takes three standards and no warden: Git, a
 [DSSE](https://github.com/secure-systems-lab/dsse) envelope, and an
 [in-toto statement](https://github.com/in-toto/attestation). The reasons are in
 [ADR 0023](adr/0023-the-note-is-a-signed-statement.md).
@@ -15,33 +16,47 @@ A note in format 2 can be checked with three standards and no warden: Git, a
 
 ## Where it is
 
-On the commit it is for, under `refs/notes/warden`, as in format 1. There is one
-note per commit. A note with a `payloadType` is an envelope; any other is format 1.
+On the commit it is for. warden uses `refs/notes/warden`, as for format 1; another
+tool may use another notes ref. There is one note per commit and ref. In warden's
+ref, a note with a `payloadType` is an envelope, and any other is format 1.
 
 ## How to check a note
 
 Do these in order, and refuse at the first that fails. The word in brackets is the
 reason the test vectors use.
 
-1. The note is one JSON object with exactly `payloadType`, `payload` and
-   `signatures`. No key appears twice, and nothing follows the object. (`envelope`)
+1. The note is at most 1 MiB (1,048,576 bytes), and is one JSON object with
+   exactly `payloadType`, `payload` and `signatures`. Objects and lists nest at
+   most 64 levels deep, the outermost included. No key appears twice, also not
+   written with an escape, and nothing follows the object. Each signature has
+   `sig`, and may have `keyid`, and nothing else. `payload` and `sig` are base64
+   in the standard alphabet with padding and without line breaks: some decoders
+   skip those. (`envelope`)
 2. `payloadType` is `application/vnd.in-toto+json`. (`payload-type`)
 3. There is a signature (`unsigned`), and one of them is by a key you pinned
    (`signer`). It covers DSSE's encoding of the type and the payload bytes.
    `keyid` is only a hint: match the key itself. A retired key counts only on the
-   last commit it may vouch for and that commit's ancestors, which Git tells you.
-   (`retired-signer`)
-4. The payload is one JSON object, again with no key twice and nothing after it.
-   `predicateType` is `https://warden.klarlabs.de/provenance/v2`
-   (`predicate-type`), and the object matches the schema. (`schema`)
+   last commit it may vouch for and that commit's ancestors, which Git tells you;
+   the run's time does not. (`retired-signer`)
+4. The payload is one JSON object, with the same limit of 64 levels, no key twice
+   and nothing after it. `predicateType` is `https://warden.klarlabs.de/provenance/v2`
+   (`predicate-type`), and the object matches the schema. No two steps have the
+   same name, which a schema cannot say. (`schema`) `signer.algorithm` is one you
+   support: refuse `ssh` unless you check SSH signatures. (`signer`)
 5. The subject is the full id of the commit you ask about (`commit`), and `tree`
    is that commit's tree. (`tree`)
 6. `kind` is `gate` (`kind`), `scope.kind` is `full` (`scope`), and no step is
    `notRechecked`. (`not-rechecked`)
-7. What you require yourself holds: a step ran and was not `skipped`
-   (`required-step`), the policy digest is the one you pinned (`policy`), or
-   `reference` names the target branch's current tip and no missing step.
-   (`reference`)
+7. What you require yourself holds:
+   - Each step you require has the result `pass` and was not `skipped`. An
+     `advisory` step may have failed, so it satisfies nothing. (`required-step`)
+   - **`predicted` and `cached` mean that the step did not run in this run.** An
+     earlier pass on the same input stands for it. If you want execution, accept
+     only `executed`. (`required-step`)
+   - The policy digest (`policy`) and `repository` (`repository`) are the ones you
+     pinned, compared character for character.
+   - `reference.commit` is the target branch's current tip, and each of its
+     `requiredSteps` has a pass by the first rule above. (`reference`)
 8. `finishedAt` is not before `startedAt` (`schema`), not more than five minutes
    in the future (`future`), and not older than you allow. (`too-old`)
 
@@ -52,19 +67,25 @@ know.** A reader may refuse more than this. It must not accept what this refuses
 
 | Field | Meaning |
 |---|---|
-| `kind` | `gate`: warden ran the steps on this commit. `external`: another system reported them. `reattested`: they ran on another commit with the same tree |
+| `kind` | `gate`: the tool that signed ran the steps on this commit. `external`: another system reported them. `reattested`: they ran on another commit with the same tree |
 | `tree` | tree of the subject's commit |
 | `scope` | `full`, or `affected` with the `workspaces` that were checked |
-| `steps[]` | the steps, in order. `result` is the verdict: `pass`, or `advisory` for a step that may fail. `outcome` is what warden saw: `executed`, `cached`, `predicted` or `skipped`. `commitScoped` says that the result can depend on more than the tree |
+| `steps[]` | the steps, in order. Each name appears once. `result` is the verdict: `pass`, or `advisory` for a step that may have failed. `outcome` is what the tool saw: `executed`, `cached` (an earlier pass was reused), `predicted` (a pass on the same staged content stands for it) or `skipped`. `commitScoped` says that the result can depend on more than the tree |
 | `policy` | digest of the resolved policy, the branch it was resolved for, and the compliance profile. The same digest means the same policy. Another digest says only that something differs: it also covers the rules this change matched |
-| `reference` | warden's comparison with the policy of a target branch, for one commit of that branch |
-| `runner` | platform, warden version, the programs the steps' commands start with their digests, the runner's name, and a digest of the user's own settings. A program without a digest was not found. What a script starts by itself is not seen. There are no paths and no values of variables |
+| `reference` | the steps that the policy of a target branch, at one commit of it, needs to have run for this change. Whether they did is yours to read from `steps` |
+| `runner` | the machine. `platform`; `tool`, the name and version of the tool that ran the steps and signed; `programs`, what the steps' commands start, with digests, where one without a digest was not found; `name`, a name for the runner; `operatorConfig`, a digest of settings outside the tree that can change what a step sees, such as Git's line endings. What a script starts by itself is not seen. There are no paths and no values of variables |
 | `repository` | URL of the remote, without credentials. The signer's word; a mirror has another one |
 | `pushBase`, `diffBase` | where the push started, and what the change was measured from. Only the tip's tree was checked, not each commit in between |
 | `runId`, `startedAt`, `finishedAt` | the run, by the clock of the signing machine |
 | `signer` | the key the note was signed with. It decides nothing: your pins do |
 | `external`, `reattested` | present exactly for that `kind` |
-| `details` | more of warden's record, for people and for warden's own reports. Nothing in it may change a verdict, so its content can grow without a new version |
+| `details` | more of the producer's record, for people and for its own reports. Nothing in it may change a verdict, so its content can grow without a new version |
+
+**Reusing a result for another commit is not part of this format.** A note speaks
+for its own commit. A reader that lends its result to another commit with the
+same tree takes that on itself, and needs its own rules on `commitScoped` steps
+and on which parts of `runner` must be equal. warden's own reuse wants all of
+them equal, `operatorConfig` included.
 
 **The tree is not in the subject on purpose.** in-toto lets two sets of digests
 match when any one of them does. A tree there would make the note fit every
@@ -83,16 +104,18 @@ Each file in `testdata/statement-v2` is one case:
 | Key | Content |
 |---|---|
 | `description` | what the case is |
-| `question` | what the reader asks and knows by itself: `commit`, `tree`, `keys`, `retiredKeys` (`covers`: whether Git says the key may vouch for the commit), `now`, `maxAgeSeconds`, `requiredSteps`, `policyDigest`, `referenceCommit` |
+| `question` | what the reader asks and knows by itself: `commit`, `tree`, `keys`, `retiredKeys` (`covers`: whether Git says the key may vouch for the commit), `now`, `maxAgeSeconds`, `requiredSteps`, `executedOnly` (only `executed` satisfies them), `policyDigest`, `repository`, `referenceCommit` |
 | `note` | the note, byte for byte |
 | `verdict` | `accept` or `refuse` |
 | `reason` | for a refusal, the word from the list above |
+| `history` | with a retired key: `parents` of each commit, and `lastSigned`, the last commit each key may vouch for. Work out `covers` from it and compare |
 
 Copy the folder at a commit you name, and run every case in your tests. If your
 reader refuses a case that says `accept`, list it. If it accepts one that says
 `refuse`, it is wrong. The keys are made from public text and sign nothing else.
 
-The vectors use ed25519 keys. warden also signs with SSH keys; `signer.algorithm`
-is then `ssh`, and the signature is an OpenSSH signature of the same bytes with
-the namespace `warden-provenance`. A reader may support ed25519 only and refuse
-the others.
+The size limit has no vector, because its file would be larger than all others
+together. The vectors use ed25519 keys. A note can also be signed with an SSH key;
+`signer.algorithm` is then `ssh`, and the signature is an OpenSSH signature of the
+same bytes with the namespace `warden-provenance`. A reader that does not support
+this refuses such a note.
