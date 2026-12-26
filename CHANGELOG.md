@@ -35,7 +35,8 @@ All notable changes to warden are documented here. The format follows
 
   **It is on by default.** `history: false` in your own `config.yaml` switches
   it off. Update every warden on the machine before you set the key: an older
-  one refuses the file.
+  one ignores the whole file then, and runs the gate without your
+  `pre_push_prefix`.
 
 - **The format of a published note is documented, and a note can be checked
   without warden** (#560). `docs/note-format.md` names every field, the bytes
