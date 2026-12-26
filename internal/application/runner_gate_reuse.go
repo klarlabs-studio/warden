@@ -139,6 +139,10 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 	if !r.authorshipStillHolds(resolved, cfg, rec) {
 		return RunResult{}, false
 	}
+	// Whoever withdrew the push gets no gate instead, and nothing is published.
+	if err := r.stillWanted(); err != nil {
+		return RunResult{Hook: domain.PrePush, Outcome: domain.OutcomeAborted, Message: err.Error() + "; nothing was published or pushed"}, true
+	}
 	// The gate ran by hand: its note becomes the commit's note, unchanged. If
 	// it cannot, the gate runs.
 	if local && r.Git.PromoteLocalNote(seedTip, pass.NoteBlob) != nil {

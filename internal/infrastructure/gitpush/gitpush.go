@@ -1,15 +1,17 @@
-// Package gitpush finds out whether the push that started a hook is a dry run.
-// git runs the pre-push hook for `git push --dry-run` as for any push and says
+// Package gitpush looks at the git push that started a hook: whether it is a
+// dry run, and whether it still runs. git runs the pre-push hook for `git push --dry-run` as for any push and says
 // so nowhere: not in the arguments, the list of refs or the environment. Only
 // the command line of the git process does.
 package gitpush
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // ErrNoPush says that no git push is among the processes that started this one.
@@ -19,44 +21,99 @@ var ErrNoPush = errors.New("no git push among the processes that started warden"
 // git and warden, never this many.
 const maxDepth = 32
 
-// process is one process: its parent and its command line.
+// process is one process: its parent, its command line and when it started.
+// The start tells it from a later process with the same id.
 type process struct {
-	parent int
-	argv   []string
+	parent  int
+	argv    []string
+	started int64
 }
 
-// DryRun reports whether the git push that started this process is a dry run.
-// The nearest one counts: it is the one whose hook this is.
+// Push is the git push that started this process.
+type Push struct {
+	// DryRun says that git pushes nothing.
+	DryRun bool
+
+	pid     int
+	started int64
+}
+
+// Find returns the git push that started this process. The nearest one counts:
+// it is the one whose hook this is.
 //
 // An error means that nobody knows: ErrNoPush, or a process that could not be
 // read. It wraps errors.ErrUnsupported on a system where none can be.
-func DryRun() (bool, error) {
+func Find() (*Push, error) {
 	return walk(os.Getppid(), readProcess)
 }
 
-func walk(pid int, read func(int) (process, error)) (bool, error) {
+// Gone reports whether that git has ended, killed or not. A process whose state
+// cannot be read is not gone: warden must not end a gate on a guess.
+func (p *Push) Gone() bool {
+	started, alive, err := readState(p.pid)
+	return err == nil && (!alive || started != p.started)
+}
+
+// ErrGone ends a gate whose git push has ended, for example because it was
+// withdrawn: nobody is left to push, so nothing may be published.
+var ErrGone = errors.New("the git push that started this gate is gone, so the gate stopped")
+
+// Check returns ErrGone once that git has ended. A nil Push is never gone.
+func (p *Push) Check() error {
+	if p != nil && p.Gone() {
+		return ErrGone
+	}
+	return nil
+}
+
+// Watch returns a context that ends with ErrGone as its cause soon after that
+// git has ended. stop ends the watch.
+func (p *Push) Watch(ctx context.Context, every time.Duration) (watched context.Context, stop func()) {
+	if p == nil {
+		return ctx, func() {}
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	go func() {
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := p.Check(); err != nil {
+					cancel(err)
+					return
+				}
+			}
+		}
+	}()
+	return ctx, func() { cancel(context.Canceled) }
+}
+
+func walk(pid int, read func(int) (process, error)) (*Push, error) {
 	for range maxDepth {
 		if pid <= 0 {
-			return false, ErrNoPush
+			return nil, ErrNoPush
 		}
 		p, err := read(pid)
 		if err != nil && pid == 1 {
-			return false, ErrNoPush // the system's own first process
+			return nil, ErrNoPush // the system's own first process
 		}
 		if err != nil {
-			return false, fmt.Errorf("process %d: %w", pid, err)
+			return nil, fmt.Errorf("process %d: %w", pid, err)
 		}
 		if push, dry := parse(p.argv); push {
-			return dry, nil
+			return &Push{DryRun: dry, pid: pid, started: p.started}, nil
 		}
 		// A gate's own step may run warden again. The push further up is the
 		// outer gate's, not this one's.
 		if isGate(p.argv) {
-			return false, ErrNoPush
+			return nil, ErrNoPush
 		}
 		pid = p.parent
 	}
-	return false, ErrNoPush
+	return nil, ErrNoPush
 }
 
 func program(argv []string) string {

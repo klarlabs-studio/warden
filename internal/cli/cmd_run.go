@@ -175,11 +175,12 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	hookPins(stderr, Version)
 
 	// A dry run publishes nothing, whatever the hook that runs warden asks for.
-	var dry bool
-	var dryErr error
+	var push *gitpush.Push // the git push that started this gate, if one did
+	var pushErr error
 	if hook == domain.PrePush {
-		dry, dryErr = gitpush.DryRun()
+		push, pushErr = gitpush.Find()
 	}
+	dry := push != nil && push.DryRun
 	if dry && opts.mergeResult != "" {
 		_, _ = fmt.Fprintln(stdout, "warden: dry run: nothing was published, and the merge result was not checked, because its result is only useful when published.")
 		return 0
@@ -237,7 +238,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 				return fail(stderr, err)
 			}
 			pushTargetBranch, pushTargetTip = branch, head
-			dryRunUnknown(dryErr, stderr)
+			dryRunUnknown(pushErr, stderr)
 		}
 	}
 
@@ -246,6 +247,14 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// it can auto-approve (see Runner.resolvePushGate).
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	// And from the git push that started it: one that was withdrawn must not
+	// leave a gate behind that waits, runs and publishes. An --attest-only run
+	// is no part of a push.
+	if attestOnly {
+		push = nil
+	}
+	ctx, unwatch := push.Watch(ctx, watchGitEvery)
+	defer unwatch()
 
 	// A pre-push run on a real terminal gets the live TUI; the fast pre-commit
 	// path and non-interactive streams (CI, agents) print inline (§4.4).
@@ -255,7 +264,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// reach the output.
 	// Nor does a run that starts the existing hook: it needs the terminal.
 	if hook == domain.PrePush && isInteractive() && existing == nil && !attestOnly && !opts.publish && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
-		return runWithTUI(ctx, hook, opts.local, dry, stdout, stderr)
+		return runWithTUI(ctx, hook, opts.local, push, stdout, stderr)
 	}
 
 	svc, err := newService(newTerminalApprover(os.Stdin, stdout))
@@ -266,6 +275,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	svc.SetPublish(opts.publish)
 	svc.SetStartedByGit(startedByGit())
 	svc.SetDryRun(dry)
+	svc.SetStillWanted(push.Check)
 	svc.SetProofKey(opts.proofKey, opts.runner)
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
 	if existing != nil && hook == domain.PrePush {
@@ -290,8 +300,9 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		// was spent: report it before failing.
 		renderTimings(stdout, res.Timings, res.QueuedMS)
 		reportTimings(opts.timingsPath, res, err, stderr)
-		return fail(stderr, err)
+		return fail(stderr, withCause(ctx, err))
 	}
+	sayGone(ctx, res, stderr)
 	server.PublishDone(res) // nil-safe; broadcasts the outcome to any watcher
 	printFindings(stdout, res.Findings)
 	reportTimings(opts.timingsPath, res, nil, stderr)
@@ -450,15 +461,36 @@ func isZeroSHA(s string) bool {
 	return strings.Trim(s, "0") == ""
 }
 
+// watchGitEvery is how often a gate looks whether its git push still runs.
+const watchGitEvery = time.Second
+
+// withCause names the vanished git push as the reason of an error it led to.
+func withCause(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), gitpush.ErrGone) && !errors.Is(err, gitpush.ErrGone) {
+		return fmt.Errorf("%w (%w)", gitpush.ErrGone, err)
+	}
+	return err
+}
+
+// sayGone does the same for a run that ended without an error, such as one
+// whose step was stopped, so that it does not read as a failed check.
+func sayGone(ctx context.Context, res application.RunResult, stderr io.Writer) {
+	if errors.Is(context.Cause(ctx), gitpush.ErrGone) && res.Outcome != domain.OutcomePassed {
+		_, _ = fmt.Fprintf(stderr, "warden: %v\n", gitpush.ErrGone)
+	}
+}
+
 // runWithTUI drives a pre-push run under the live TUI.
-func runWithTUI(ctx context.Context, hook domain.Hook, local, dry bool, stdout, stderr io.Writer) int {
+func runWithTUI(ctx context.Context, hook domain.Hook, local bool, push *gitpush.Push, stdout, stderr io.Writer) int {
 	br := tui.NewApprover()
 	svc, err := newService(br)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	svc.SetStartedByGit(startedByGit())
+	dry := push != nil && push.DryRun
 	svc.SetDryRun(dry)
+	svc.SetStillWanted(push.Check)
 	head, _ := svc.Repo().HeadSHA()
 	resolved, err := svc.Explain(hook, "", nil)
 	if err != nil {
@@ -471,8 +503,9 @@ func runWithTUI(ctx context.Context, hook domain.Hook, local, dry bool, stdout, 
 	start := time.Now()
 	res, err := tui.Run(ctx, svc, br, hook, resolved.Steps, server)
 	if err != nil {
-		return fail(stderr, err)
+		return fail(stderr, withCause(ctx, err))
 	}
+	sayGone(ctx, res, stderr)
 	server.PublishDone(res)
 	maybeNotify(svc, res, time.Since(start))
 	// Reprint the findings of a FAILED run to plain stdout, even though the TUI

@@ -421,6 +421,10 @@ func (s *Service) SetPublish(v bool) { s.runner.Settings.Publish = v }
 // its list of refs arrived.
 func (s *Service) SetStartedByGit(v bool) { s.runner.Settings.StartedByGit = v }
 
+// SetStillWanted sets what is asked right before the next pre-push gate
+// publishes or pushes anything. An error ends the run instead.
+func (s *Service) SetStillWanted(f func() error) { s.runner.Settings.StillWanted = f }
+
 // SetDryRun says that git makes a dry run: the next pre-push gate checks and
 // publishes nothing, whatever else is set.
 func (s *Service) SetDryRun(v bool) { s.runner.Settings.DryRun = v }

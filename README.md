@@ -2189,6 +2189,12 @@ yet:** there a dry run publishes the note and the commit, and pushes a branch
 you force. Use `git push --dry-run --no-verify`, which starts no hook. Where the
 command line cannot be read on Linux or macOS, warden says so at the push.
 
+**A push that is gone publishes nothing.** If the `git push` that started the
+gate is killed or withdrawn, warden notices within about a second, also while it
+waits for a queue, stops the steps and exits with "the git push that started
+this gate is gone". It looks once more right before it publishes. On Windows it
+cannot see this yet: end the `warden run pre-push` process there too.
+
 When a step rewrites the commit, the branch stays where it is and no note is
 written; `git push` applies the rewrite. Agents that start the gate through
 `warden axi` or MCP run it by hand too.

@@ -169,10 +169,22 @@ func (r *Runner) beforePush(ctx context.Context, push *OwnPush) error {
 // beforeGitsPush is beforePush for the push git is waiting to make. The gate's
 // note is published by now, and stays: the gate did pass.
 func (r *Runner) beforeGitsPush(ctx context.Context, commit string) error {
-	if err := r.beforePush(ctx, nil); err != nil {
+	err := r.beforePush(ctx, nil)
+	if err == nil {
+		err = r.stillWanted()
+	}
+	if err != nil {
 		return fmt.Errorf("%w. The gate passed for %s and its note is published, but git's push is stopped and nothing was pushed; pushing again soon can reuse the gate", err, short12(commit))
 	}
 	return nil
+}
+
+// stillWanted returns an error when the push this gate belongs to is gone.
+func (r *Runner) stillWanted() error {
+	if r.Settings.StillWanted == nil {
+		return nil
+	}
+	return r.Settings.StillWanted()
 }
 
 // byHandStart says why a gate published nothing by itself.

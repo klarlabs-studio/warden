@@ -164,6 +164,27 @@ stops there: the push further up is that gate's.
 - **Windows, and systems other than Linux and macOS:** not recognised, and only
   documented. `git push --dry-run --no-verify` starts no hook anywhere.
 
+### 1.6 A push that is gone
+
+A gate belongs to the `git push` that started it. If that push is killed or
+withdrawn, the gate must not go on alone and publish. warden therefore remembers
+the git process (§1.5), with its start time, because process ids are reused.
+
+- **It looks once a second** while it waits for a queue and while steps run. If
+  git is gone, the wait and the steps end as with Ctrl-C.
+- **It looks once more right before each publication:** before the note and the
+  commit, before a push of its own, and before git's push goes on. If git is
+  gone, nothing more is published and no pass is kept.
+- **A process whose state cannot be read is not gone.** warden does not end a
+  gate on a guess.
+- **Not for `--attest-only`**, which is no part of a push. A gate by hand has no
+  git to look at.
+- **Windows, and systems other than Linux and macOS:** not recognised, and only
+  documented.
+
+What remains: git can end in the moment between the last look and the
+publication.
+
 ## 2. An attacker with write access to `.git`, without the key
 
 The signing key lives outside the repository, in warden's per-user config
@@ -273,6 +294,7 @@ reuse of this machine's own fresh pass, never of a note.
 - 2026-12-23: Proposed.
 - 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §6.
 - 2026-12-26: §1.4 added and accepted (owner).
+- 2026-12-26: §1.6 added. Proposed; the owner decides.
 - 2026-12-26: §1.5 added (supervisor), an extension of §1.4 to dry runs. The
   owner's yes comes with the release.
 - 2026-12-23: Implementation notes from the review of #533, narrowing the

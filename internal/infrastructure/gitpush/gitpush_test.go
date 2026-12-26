@@ -1,12 +1,14 @@
 package gitpush
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParse(t *testing.T) {
@@ -95,7 +97,8 @@ func TestWalk(t *testing.T) {
 		if tc.last == 0 {
 			tc.last = 2
 		}
-		dry, err := walk(len(tc.up)+tc.last-1, tree(tc.last, tc.up...))
+		push, err := walk(len(tc.up)+tc.last-1, tree(tc.last, tc.up...))
+		dry := push != nil && push.DryRun
 		if dry != tc.dry || !errors.Is(err, tc.err) {
 			t.Errorf("%s: %v, %v; want %v, %v", name, dry, err, tc.dry, tc.err)
 		}
@@ -105,7 +108,7 @@ func TestWalk(t *testing.T) {
 // The real process table: exact arguments, with spaces and empty ones.
 func TestReadProcess(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		if _, err := DryRun(); !errors.Is(err, errors.ErrUnsupported) {
+		if _, err := Find(); !errors.Is(err, errors.ErrUnsupported) {
 			t.Fatalf("err = %v, want unsupported", err)
 		}
 		t.Skip("no process can be read here")
@@ -129,5 +132,60 @@ func TestReadProcess(t *testing.T) {
 	}
 	if _, err := readProcess(1 << 30); err == nil {
 		t.Error("a process that does not exist must be an error")
+	}
+}
+
+// Gone: running, killed but not waited for, waited for, and another process
+// under the same id.
+func TestGone(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		if (&Push{pid: os.Getpid()}).Gone() {
+			t.Error("a process that cannot be read must not count as gone")
+		}
+		return
+	}
+	cmd := exec.Command("sleep", "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	p, err := readProcess(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := &Push{pid: cmd.Process.Pid, started: p.started}
+	if push.Gone() {
+		t.Error("a running process is not gone")
+	}
+	ctx, stop := push.Watch(context.Background(), 5*time.Millisecond)
+	defer stop()
+	if ctx.Err() != nil {
+		t.Error("the watch ended while the process runs")
+	}
+	if !(&Push{pid: push.pid, started: push.started - 1}).Gone() {
+		t.Error("another process under the same id is not the push")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); !push.Gone(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a killed process that nobody waited for counts as running")
+		}
+	}
+	_ = cmd.Wait()
+	if !push.Gone() {
+		t.Error("an ended process counts as running")
+	}
+	select {
+	case <-ctx.Done():
+		if !errors.Is(context.Cause(ctx), ErrGone) {
+			t.Errorf("cause = %v, want ErrGone", context.Cause(ctx))
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the watch did not see the end")
+	}
+	var none *Push
+	if err := none.Check(); err != nil {
+		t.Errorf("without a push nothing is gone: %v", err)
 	}
 }

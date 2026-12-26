@@ -320,6 +320,9 @@ type Settings struct {
 	// StartedByGit says that git started a ByHand gate after all and only the
 	// list of refs is missing. It changes what is said, nothing else.
 	StartedByGit bool
+	// StillWanted, when set, is asked right before anything is published or
+	// pushed. An error ends the run there: the push it belongs to is gone.
+	StillWanted func() error
 	// DryRun says that git makes a dry run. The gate is a ByHand one then. It
 	// changes what is said, nothing else.
 	DryRun bool
@@ -898,10 +901,18 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			". It still proves the checks ran, but not WHO ran them — `warden verify --require-signed` will reject it. Set signing.required to fail instead."
 	}
 	// Signing and trace validation must succeed before any branch publication.
-	if !gitCompletes && !r.Settings.AttestOnly && !r.Settings.ByHand {
+	ownPush := !gitCompletes && !r.Settings.AttestOnly && !r.Settings.ByHand
+	if ownPush {
 		if err := r.beforePush(ctx, &OwnPush{Remote: r.Settings.Remote, Branch: branch, Commit: finalSHA}); err != nil {
 			return r.result(run, ""), fmt.Errorf("%w. The gate passed for %s; nothing was pushed and no note was written, so the next push runs the gate again", err, short12(finalSHA))
 		}
+	}
+	// The last look before anything leaves this machine, after the other hook
+	// above, which may have taken its time.
+	if err := r.stillWanted(); err != nil {
+		return r.result(run, ""), fmt.Errorf("%w. The gate passed for %s; nothing was published or pushed and no note was written", err, short12(finalSHA))
+	}
+	if ownPush {
 		if err := r.Git.Push(r.Settings.Remote, branch, pushForce); err != nil {
 			return r.result(run, ""), fmt.Errorf("push: %w", err)
 		}
