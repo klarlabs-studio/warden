@@ -204,10 +204,10 @@ artefacts, not exit codes.
 
 | Step | Exit criterion |
 |---|---|
-| 1. **prek-aware pre-commit import** (first step, below) | `prek.toml` and `.pre-commit-config.yaml` both import. The first gated commit succeeds on a machine that has only prek, and on one that has only pre-commit. |
+| 1. **prek-aware pre-commit import** (first step, below) | `prek.toml` and `.pre-commit-config.yaml` both import. The first gated commit succeeds on a machine that has only prek, and on one that has only pre-commit. **Built in #558**: the tool runs its own configuration as a step of its own, not as `lint`. |
 | 2. Minimal import output | `import --write` emits only non-default keys. A config imported on version N loads on version N-2. Golden test. |
 | 3. Foreign-hook chaining in `init` | Opt-in `--chain`: Warden's shim runs the existing hook (prek, pre-commit, Lefthook, Git LFS) **outside** the gate and preserves its exit status and arguments, then runs the gate. A Git LFS repository adopts the pre-push gate, LFS objects still upload, and an e2e test proves both. |
-| 4. Lefthook 2.x import | `jobs:` and `commands:` import by intent, not by name. `{staged_files}`-style templates become whole-snapshot commands, with a note, or are refused with a note; never copied verbatim. |
+| 4. Lefthook 2.x import | **Built in #558**, differently from the first idea: nothing is translated. Lefthook runs its own `jobs:`, `commands:` and `scripts:` with `--all-files`, and a hook that cannot run faithfully is refused with a note. |
 | 5. Truthful hook selection | Imported `hooks:` honoured by `init`. |
 | **P1 exit** | Corpus: the owner's 15 pre-commit configs, 5 Husky directories, and published Lefthook and prek examples. ≥ 90 % reach a first gated commit in ≤ 2 commands (`import --write`, `init`) with the native hook set executed. 0 configs where a hook is dropped without an import note. p50 added latency ≤ 300 ms over the native runner on the same staged change. |
 
@@ -320,7 +320,8 @@ that cannot run on a prek-only machine. The change is local to
 3. Keep lifting local system test hooks into `test`, for both formats.
 4. Add tests: table-driven unit tests over both formats, plus one e2e
    scenario. It imports, inits, commits with only prek on `PATH`, and asserts
-   that the **note lists the hook ids that ran**, not merely exit 0.
+   that the **note lists the hook ids that ran**, not merely exit 0. (#558
+   makes a run without any hook fail; the ids in the note are #566.)
 
 **Not in this step.** Staged-only runs (`run` without `--all-files`) wait for
 P2 latency data. Chaining an existing prek shim is P1 step 3.

@@ -49,7 +49,7 @@ func (c *collector) fromHusky(root string) {
 				c.notes = append(c.notes, "husky: pre-commit is empty or unreadable; not imported")
 				continue
 			}
-			c.setCommand(string(stepHuskyPreCommit), huskyPreCommitCommand,
+			c.addTool(domain.PreCommit, stepHuskyPreCommit, huskyPreCommitCommand,
 				"husky: pre-commit <- .husky/pre-commit (isolated writer step; retain the script and its dependencies)")
 			c.notes = append(c.notes,
 				"husky: bridge requires host Git/index access; track the hook and required helpers before running; host startup files are not loaded and HUSKY=0 does not disable this explicit step",

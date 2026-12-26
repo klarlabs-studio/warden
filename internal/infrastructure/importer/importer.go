@@ -1,8 +1,8 @@
 // Package importer bootstraps a Warden config from the automation a repo
 // already carries. Adopting Warden should be one command, not a hand-written
 // .warden.yaml, so Detect inspects the conventional places a project keeps its
-// lint/test/security commands — Makefile, package.json, .pre-commit-config.yaml,
-// lefthook, GitHub workflows — and maps what it finds onto Warden's built-in
+// lint/test/security commands — Makefile, package.json, pre-commit, prek,
+// Lefthook, Husky, GitHub workflows — and maps what it finds onto Warden's built-in
 // steps. It is pure
 // parsing infrastructure: it reads files and returns a domain.Config plus
 // human-readable notes; it never writes or executes anything.
@@ -13,8 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -30,59 +30,40 @@ const stepSecurityScan domain.StepName = "security-scan"
 // notes describing what was imported. It is best-effort: every source is
 // optional and a missing or malformed file is skipped rather than failing the
 // whole detection. When several sources define the same command the higher
-// priority one wins — Makefile > package.json > pre-commit > lefthook >
-// workflows — because a
+// priority one wins — Makefile > package.json > pre-commit > workflows —
+// because a
 // Makefile target is the most deliberate, project-blessed entrypoint and a
 // workflow `run:` line is the most heuristic. When nothing is found the returned
 // Config is the zero value and the notes say so, so callers can tell the
 // difference between "imported nothing" and "imported an empty config".
 func Detect(root string) (domain.Config, []string, error) {
-	c := &collector{commands: map[string]string{}}
+	c := &collector{commands: map[string]string{}, tools: map[domain.Hook][]domain.StepName{}}
 
 	// Ordered by descending priority: the first source to define a command
-	// keeps it, so later sources only fill gaps. pre-commit sits above lefthook
-	// and below package.json: like lefthook it is an explicit, hook-manager
-	// declaration of intent, but a repo carrying both a package.json script and a
-	// pre-commit config generally means the script.
+	// keeps it, so later sources only fill gaps. The hook managers (pre-commit,
+	// prek, Lefthook, Husky) get steps of their own, which no other source hides.
 	c.fromMakefile(root)
 	c.fromPackageJSON(root)
-	c.fromPreCommit(root)
+	c.fromHookFile(root)
 	c.fromLefthook(root)
 	c.fromWorkflows(root)
 	c.fromHusky(root)
 
 	if len(c.commands) == 0 {
 		return domain.Config{}, append(c.notes,
-			"no commands detected in Makefile, package.json, .pre-commit-config.yaml, .husky, lefthook, or GitHub workflows — nothing imported"), nil
+			"no commands detected in Makefile, package.json, .pre-commit-config.yaml, prek, .husky, lefthook, or GitHub workflows — nothing imported"), nil
 	}
-
-	// pre-push mirrors the default sequence but trimmed to the steps we can
-	// actually back with a command, with security-scan inserted only when found.
-	prePush := []domain.StepName{domain.StepRebase, domain.StepLint}
-	if c.securityFound {
-		prePush = append(prePush, stepSecurityScan)
-	}
-	prePush = append(prePush, domain.StepTest)
 
 	cfg := domain.Config{
 		Agent:    "auto",
 		Commands: c.commands,
-		Steps: map[string][]domain.StepName{
-			domain.PreCommit.ConfigKey(): {domain.StepLint},
-			domain.PrePush.ConfigKey():   prePush,
-		},
-		Risk: domain.RiskConfig(domain.DefaultRiskThresholds()),
+		Steps:    c.steps(),
+		Risk:     domain.RiskConfig(domain.DefaultRiskThresholds()),
 	}
-	if _, ok := c.commands[string(stepHuskyPreCommit)]; ok {
-		// Keep the hook independent of inferred lint/test commands: a package
-		// script must not silently replace part of the existing hook policy.
-		if _, lint := c.commands["lint"]; !lint {
-			cfg.Steps[domain.PreCommit.ConfigKey()] = nil
+	for _, h := range domain.AllHooks {
+		for _, s := range c.tools[h] {
+			cfg.Writes = append(cfg.Writes, string(s))
 		}
-		cfg.Steps[domain.PreCommit.ConfigKey()] = append(cfg.Steps[domain.PreCommit.ConfigKey()], stepHuskyPreCommit)
-		// Arbitrary hooks may format files or update the index. Treat them as
-		// writers rather than assuming they are safe to run concurrently.
-		cfg.Writes = append(cfg.Writes, string(stepHuskyPreCommit))
 	}
 	return cfg, c.notes, nil
 }
@@ -90,9 +71,52 @@ func Detect(root string) (domain.Config, []string, error) {
 // collector accumulates commands and notes across sources, enforcing the
 // first-writer-wins priority via setCommand.
 type collector struct {
-	commands      map[string]string
-	notes         []string
-	securityFound bool
+	commands map[string]string
+	notes    []string
+	// tools are the steps of hook managers, by the Git hook they belong to.
+	tools map[domain.Hook][]domain.StepName
+}
+
+// steps lists only steps that have a command. A listed lint or test without one
+// passes as "skipped", and reads as a check nobody performed; the note says how
+// to add it (#558).
+func (c *collector) steps() map[string][]domain.StepName {
+	has := func(s domain.StepName) []domain.StepName {
+		if c.commands[string(s)] == "" {
+			return nil
+		}
+		return []domain.StepName{s}
+	}
+	lint, test, preCommitTools := has(domain.StepLint), has(domain.StepTest), c.tools[domain.PreCommit]
+	c.explainMissing(lint == nil, test == nil)
+
+	preCommit := slices.Concat(lint, preCommitTools)
+	if len(preCommit) == 0 {
+		preCommit = []domain.StepName{domain.StepCredentials}
+		c.notes = append(c.notes, "pre-commit: nothing was found for this hook, so it only looks for leaked credentials, warden's own check")
+	}
+	// The hooks of pre-commit run again at pre-push, whose note is the proof: a
+	// commit made with --no-verify is checked there. The Husky script is the
+	// exception, it reads the staged files.
+	again := slices.DeleteFunc(slices.Clone(preCommitTools), func(s domain.StepName) bool { return s == stepHuskyPreCommit })
+	return map[string][]domain.StepName{
+		domain.PreCommit.ConfigKey(): preCommit,
+		domain.PrePush.ConfigKey(): slices.Concat([]domain.StepName{domain.StepRebase}, lint, again,
+			c.tools[domain.PrePush], has(stepSecurityScan), test),
+	}
+}
+
+func (c *collector) explainMissing(lint, test bool) {
+	if lint {
+		c.notes = append(c.notes, `lint is left out: nothing found names your linter. When you know it, add this line under "commands:", and lint to steps.pre_commit and steps.pre_push:
+      lint: "<your lint command>"
+  The profiles standard and strict need it.`)
+	}
+	if test {
+		c.notes = append(c.notes, `test is left out: nothing found names your tests. When you know the command, add this line under "commands:", and test to steps.pre_push:
+      test: "<your test command>"
+  The profiles standard and strict need it.`)
+	}
 }
 
 // setCommand records cmd=val the first time cmd is seen, keeping the earlier
@@ -106,9 +130,6 @@ func (c *collector) setCommand(cmd, val, note string) {
 	}
 	c.commands[cmd] = val
 	c.notes = append(c.notes, note)
-	if cmd == string(stepSecurityScan) {
-		c.securityFound = true
-	}
 }
 
 // --- Makefile -------------------------------------------------------------
@@ -182,173 +203,6 @@ func (c *collector) fromPackageJSON(root string) {
 	if _, ok := pkg.Scripts["audit"]; ok {
 		c.setCommand(string(stepSecurityScan), "npm audit", "package.json: security-scan <- scripts.audit")
 	}
-}
-
-// --- lefthook -------------------------------------------------------------
-
-// lefthookFile mirrors the subset of lefthook.yml we care about: the run: line
-// of each named command under the pre-commit and pre-push hooks.
-type lefthookFile struct {
-	PreCommit lefthookHook `yaml:"pre-commit"`
-	PrePush   lefthookHook `yaml:"pre-push"`
-}
-
-type lefthookHook struct {
-	Commands map[string]struct {
-		Run string `yaml:"run"`
-	} `yaml:"commands"`
-}
-
-// fromLefthook maps lefthook commands to Warden commands by the command's own
-// name (a command called "lint" backs lint, "test" backs test, etc.), keeping
-// the repo's exact run: string so behavior is preserved.
-func (c *collector) fromLefthook(root string) {
-	var data []byte
-	var err error
-	for _, name := range []string{"lefthook.yml", "lefthook.yaml"} {
-		if data, err = os.ReadFile(filepath.Join(root, name)); err == nil {
-			break
-		}
-	}
-	if err != nil {
-		return
-	}
-	var lf lefthookFile
-	if err := yaml.Unmarshal(data, &lf); err != nil {
-		return
-	}
-	for _, hook := range []lefthookHook{lf.PreCommit, lf.PrePush} {
-		// Iterate command names deterministically so notes/results are stable.
-		names := make([]string, 0, len(hook.Commands))
-		for name := range hook.Commands {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			run := strings.TrimSpace(hook.Commands[name].Run)
-			switch strings.ToLower(name) {
-			case "lint":
-				c.setCommand("lint", run, "lefthook: lint <- command '"+name+"'")
-			case "test":
-				c.setCommand("test", run, "lefthook: test <- command '"+name+"'")
-			case "security", "audit", "sec", "scan":
-				c.setCommand(string(stepSecurityScan), run, "lefthook: security-scan <- command '"+name+"'")
-			}
-		}
-	}
-}
-
-// --- pre-commit -----------------------------------------------------------
-
-// preCommitFile is the subset of .pre-commit-config.yaml we read: the repos
-// list and, per repo, its hooks. Everything else (rev pins, ci settings, exclude
-// patterns) is pre-commit's own business.
-type preCommitFile struct {
-	Repos []struct {
-		Repo  string `yaml:"repo"`
-		Hooks []struct {
-			ID       string   `yaml:"id"`
-			Name     string   `yaml:"name"`
-			Entry    string   `yaml:"entry"`
-			Language string   `yaml:"language"`
-			Args     []string `yaml:"args"`
-		} `yaml:"hooks"`
-	} `yaml:"repos"`
-}
-
-// preCommitSecurityHooks are the hook ids that mean "this repo already scans for
-// secrets or vulnerabilities", so warden can back its security-scan step with the
-// check the repo already trusts rather than inventing one.
-var preCommitSecurityHooks = map[string]bool{
-	"detect-secrets":          true,
-	"detect-private-key":      true,
-	"gitleaks":                true,
-	"trufflehog":              true,
-	"bandit":                  true,
-	"semgrep":                 true,
-	"trivy":                   true,
-	"check-added-large-files": false, // hygiene, not security — deliberately excluded
-}
-
-// fromPreCommit imports a .pre-commit-config.yaml — by a wide margin the largest
-// installed base of the tools warden replaces, and until now the one adoption
-// path `warden import` could not read.
-//
-// It maps the config to `pre-commit run` rather than reconstructing each hook's
-// command, because pre-commit hooks execute inside environments pre-commit
-// itself provisions (a pinned `rev:` of black in its own virtualenv, a node hook
-// in its own node_modules). Warden cannot reproduce those from the config alone,
-// so a "faithfully reconstructed" command would name a binary that is not on
-// PATH — an import that looks successful and then fails at the gate. Delegating
-// to the tool that owns those environments is both simpler and the only version
-// that actually runs.
-//
-// The exception is a `repo: local` hook with `language: system`, which by
-// definition runs a plain command from PATH; those we can and do take directly.
-func (c *collector) fromPreCommit(root string) {
-	var data []byte
-	var err error
-	for _, name := range []string{".pre-commit-config.yaml", ".pre-commit-config.yml"} {
-		if data, err = os.ReadFile(filepath.Join(root, name)); err == nil {
-			break
-		}
-	}
-	if err != nil {
-		return
-	}
-	var pc preCommitFile
-	if err := yaml.Unmarshal(data, &pc); err != nil {
-		return
-	}
-
-	var hookCount int
-	var securityHook string
-	for _, repo := range pc.Repos {
-		for _, h := range repo.Hooks {
-			if h.ID == "" {
-				continue
-			}
-			hookCount++
-			if securityHook == "" && preCommitSecurityHooks[h.ID] {
-				securityHook = h.ID
-			}
-			// A local system hook runs a plain command, so warden can run it
-			// directly. Tests are the case worth lifting out: they are the one
-			// thing people put in pre-commit that warden wants as its own step.
-			if strings.EqualFold(repo.Repo, "local") &&
-				strings.EqualFold(h.Language, "system") &&
-				looksLikeTest(h.ID, h.Name) {
-				cmd := strings.TrimSpace(strings.Join(append([]string{h.Entry}, h.Args...), " "))
-				c.setCommand("test", cmd, "pre-commit: test <- local hook '"+h.ID+"'")
-			}
-		}
-	}
-	if hookCount == 0 {
-		return
-	}
-
-	c.setCommand("lint", "pre-commit run --all-files",
-		"pre-commit: lint <- `pre-commit run --all-files` (runs the repo's "+
-			strconv.Itoa(hookCount)+" configured hooks in pre-commit's own environments)")
-	if securityHook != "" {
-		c.setCommand(string(stepSecurityScan), "pre-commit run --all-files "+securityHook,
-			"pre-commit: security-scan <- hook '"+securityHook+"'")
-	}
-}
-
-// looksLikeTest reports whether a pre-commit hook's id or name reads as a test
-// runner. Kept deliberately narrow: a false positive here silently reassigns
-// someone's linter to warden's test step.
-func looksLikeTest(id, name string) bool {
-	for _, s := range []string{id, name} {
-		l := strings.ToLower(s)
-		if l == "test" || l == "tests" ||
-			strings.HasPrefix(l, "test-") || strings.HasPrefix(l, "unit-test") ||
-			strings.Contains(l, "pytest") || strings.Contains(l, "go-test") {
-			return true
-		}
-	}
-	return false
 }
 
 // --- GitHub workflows -----------------------------------------------------

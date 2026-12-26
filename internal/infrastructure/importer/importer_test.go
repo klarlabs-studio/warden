@@ -101,30 +101,6 @@ func TestDetect_PackageJSON(t *testing.T) {
 	}
 }
 
-func TestDetect_Lefthook(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, root, "lefthook.yml", `
-pre-commit:
-  commands:
-    lint:
-      run: golangci-lint run {staged_files}
-pre-push:
-  commands:
-    test:
-      run: go test ./...
-`)
-	cfg, _, err := Detect(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Commands["lint"] != "golangci-lint run {staged_files}" {
-		t.Errorf("lint = %q", cfg.Commands["lint"])
-	}
-	if cfg.Commands["test"] != "go test ./..." {
-		t.Errorf("test = %q", cfg.Commands["test"])
-	}
-}
-
 func TestDetect_Workflows(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".github/workflows/ci.yml", `

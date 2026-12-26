@@ -28,8 +28,8 @@ repos:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Commands["lint"] != "pre-commit run --all-files" {
-		t.Errorf("lint = %q, want the pre-commit runner", cfg.Commands["lint"])
+	if cmd := cfg.Commands["pre-commit-hooks"]; !strings.Contains(cmd, `"$@" run --all-files --hook-stage pre-commit`) {
+		t.Errorf("command = %q, want the tool's own run", cmd)
 	}
 	// The note must say what happened, and how many hooks it covers, so the user
 	// can see their config was understood rather than guessed at.
@@ -59,7 +59,7 @@ repos:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Commands["security-scan"]; got != "pre-commit run --all-files detect-secrets" {
+	if got := cfg.Commands["security-scan"]; !strings.Contains(got, `"$@" run --all-files --hook-stage pre-commit detect-secrets`) {
 		t.Errorf("security-scan = %q", got)
 	}
 	// security-scan found means the step joins the pre-push sequence.
@@ -94,9 +94,9 @@ repos:
 	if _, ok := cfg.Commands["security-scan"]; ok {
 		t.Errorf("hygiene hooks must not back security-scan, got %q", cfg.Commands["security-scan"])
 	}
-	// Lint still imports — the hooks are real, just not security ones.
-	if cfg.Commands["lint"] == "" {
-		t.Error("lint should still import from the hooks present")
+	// The hooks still import — they are real, just not security ones.
+	if cfg.Commands["pre-commit-hooks"] == "" {
+		t.Error("the hooks present should still import")
 	}
 }
 
@@ -148,8 +148,8 @@ repos:
 	}
 }
 
-// A Makefile is the more deliberate, project-blessed entrypoint, so it wins over
-// a pre-commit config that also defines linting.
+// A Makefile names the linter, and the hooks run beside it: until #558 the
+// Makefile target made the import drop them without a word.
 func TestDetect_PreCommit_YieldsToHigherPrioritySources(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "Makefile", "lint:\n\tgolangci-lint run\n")
@@ -165,7 +165,10 @@ repos:
 		t.Fatal(err)
 	}
 	if cfg.Commands["lint"] != "make lint" {
-		t.Errorf("lint = %q, want the Makefile target to win", cfg.Commands["lint"])
+		t.Errorf("lint = %q, want the Makefile target", cfg.Commands["lint"])
+	}
+	if cfg.Commands["pre-commit-hooks"] == "" {
+		t.Error("the Makefile target must not hide the hooks")
 	}
 }
 
@@ -184,7 +187,7 @@ func TestDetect_PreCommit_MalformedOrEmptyIsSkipped(t *testing.T) {
 			if err != nil {
 				t.Fatalf("a bad config must be skipped, not fatal: %v", err)
 			}
-			if _, ok := cfg.Commands["lint"]; ok {
+			if len(cfg.Commands) != 0 {
 				t.Errorf("nothing should be imported from %s content", name)
 			}
 		})
@@ -205,7 +208,7 @@ repos:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Commands["lint"] != "pre-commit run --all-files" {
-		t.Errorf("lint = %q for the .yml spelling", cfg.Commands["lint"])
+	if cfg.Commands["pre-commit-hooks"] == "" {
+		t.Error("nothing imported for the .yml spelling")
 	}
 }
