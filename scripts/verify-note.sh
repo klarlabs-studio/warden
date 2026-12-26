@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check a commit's warden note without warden: git, jq (1.7+), openssl (1.1.1+)
+# Check a commit's warden note without warden: git, jq (1.7 or later), openssl (1.1.1+)
 # and, for a note signed with an SSH key, ssh-keygen. docs/note-format.md
 # explains each step.
 #
@@ -51,6 +51,10 @@ jq -e '.evidence as $e
 #    writes JSON: compact, same field order, and < > & U+2028 U+2029 escaped.
 jq -e '[.. | strings, (objects | keys[])] | any(test("\\x7f")) | not' "$tmp/note" >/dev/null ||
   unjudged "the note contains a DEL character, which jq and Go write differently"
+if [ "$(echo 12345678901234567 | jq -c .)" != 12345678901234567 ] && grep -Eq '[:,[][[:space:]]*-?[0-9]{16}' "$tmp/note"; then
+  echo "this $(jq --version) rounds the large numbers in this note, so its signature cannot be checked; use jq 1.7 or later" >&2
+  exit 2
+fi
 jq -cj 'del(.signature, .timings, .tree_scope, .carried_original)' "$tmp/note" |
   sed -e 's/</\\u003c/g' -e 's/>/\\u003e/g' -e 's/&/\\u0026/g' \
     -e $'s/\xe2\x80\xa8/\\\\u2028/g' -e $'s/\xe2\x80\xa9/\\\\u2029/g' |

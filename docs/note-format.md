@@ -24,7 +24,9 @@ an absent field means "not recorded", never "no" or "none".
 
 ## Check it without warden
 
-You need `git`, `jq` 1.7 or later and `openssl` (OpenSSL 1.1.1 or later). For a
+You need `git`, `jq` 1.7 or later and `openssl` (OpenSSL 1.1.1 or later). An older
+`jq` rounds numbers of more than 15 digits; the script exits with 2 when a note
+has one, and works otherwise. For a
 note signed with an SSH key you also need `ssh-keygen`. The `openssl` that macOS
 ships is LibreSSL and may not read ed25519 keys; the script says so and exits
 with 2.

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 const (
 	noteVerified  = 0
 	noteRefused   = 1
+	noteBadTool   = 2
 	noteNotJudged = 3
 )
 
@@ -88,7 +90,7 @@ func TestVerifyNoteWithoutWarden(t *testing.T) {
 			MatchedRules:      []string{"paths <a> & \"b\" \u2028 ü"},
 			EvidenceChainRoot: "h1",
 			Evidence: []domain.EvidenceEntry{
-				{Kind: "lint.pass", Source: "warden", Hash: "h1", Timestamp: 1798156800123456789},
+				{Kind: "lint.pass", Source: "warden", Hash: "h1", Timestamp: 1798156800},
 				{Kind: "test.pass", Source: "warden", Hash: "h2", PreviousHash: "h1"},
 			},
 		}
@@ -344,6 +346,45 @@ func TestVerifyNoteWithoutWarden(t *testing.T) {
 			}
 		}
 	})
+	// jq before 1.7 rounds a number this large, so the signed bytes cannot be
+	// rebuilt with it. That is the tool's fault, and is said to be.
+	for name, tc := range map[string]struct {
+		number int64
+		space  string
+	}{
+		"plain":                   {1798156800123456789, ""},
+		"negative":                {-1798156800123456789, ""},
+		"after a space":           {1798156800123456789, " "},
+		"negative, after a space": {-1798156800123456789, " "},
+	} {
+		t.Run("a number an old jq rounds, "+name, func(t *testing.T) {
+			digits := strconv.FormatInt(tc.number, 10)
+			r := record()
+			r.Evidence[0].Timestamp = tc.number
+			signEd(&r)
+			data, err := json.Marshal(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			note := strings.Replace(string(data), ":"+digits, ":"+tc.space+digits, 1)
+			if !strings.Contains(note, ":"+tc.space+digits) {
+				t.Fatalf("the note does not hold the number: %s", note)
+			}
+			probe := exec.Command("jq", "-c", ".")
+			probe.Stdin = strings.NewReader(digits)
+			kept, err := probe.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, text := noteVerified, "verified:"
+			if strings.TrimSpace(string(kept)) != digits {
+				want, text = noteBadTool, "jq"
+			}
+			if code, out := verify(t, note, r.SignerFingerprint()); code != want || !strings.Contains(out, text) || strings.Contains(out, "does not verify") {
+				t.Errorf("exit %d, want %d\n%s", code, want, out)
+			}
+		})
+	}
 	t.Run("output without recorded outcomes", func(t *testing.T) {
 		r := record()
 		r.StepsRun = append(r.StepsRun, "review") // planned, and no evidence of it
