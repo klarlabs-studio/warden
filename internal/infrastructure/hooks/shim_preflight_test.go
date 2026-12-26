@@ -10,8 +10,8 @@ import (
 // TestShim_PreflightsBinary guards that the hook fails fast on an unrunnable
 // binary (Gatekeeper-quarantined etc.) instead of hanging the commit/push.
 func TestShim_PreflightsBinary(t *testing.T) {
-	s := shim(domain.PreCommit, "1.2.3")
-	for _, want := range []string{"_wd_timeout", "$bin\" --version", "not runnable", "--no-verify"} {
+	s := shim(domain.PreCommit, "1.2.3", false)
+	for _, want := range []string{"_wd_timeout", "$_wd_bin\" --version", "not runnable", "--no-verify"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("shim missing preflight element %q", want)
 		}
@@ -24,7 +24,7 @@ func TestShim_PreflightsBinary(t *testing.T) {
 // binary is made executable. It also asserts the cheap cache re-verification
 // and the 0700 cache directory.
 func TestShim_VerifiesChecksumBeforeExec(t *testing.T) {
-	s := shim(domain.PreCommit, "1.2.3")
+	s := shim(domain.PreCommit, "1.2.3", false)
 
 	// Structural elements that must be present.
 	// Comments sit ABOVE their element rather than trailing it. gofmt aligns a
@@ -62,9 +62,9 @@ func TestShim_VerifiesChecksumBeforeExec(t *testing.T) {
 	}
 
 	// Ordering: verification must precede making the binary executable/exec.
-	verify := strings.Index(s, `"$want" != "$got"`)
+	verify := strings.Index(s, `"$_wd_published" != "$_wd_download"`)
 	chmodX := strings.Index(s, "chmod +x")
-	execAt := strings.Index(s, `exec "$bin"`)
+	execAt := strings.Index(s, `exec "$_wd_bin"`)
 	if verify < 0 || chmodX < 0 || execAt < 0 {
 		t.Fatalf("missing markers: verify=%d chmodX=%d exec=%d", verify, chmodX, execAt)
 	}

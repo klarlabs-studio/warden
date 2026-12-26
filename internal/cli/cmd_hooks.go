@@ -13,12 +13,9 @@ func cmdHooks(args []string, stdout, stderr io.Writer) int {
 	if len(args) >= 1 && args[0] == "repin" {
 		return hooksRepin(args[1:], stdout, stderr)
 	}
-	pin := ""
-	if len(args) == 4 && args[0] == "enable" && args[2] == "--pin" {
-		pin, args = args[3], args[:2]
-	}
-	if len(args) != 2 {
-		_, _ = fmt.Fprintln(stderr, "usage: warden hooks enable <pre-commit|pre-push> [--pin vX.Y.Z]\n       warden hooks disable <pre-commit|pre-push>\n       warden hooks repin [vX.Y.Z]")
+	pin, keep, args, ok := enableFlags(args)
+	if !ok || len(args) != 2 {
+		_, _ = fmt.Fprintln(stderr, "usage: warden hooks enable <pre-commit|pre-push> [--pin vX.Y.Z] [--keep-existing]\n       warden hooks disable <pre-commit|pre-push>\n       warden hooks repin [vX.Y.Z]")
 		return 2
 	}
 	action := args[0]
@@ -51,12 +48,38 @@ func cmdHooks(args []string, stdout, stderr io.Writer) int {
 		if err := svc.PinHooksTo(version); err != nil {
 			return fail(stderr, err)
 		}
+		if keep {
+			svc.KeepExistingHooks()
+		}
 	}
 	if err := svc.SetHook(hook, enabled); err != nil {
 		return fail(stderr, err)
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s %sd\n", hook, action)
+	if enabled {
+		writeKeptHooks(stdout, svc)
+	}
 	return 0
+}
+
+// enableFlags takes the flags of `hooks enable <hook>` off args. ok is false
+// for a flag that is unknown, lacks its value or follows another action.
+func enableFlags(args []string) (pin string, keep bool, rest []string, ok bool) {
+	if len(args) < 3 || args[0] != "enable" {
+		return "", false, args, true
+	}
+	for i := 2; i < len(args); i++ {
+		switch {
+		case args[i] == "--keep-existing":
+			keep = true
+		case args[i] == "--pin" && i+1 < len(args):
+			i++
+			pin = args[i]
+		default:
+			return "", false, args, false
+		}
+	}
+	return pin, keep, args[:2], true
 }
 
 // repinTargets decides which hooks `warden hooks repin` should rewrite: those

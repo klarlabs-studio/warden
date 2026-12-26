@@ -408,6 +408,9 @@ jobs:
         run: |
           git config --global user.email ci@warden.test
           git config --global user.name ci
+      # The suite proves that warden works next to Git LFS and fails without it.
+      - name: Check that git-lfs is there
+        run: git lfs version
       - name: Test remediation cleanup scope
         run: python3 -m unittest discover -s .github/scripts
       # Tests never pull images themselves. Preload the pinned fixture so the

@@ -41,6 +41,7 @@ func cmdStatus(stdout, stderr io.Writer) int {
 	if conflict != "" {
 		pins = nil // an inactive shim's pin is not the version Git will invoke
 	}
+	kept, _ := svc.KeptHooks() // diagnostic only, like the pins
 	_, _ = fmt.Fprintln(stdout, "hooks:")
 	for _, h := range domain.AllHooks {
 		state := "not installed"
@@ -51,6 +52,9 @@ func cmdStatus(stdout, stderr io.Writer) int {
 			state = "armed"
 			if v := pins[h]; v != "" {
 				state += " (pinned " + v + ")"
+			}
+			if line := keptLine(h, kept[h]); line != "" {
+				state += "; " + line
 			}
 		}
 		_, _ = fmt.Fprintf(stdout, "  %-11s %s\n", h, state)

@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -148,6 +149,30 @@ func (r *Runner) pushForce(cfg domain.Config, branch string) (domain.PushForce, 
 func allowDiscard() bool {
 	v := strings.TrimSpace(os.Getenv("WARDEN_ALLOW_DISCARD"))
 	return v != "" && v != "0" && !strings.EqualFold(v, "false")
+}
+
+// OwnPush is a push warden performs itself.
+type OwnPush struct {
+	Remote, Branch, Commit string
+}
+
+func (r *Runner) beforePush(ctx context.Context, push *OwnPush) error {
+	if r.Settings.BeforePush == nil {
+		return nil
+	}
+	if err := r.Settings.BeforePush(ctx, push); err != nil {
+		return err
+	}
+	return ctx.Err() // cancelled meanwhile: no push follows
+}
+
+// beforeGitsPush is beforePush for the push git is waiting to make. The gate's
+// note is published by now, and stays: the gate did pass.
+func (r *Runner) beforeGitsPush(ctx context.Context, commit string) error {
+	if err := r.beforePush(ctx, nil); err != nil {
+		return fmt.Errorf("%w. The gate passed for %s and its note is published, but git's push is stopped and nothing was pushed; pushing again soon can reuse the gate", err, short12(commit))
+	}
+	return nil
 }
 
 // delegateToGit reports whether the push git is ALREADY about to perform is

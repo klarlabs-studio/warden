@@ -17,6 +17,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 	hooksFlag := fs.String("hooks", "", "comma-separated hooks to install (default: pre-commit,pre-push)")
 	pinFlag := fs.String("pin", "", "the warden release the installed hooks pin, vX.Y.Z (default: the running warden, which must then be a release)")
 	reAdopt := fs.Bool("re-adopt", false, "move the adoption point to HEAD on an already-adopted repository (narrows the audit range)")
+	keep := fs.Bool("keep-existing", false, "keep a hook that is already there, such as Git LFS's, and run it next to warden instead of refusing")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -41,6 +42,9 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 	if err := svc.PinHooksTo(pin); err != nil {
 		return fail(stderr, err)
 	}
+	if *keep {
+		svc.KeepExistingHooks()
+	}
 	res, err := svc.Init(selected, *reAdopt)
 	if err != nil {
 		return fail(stderr, err)
@@ -55,6 +59,7 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, " %s", h)
 	}
 	_, _ = fmt.Fprintln(stdout)
+	writeKeptHooks(stdout, svc)
 	if res.ConfigKept {
 		_, _ = fmt.Fprintln(stdout, ".warden.yaml exists and is unchanged: it is the repository's shared policy, and the hooks installed here are this clone's choice.")
 	}

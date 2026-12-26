@@ -20,6 +20,16 @@ func (r *Repo) HookPaths() (expected, effective string, err error) {
 	return filepath.Join(common, "hooks"), filepath.Clean(effective), nil
 }
 
+// PushURL is the URL git hands a pre-push hook for remote: its push URL with
+// insteadOf and pushInsteadOf applied. A remote with several is named by its
+// first.
+func (r *Repo) PushURL(remote string) (string, error) {
+	if err := refuseOption(remote); err != nil {
+		return "", err
+	}
+	return r.run("remote", "get-url", "--push", "--", remote)
+}
+
 // SameHookPath accepts aliases of an existing directory, but never treats a
 // failed resolution as proof that two different paths name the same place.
 func SameHookPath(expected, effective string) bool {

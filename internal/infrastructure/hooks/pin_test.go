@@ -12,7 +12,7 @@ import (
 
 func TestPinned(t *testing.T) {
 	gitDir := t.TempDir()
-	if err := Install(gitDir, domain.AllHooks, "0.17.0"); err != nil {
+	if err := Install(gitDir, domain.AllHooks, "0.17.0", false); err != nil {
 		t.Fatal(err)
 	}
 	pins := Pinned(gitDir)
@@ -65,7 +65,7 @@ func TestShim_ReportsPinSkewForPathBinary(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not on PATH")
 	}
-	body := shim(domain.PreCommit, "0.17.0")
+	body := shim(domain.PreCommit, "0.17.0", false)
 
 	// A fake `warden` on PATH that reports a different version. It must not
 	// actually run the gate, so the shim's final exec is neutered by exiting 0
@@ -92,7 +92,7 @@ func TestShim_SilentWhenPathMatchesPin(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("sh not on PATH")
 	}
-	body := shim(domain.PreCommit, "0.18.16")
+	body := shim(domain.PreCommit, "0.18.16", false)
 
 	binDir := t.TempDir()
 	fake := "#!/bin/sh\ncase \"$1\" in --version) echo 'warden 0.18.16' ;; *) exit 0 ;; esac\n"
@@ -153,7 +153,7 @@ func TestShim_TimeoutIsNotReportedAsABrokenBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := runShim(t, shim(domain.PreCommit, "0.18.16"), binDir)
+	out, err := runShim(t, shim(domain.PreCommit, "0.18.16", false), binDir)
 	if err == nil {
 		t.Fatal("a preflight that could not check the binary must still fail closed")
 	}

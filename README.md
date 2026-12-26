@@ -172,6 +172,11 @@ the start of history and the first commit is inside the audit, gated at
 none of it: when it has to refuse — a hook it did not install is in the way —
 it refuses before writing the config, the hooks or the adoption point.
 
+**A hook is already there, for example from Git LFS?** `warden init
+--keep-existing` keeps it and runs it next to warden; without the flag warden
+refuses and changes nothing. `warden hooks disable <hook>` puts the old file
+back unchanged. See [next to an existing hook](docs/hook-ecosystem-bridge.md#next-to-an-existing-hook).
+
 From then on `git commit` / `git push` are gated. Warden's own push runs with
 `--no-verify` so it never re-triggers the hook and recurses.
 
@@ -1297,7 +1302,7 @@ The exit status stays the only verdict.
 
 | Command | Description |
 |---|---|
-| `warden init [--hooks=pre-commit,pre-push]` | initialize, install hooks, record adoption point |
+| `warden init [--hooks=pre-commit,pre-push] [--keep-existing]` | initialize, install hooks, record adoption point |
 | `warden hooks enable\|disable <hook>` | install or remove one hook's shim in this clone; never writes `.warden.yaml`, the repository's shared policy (#445) |
 | `warden hooks repin [vX.Y.Z]` | re-pin the armed hook shims to the running release, or to the release named; only a release (`vMAJOR.MINOR.PATCH`) is ever pinned. A run re-pins on its own only to a newer release and says so; otherwise it names the drift and this command (#468). `init` and `hooks enable` take `--pin vX.Y.Z` |
 | `warden run <pre-commit\|pre-push>` | run the gate (invoked by the hook shims) |

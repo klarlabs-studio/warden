@@ -97,7 +97,7 @@ Usage:
   warden status publish --commit c --key fp [--retired-key fp@c] [--min-profile p] [--remote r] [--trusted-anchor c]
                                               post warden/gate for a commit whose trusted, full note is on
                                               the remote; status: is read from the remote main's tip
-  warden init [--hooks=pre-commit,pre-push]   initialize gate, install hooks
+  warden init [--hooks=pre-commit,pre-push]   initialize gate, install hooks (--keep-existing: next to hooks already there)
   warden import [--write]                     generate .warden.yaml from existing CI/Makefile/scripts
   warden audit [--branch b] [--format json|md] export a commit-provenance report
   warden evidence [--from D] [--to D] [--format md|json|oscal] [--frameworks soc2,iso27001]

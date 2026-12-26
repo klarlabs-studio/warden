@@ -4,6 +4,54 @@
 `warden import --write` saves it to `.warden.yaml`; review the preview first,
 especially when replacing an existing Warden configuration.
 
+## Next to an existing hook
+
+Warden installs a `pre-commit` and a `pre-push` hook. When a hook with that name
+is already in `.git/hooks`, it refuses, unless you ask it to keep that hook:
+
+```sh
+warden init --keep-existing
+warden hooks enable pre-push --keep-existing   # one hook only
+```
+
+The old file is renamed to `<hook>.before-warden`, with its contents and mode
+unchanged, and warden runs it outside the gate:
+
+| hook | order | why |
+|---|---|---|
+| pre-commit | the existing hook, then warden | it may format and stage files; warden must check what is really committed |
+| pre-push | warden, then the existing hook, then the push | it may upload, as Git LFS does; nothing leaves before the gate has passed |
+
+- **A failure of either stops the commit or push.** When the existing pre-push
+  hook fails, the gate has already passed. Pushing again soon can reuse it.
+- **It gets what Git gives it:** the arguments, the list of refs and the
+  environment, without variables that begin with `WARDEN_`. A push that moves no
+  branch (tags) runs it without a gate, as before.
+- **When warden pushes itself** (a rewritten branch, or a pull request to open)
+  Git runs no hook. Warden runs the existing one before that push, with the
+  commit it really sends.
+- **There is no time limit.** Ctrl-C ends the hook and what it started.
+- **The file must be yours alone:** owned by you, not writable by group or
+  others, executable, and not a symbolic link. Warden checks this when it keeps
+  the file and before each run, and stops otherwise.
+- **Not for Lefthook.** It installs its own hooks again when its configuration
+  has changed, and warden's would be gone. `--keep-existing` refuses it; see
+  [pre-commit, prek and Lefthook](#pre-commit-prek-and-lefthook).
+- **The note says nothing about it.** It ran outside the gate, and warden does
+  not vouch for it.
+
+`warden status` shows the arrangement. `warden hooks disable <hook>` puts the old
+file back. Only `pre-commit` and `pre-push` are touched; the other hooks of Git
+LFS stay as they are.
+
+**With several warden versions on one machine:** a warden from before this
+feature stops at a hook that has a kept file, so nothing is left out silently.
+But its `warden hooks repin` and `enable` write a hook without the kept one.
+`warden status` then says that the existing hook is not run, and `warden hooks
+enable <hook>` with the new version repairs it.
+
+A `core.hooksPath` that points elsewhere is still refused; see below for Husky.
+
 ## Husky pre-commit
 
 A regular `.husky/pre-commit` file becomes a dedicated `husky-pre-commit`
@@ -128,7 +176,10 @@ prints the line to add otherwise. The profiles `standard` and `strict` need both
 
 If the tool has already installed its own hooks in `.git/hooks`, remove them
 first (`lefthook uninstall`, `prek uninstall` or `pre-commit uninstall`);
-`warden init` does not overwrite them.
+`warden init` does not overwrite them, and with `--keep-existing` the hooks of
+pre-commit and prek would run twice. If Lefthook also ran Git LFS for you, run
+`git lfs install` after `lefthook uninstall`, and then keep that hook with
+`--keep-existing`.
 
 No bridge infers which checks are deterministic. They are not opted into
 predictive caching automatically. Execution success records the outcome of the

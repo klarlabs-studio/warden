@@ -35,7 +35,7 @@ Every change must pass the same gate CI runs, in order:
 | vulnerabilities | `make vuln` | govulncheck |
 | tests | `make test` | unit tests with `-race` + coverage |
 | coverage | `make cover` | coverctl — **80% per domain** |
-| e2e | `make e2e` | end-to-end hook runs (`WARDEN_E2E=1`) |
+| e2e | `make e2e` | end-to-end hook runs (`WARDEN_E2E=1`); needs `git-lfs` |
 
 Run the whole thing with `make ci`. New code needs tests; coverage gates at 80%
 across each domain (application, cli, domain, infrastructure, mcp, policy,
