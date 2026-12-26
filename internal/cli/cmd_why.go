@@ -36,6 +36,11 @@ func cmdWhy(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
+	if res.Record.NewerFormat {
+		_, _ = fmt.Fprintf(stdout, "%s: %s\n", short(res.SHA), domain.DefectNewerFormat)
+		return 1
+	}
+
 	rec := res.Record
 	_, _ = fmt.Fprintf(stdout, "commit:        %s\n", short(res.SHA))
 	_, _ = fmt.Fprintf(stdout, "run:           %s\n", rec.RunID)

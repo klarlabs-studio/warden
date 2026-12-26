@@ -19,7 +19,7 @@ type Ecosystem struct {
 // lists. Each command is prefixed with `cd <path> &&` when the ecosystem isn't
 // at the root — warden runs commands through `sh -c`, so no per-language or
 // per-path special-casing is needed. Returns empty maps when nothing composes.
-func ComposeConfig(ecos []Ecosystem, hasNox bool) (commands map[string]string, steps map[string][]StepName) {
+func ComposeConfig(ecos []Ecosystem, noxScan bool) (commands map[string]string, steps map[string][]StepName) {
 	commands = map[string]string{}
 	var lints, tests []StepName
 	multi := len(ecos) > 1
@@ -48,12 +48,12 @@ func ComposeConfig(ecos []Ecosystem, hasNox bool) (commands map[string]string, s
 		}
 	}
 
-	if hasNox {
-		commands["security-scan"] = "nox scan . -severity-threshold high"
+	if noxScan {
+		commands["security-scan"] = NoxScanCommand
 	}
 
 	push := append(append([]StepName{}, tests...), lints...)
-	if hasNox {
+	if noxScan {
 		push = append(push, StepName("security-scan"))
 	}
 	steps = map[string][]StepName{
@@ -83,3 +83,7 @@ func ecosystemPrefix(path string) string {
 	p = strings.ReplaceAll(p, string('\\'), "-")
 	return strings.Trim(p, "-")
 }
+
+// NoxScanCommand is the security-scan command warden suggests where nox is
+// installed. It is a suggestion: any other command works there.
+const NoxScanCommand = "nox scan . -severity-threshold high"

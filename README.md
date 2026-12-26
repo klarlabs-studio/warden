@@ -172,6 +172,13 @@ the start of history and the first commit is inside the audit, gated at
 none of it: when it has to refuse — a hook it did not install is in the way —
 it refuses before writing the config, the hooks or the adoption point.
 
+**warden needs only Git.** It works from `init` to `verify` with no other tool
+installed; a test runs that whole way with the system's own programs. Where the
+scanner [nox](https://github.com/nox-hq/nox) is installed, `init` offers a
+security scan: in a terminal it asks, otherwise it prints the lines to add. It
+never adds the step by itself, because everybody who works on the project would
+then need nox. Any other scanner works as `security-scan` too.
+
 **A hook is already there, for example from Git LFS?** `warden init
 --keep-existing` keeps it and runs it next to warden; without the flag warden
 refuses and changes nothing. `warden hooks disable <hook>` puts the old file

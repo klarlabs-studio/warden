@@ -215,7 +215,7 @@ func gapLabel(c *domain.CommitStatus) stateLabel {
 	case c.Unattributable() && c.UntrustedSourceFrom != "":
 		return stateLabel{"?", "UNATTRIBUTABLE", untrustedSourceLabel(c)}
 	case c.Unattributable():
-		return stateLabel{"?", "UNATTRIBUTABLE", "provenance predates push spans"}
+		return stateLabel{"?", "UNATTRIBUTABLE", "no push span this warden can read"}
 	case c.Reattestable():
 		// The content WAS gated — under the pre-squash commit id. Say which
 		// one, so the reader sees a recoverable binding gap rather than an
@@ -283,6 +283,8 @@ func noteDefectLabel(defect string) string {
 		return "UNBOUND (note describes another commit — history was rewritten)"
 	case domain.DefectUnbindable:
 		return "PRE-BINDING (note names no commit; written before warden 0.10 bound records to commits — not recoverable)"
+	case domain.DefectNewerFormat:
+		return "NOT READ (" + defect + ")"
 	case domain.DefectNoEvidence:
 		return "NO EVIDENCE (note records no steps)"
 	case domain.DefectSignatureInvalid:

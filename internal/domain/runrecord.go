@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 )
 
 // EvidenceEntry is one hash-chained evidence record as it appears in a git
@@ -32,6 +33,10 @@ type DependencyManifest struct {
 // RunRecord is the payload written to refs/notes/warden for each validated
 // commit (§9). It is the tamper-evident provenance a shared branch relies on.
 type RunRecord struct {
+	// NewerFormat marks a note that is not a run record but an envelope a later
+	// warden wrote (see DecodeNote). The other fields are then empty: this
+	// warden cannot read what the note says, only that it is one.
+	NewerFormat   bool   `json:"-"`
 	RunID         string `json:"run_id"`
 	Timestamp     string `json:"timestamp"`
 	WardenVersion string `json:"warden_version"`
@@ -310,6 +315,10 @@ func (r RunRecord) Attests(sha string) bool {
 
 // Attestation defects, in the order Attests checks them.
 const (
+	// DefectNewerFormat: the note is in a format of a later warden. It says
+	// nothing against the commit: this warden is too old to judge it.
+	DefectNewerFormat = "this note is in a newer format; upgrade warden"
+
 	// DefectNoEvidence: the record recorded no steps at all.
 	DefectNoEvidence = "no evidence recorded"
 	// DefectChainBroken: the hash chain does not link up. This is the one that
@@ -353,6 +362,8 @@ const (
 // all three still fail Attests, and verify still refuses them.
 func (r RunRecord) AttestDefect(sha string) string {
 	switch {
+	case r.NewerFormat:
+		return DefectNewerFormat
 	case len(r.Evidence) == 0:
 		return DefectNoEvidence
 	case !r.VerifyChain():
@@ -513,4 +524,25 @@ func (r *RunRecord) SpanBase() string {
 		return ""
 	}
 	return r.CoversFrom
+}
+
+// ErrNewerNote refuses to replace a note this warden cannot read: it may be the
+// only proof the commit has.
+var ErrNewerNote = errors.New("the commit already has a note in a newer format, which this warden keeps; upgrade warden")
+
+// DecodeNote reads the content of a note. A note in a signed envelope
+// (payloadType) is a later format: it decodes to a record marked NewerFormat,
+// which attests nothing.
+func DecodeNote(content []byte) (*RunRecord, error) {
+	var envelope struct {
+		PayloadType string `json:"payloadType"`
+	}
+	if err := json.Unmarshal(content, &envelope); err == nil && envelope.PayloadType != "" {
+		return &RunRecord{NewerFormat: true}, nil
+	}
+	var rec RunRecord
+	if err := json.Unmarshal(content, &rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
 }

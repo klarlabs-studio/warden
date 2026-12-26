@@ -1,9 +1,12 @@
 package cli
 
 import (
+	"bufio"
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/service"
@@ -45,6 +48,11 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 	if *keep {
 		svc.KeepExistingHooks()
 	}
+	suggest := svc.CanOfferNoxScan()
+	if suggest && isInteractive() && askYes(os.Stdin, stdout, noxQuestion) {
+		svc.AddNoxScan()
+		suggest = false
+	}
 	res, err := svc.Init(selected, *reAdopt)
 	if err != nil {
 		return fail(stderr, err)
@@ -66,8 +74,34 @@ func cmdInit(args []string, stdout, stderr io.Writer) int {
 	if res.Lang != domain.LangUnknown {
 		_, _ = fmt.Fprintf(stdout, "detected %s — pre-filled lint/test commands in .warden.yaml (adjust as needed).\n", res.Lang)
 	}
+	if suggest {
+		_, _ = fmt.Fprint(stdout, noxSuggestion)
+	}
 	writeAdoptionOutcome(stdout, res)
 	return 0
+}
+
+// nox is offered, never added by itself: .warden.yaml is shared, and a step
+// that runs nox stops the push of everybody who does not have it.
+const (
+	noxQuestion = "nox is installed here. Add a security scan with it to .warden.yaml?\n" +
+		"Everybody who works on this project would then need nox. [y/N] "
+	noxSuggestion = "nox is installed here. To scan at every push, add this to .warden.yaml:\n" +
+		"  commands:\n    security-scan: \"" + domain.NoxScanCommand + "\"\n" +
+		"  and security-scan to the list steps.pre_push.\n" +
+		"  Everybody who works on this project would then need nox. Another scanner works there too.\n"
+)
+
+// askYes asks a question and reports whether the answer is yes. Anything else,
+// the end of the input included, is no.
+func askYes(in io.Reader, out io.Writer, question string) bool {
+	_, _ = fmt.Fprint(out, question)
+	line, _ := bufio.NewReader(io.LimitReader(in, 1024)).ReadString('\n')
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes":
+		return true
+	}
+	return false
 }
 
 // writeAdoptionOutcome says what happened to the adoption point, in every

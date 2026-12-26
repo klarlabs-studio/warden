@@ -355,6 +355,14 @@ chain, SBOM, signer, and verification status. It is a read-only projection —
 warden attests *source* provenance (reviewed/tested under policy), which is why
 the predicate is warden's own and not `slsa.dev/provenance` (build provenance).
 
+`--sign` signs only a note that `warden verify` accepts with the same `--commit`,
+`--key` and `--retired-key`; otherwise it says why and exits with 1. Without
+`--sign` you get the statement as before, with the result in it.
+
+`--predicate vsa` is `PASSED` only for a gate of this commit. For a note of an
+external run, or one with steps that never ran on this commit, it is `FAILED`
+and has no level, as `warden verify` refuses both.
+
 A note of an [affected-scope monorepo run](monorepo.md#how-verifiers-treat-a-partial-record)
 carries its signed `scope` in the predicate, with `verification.fullScope:
 false`. Its `--predicate vsa` form is `FAILED`, as `warden verify` refuses it,

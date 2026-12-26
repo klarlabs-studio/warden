@@ -98,6 +98,7 @@ func (s ShellStep) Run(ctx context.Context, sc application.StepContext) (domain.
 		s.keepFailureLog(sc, &res, out)
 	}
 	if res.Status == domain.StepPass {
+		res.HookReport = hookReport(s.name, string(out))
 		res.Contract = finishExecutionContract(ctx, sc, contract)
 		if sc.Predictions != nil && res.Contract != nil && domain.ValidTreeSHA(base) && !res.Fixed && len(res.Findings) == 0 && ctx.Err() == nil {
 			if savedAt, ok := sc.Predictions.Record(s.name, base, *res.Contract); ok {

@@ -212,7 +212,9 @@ func exceptionReason(c *CommitStatus) string {
 		return fmt.Sprintf("unattributable — its exact tree was gated at %s, but signed by key %s, which this machine does not trust; "+
 			"pin the key (--key) or add it to the roster if it is yours, or run the gate on this commit", c.UntrustedSourceFrom, c.UntrustedSigner)
 	case c.PreSpanProvenance:
-		return "unattributable — gated by a warden too old to record a push span, so a gated intermediate commit and a bypass are indistinguishable"
+		return "unattributable — the gate after it left no push span that this warden can read, so a gated intermediate commit and a bypass are indistinguishable"
+	case c.HasNote && c.NoteDefect == DefectNewerFormat:
+		return DefectNewerFormat
 	case c.HasNote && c.NoteDefect == DefectUnbindable:
 		// Named separately because it is the one exception class that is
 		// PERMANENT. An auditor reading a list of remediable items should not
@@ -234,6 +236,8 @@ func exceptionReason(c *CommitStatus) string {
 
 func exceptionRemedy(c *CommitStatus) string {
 	switch {
+	case c.HasNote && c.NoteDefect == DefectNewerFormat:
+		return "upgrade warden, then make this report again"
 	case c.SignerRefused != "", c.GatedUntrusted():
 		// ADR 0014 §7: the fixes are a reviewed roster change, a re-gate, or a pin.
 		return "add the key to trusted_keys in a reviewed change if it is yours, or run the gate on " + shortSHA(c.SHA)

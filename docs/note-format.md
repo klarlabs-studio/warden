@@ -22,6 +22,12 @@ another ref, or Git refuses the update.
 It is one JSON object on one line. A field without a value is mostly left out;
 an absent field means "not recorded", never "no" or "none".
 
+A note that is an object with a `payloadType` counts as one in a newer format:
+warden does not judge it and never replaces it. If it is not a real note,
+remove it with `git notes --ref=warden remove <commit>`, publish that with
+`git push --no-verify origin refs/notes/warden`, and run the gate again. Upgrade
+warden first and look once more: a removed note may have been the only proof.
+
 ## Check it without warden
 
 You need `git`, `jq` 1.7 or later and `openssl` (OpenSSL 1.1.1 or later). An older

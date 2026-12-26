@@ -388,7 +388,7 @@ func printFleet(w io.Writer, rep fleetReport) {
 			_, _ = fmt.Fprintf(w, "  ?  %-28s %d unpushed — no remote; the pre-push gate has never run\n",
 				name, r.Unpushed)
 		case r.Bypassed == 0 && r.Unattributable > 0:
-			_, _ = fmt.Fprintf(w, "  ?  %-28s %d unattributable (provenance predates push spans)\n",
+			_, _ = fmt.Fprintf(w, "  ?  %-28s %d unattributable (no push span this warden can read)\n",
 				name, r.Unattributable)
 		case r.Bypassed > 0:
 			_, _ = fmt.Fprintf(w, "  ✗  %-28s %d/%d bypassed (%.1f%%)\n",

@@ -89,7 +89,7 @@ func TestAudit_NamesEveryStateAsDoctorDoes(t *testing.T) {
 	for subject, want := range map[string]string{
 		"covered":          "covered by the gated push ver000000000",
 		"unpushed":         "UNPUSHED",
-		"pre-span":         "UNATTRIBUTABLE (provenance predates push spans)",
+		"pre-span":         "UNATTRIBUTABLE (no push span this warden can read)",
 		"untrusted source": "UNATTRIBUTABLE (tree gated at src000000000 by untrusted key FP)",
 		"reattestable":     "UNVERIFIED (reattestable from src000000000)",
 		"bypassed":         "UNVERIFIED (no warden note)",

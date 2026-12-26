@@ -617,3 +617,13 @@ func TestCommon_SplitListAndParseHooks(t *testing.T) {
 		t.Error("bad hook value should error")
 	}
 }
+
+// Only a clear yes adds a step that everybody else would have to run too.
+func TestAskYes(t *testing.T) {
+	for answer, want := range map[string]bool{"y\n": true, "Yes\n": true, " yes ": true, "\n": false, "": false, "n\n": false, "yep\n": false, "maybe y\n": false} {
+		var out strings.Builder
+		if got := askYes(strings.NewReader(answer), &out, "sure? "); got != want || out.String() != "sure? " {
+			t.Errorf("%q: %v, want %v (asked %q)", answer, got, want, out.String())
+		}
+	}
+}

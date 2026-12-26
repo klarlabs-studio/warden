@@ -21,6 +21,7 @@ func TestNoteDefectLabel(t *testing.T) {
 		{domain.DefectChainBroken, "TAMPERED"},
 		{domain.DefectUnbound, "UNBOUND"},
 		{domain.DefectNoEvidence, "NO EVIDENCE"},
+		{domain.DefectNewerFormat, "upgrade warden"},
 		{"a defect added later that nobody wired in here", "UNVERIFIED"},
 		{"", "UNVERIFIED"},
 	} {

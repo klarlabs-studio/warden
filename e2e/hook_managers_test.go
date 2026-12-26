@@ -197,3 +197,46 @@ func TestE2E_PreCommitConfigurationRunsWithEitherTool(t *testing.T) {
 		})
 	}
 }
+
+// #566: a passing gate says which hooks ran and which were skipped, in the
+// tool's words. The note says neither: a hook could have printed them.
+func TestE2E_APassSaysWhichHooksRan(t *testing.T) {
+	for _, tc := range []struct{ tool, file, config, step string }{
+		{"lefthook", "lefthook.yml", "pre-commit: &h\n  jobs:\n    - {name: words, run: 'true'}\n    - {name: go-only, glob: '*.go', run: 'true {staged_files}'}\npre-push: *h\n", "lefthook-pre-push"},
+		{"prek", ".pre-commit-config.yaml", hooksYAML, "pre-push-hooks"},
+		{"pre-commit", ".pre-commit-config.yaml", hooksYAML, "pre-push-hooks"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			hookTool(t, tc.tool)
+			g := managed(t, map[string]string{tc.file: tc.config, "a.txt": "a\n"})
+			if out, code := g.warden("init", "--pin", "v0.53.0"); code != 0 {
+				t.Fatalf("init: %s", out)
+			}
+			path, err := exec.LookPath(tc.tool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Only this tool, so that prek does not stand in for pre-commit.
+			dir := t.TempDir()
+			if err := os.Symlink(path, filepath.Join(dir, tc.tool)); err != nil {
+				t.Fatal(err)
+			}
+			env := []string{"PATH=" + dir + ":/usr/bin:/bin"}
+			g.expect("a pass", env, "pre-push", true, tc.step+": the tool reports 1 hook run (words) and 1 skipped (go-only)")
+			note, err := exec.Command("git", "-C", g.dir, "notes", "--ref=warden", "show", "HEAD").CombinedOutput()
+			if err != nil {
+				t.Fatalf("no note: %s", note)
+			}
+			if strings.Contains(string(note), "go-only") || strings.Contains(string(note), "the tool reports") {
+				t.Errorf("the note repeats what the tool printed:\n%s", note)
+			}
+		})
+	}
+}
+
+const hooksYAML = `repos:
+- repo: local
+  hooks:
+  - {id: words, name: words, language: system, entry: "true", files: "[.]txt$", stages: [pre-push]}
+  - {id: go-only, name: go-only, language: system, entry: "true", files: "[.]go$", stages: [pre-push]}
+`

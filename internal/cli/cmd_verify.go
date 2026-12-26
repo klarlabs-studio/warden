@@ -220,7 +220,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintf(stdout, "unverified %s — %s; run the checks\n", short(res.SHA), strings.Join(res.RequirementFailures, "; "))
 		case containerRefused:
 			_, _ = fmt.Fprintf(stdout, "unverified %s — required trusted container execution evidence is missing or does not match; run the checks\n", short(res.SHA))
-		case signatureMissing:
+		case signatureMissing && (res.Record == nil || !res.Record.NewerFormat):
 			_, _ = fmt.Fprintf(stdout, "unverified %s — a valid signature is required\n", short(res.SHA))
 		case referenceMissing:
 			_, _ = fmt.Fprintf(stdout, "unverified %s — %s: %s; run the checks\n", short(res.SHA), referenceReason(*reference), referenceLine(*reference))
@@ -469,6 +469,10 @@ func printVerify(w io.Writer, res service.VerifyResult, pinned bool) {
 		_, _ = fmt.Fprintf(w, "unverified %s — %s; run the checks\n", short(res.SHA), noNoteHint)
 		return
 	}
+	if res.Record.NewerFormat {
+		_, _ = fmt.Fprintf(w, "unverified %s — %s\n", short(res.SHA), domain.DefectNewerFormat)
+		return
+	}
 	// Give a specific reason when a pinned key is what failed.
 	if pinned && res.Signed && res.SignatureValid && !res.Trusted {
 		_, _ = fmt.Fprintf(w, "unverified %s — signed by untrusted key %s; run the checks\n", short(res.SHA), res.Signer)
@@ -530,6 +534,8 @@ func reasonHint(r domain.VerifyReason) string {
 		return noNoteHint
 	case domain.ReasonUnreadable:
 		return "warden note is present but could not be decoded (malformed JSON — a hand-edit, or `git notes merge` concatenating two records); restore the blob, re-committing will not fix it"
+	case domain.ReasonNewerFormat:
+		return domain.DefectNewerFormat
 	case domain.ReasonBrokenChain:
 		return "note present but does not attest this commit (broken/transplanted)"
 	case domain.ReasonUnsigned:
@@ -982,6 +988,9 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	}
 	if referenceMissing {
 		out.Failures = append(out.Failures, string(referenceReason(*reference))+": "+referenceLine(*reference))
+	}
+	if !res.Validated && res.Record != nil && res.Record.NewerFormat {
+		out.Failures = append(out.Failures, string(domain.ReasonNewerFormat)+": "+domain.DefectNewerFormat)
 	}
 	if !res.Validated && len(out.Failures) == 0 {
 		out.Failures = append(out.Failures, "no intact, trusted note attests this commit")

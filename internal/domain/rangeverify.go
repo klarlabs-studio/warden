@@ -17,6 +17,9 @@ const (
 	// evidence chain is broken, it is empty, or it was transplanted from another
 	// commit. This is the tampering case the leaky doctor gate lets through.
 	ReasonBrokenChain VerifyReason = "broken-chain"
+	// ReasonNewerFormat: a note exists in a format of a later warden, which this
+	// one cannot judge.
+	ReasonNewerFormat VerifyReason = "newer-format"
 	// ReasonUnsigned: the gate required a valid signature (--require-signed or
 	// --key) but the note is unsigned or its signature does not verify.
 	ReasonUnsigned VerifyReason = "unsigned"

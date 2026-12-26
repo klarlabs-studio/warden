@@ -208,3 +208,11 @@ func JoinSteps(steps []StepName) string {
 	}
 	return strings.Join(parts, ", ")
 }
+
+// HookManagerSteps are the names `warden import` gives to steps that run a hook
+// manager's own configuration (#558).
+var HookManagerSteps = []StepName{
+	"pre-commit-hooks", "pre-push-hooks",
+	"prek-pre-commit", "prek-pre-push",
+	"lefthook-pre-commit", "lefthook-pre-push",
+}

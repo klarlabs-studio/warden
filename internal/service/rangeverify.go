@@ -398,6 +398,9 @@ func (s *Service) verdictFor(sha string, opts RangeVerifyOptions) (domain.Commit
 		}
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonMissing}, nil
 	}
+	if rec.NewerFormat {
+		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonNewerFormat}, rec
+	}
 	if !rec.Attests(sha) {
 		return domain.CommitVerdict{SHA: sha, Reason: domain.ReasonBrokenChain}, rec
 	}

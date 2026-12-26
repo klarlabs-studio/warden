@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	neturl "net/url"
@@ -138,11 +137,11 @@ func (r *Repo) ReadNoteAt(notes, sha string) (obj *NoteObject, blob string, err 
 	if err != nil || !found {
 		return nil, "", err
 	}
-	var rec domain.RunRecord
-	if err := json.Unmarshal(content, &rec); err != nil {
+	rec, err := domain.DecodeNote(content)
+	if err != nil {
 		return nil, "", fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
 	}
-	return &NoteObject{Record: &rec, HashedID: blobID(format, content)}, blob, nil
+	return &NoteObject{Record: rec, HashedID: blobID(format, content)}, blob, nil
 }
 
 // privateRefName is a ref name no other run will choose: pid and 128 random
