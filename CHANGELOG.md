@@ -8,6 +8,12 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
+- **`warden import` takes over prek and Lefthook 2** (#558). The tool runs its
+  own configuration, as one step per Git hook, next to `lint` and `test`. The
+  step fails when every hook was skipped, and names them with the reason.
+  `import` names every hook it leaves out, and why. See
+  [the hook bridge](docs/hook-ecosystem-bridge.md#pre-commit-prek-and-lefthook).
+
 - **The format of a published note is documented, and a note can be checked
   without warden** (#560). `docs/note-format.md` names every field, the bytes
   the signature covers and the rule for new fields.
@@ -17,6 +23,19 @@ All notable changes to warden are documented here. The format follows
   (re-attested, external or partial). CI runs it without warden installed.
 
 ### Changed
+
+- **`warden import` writes other steps for pre-commit and Lefthook** (#558).
+  Only a new import changes; an existing `.warden.yaml` stays as it is.
+  - The hooks of pre-commit become their own step, `pre-commit-hooks`, and no
+    longer `lint`. A Makefile target or package script no longer hides them.
+    Hooks of the pre-push stage now run too, as `pre-push-hooks`.
+  - Lefthook commands named `lint`, `test` or `security` are no longer copied
+    one by one.
+  - `lint` and `test` are left out when nothing names their command. Until now
+    they were listed and passed as "skipped". `import` prints the line to add;
+    the profiles `standard` and `strict` need them.
+  - `gitleaks` and `trufflehog` hooks no longer become `security-scan`: they
+    look at staged files only. They still run with the other hooks.
 
 - **The default push gate no longer asks an AI** (#561). Without
   `steps.pre_push`, a push now runs `rebase, test, lint, credentials`;

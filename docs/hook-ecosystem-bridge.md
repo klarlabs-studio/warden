@@ -75,14 +75,62 @@ checking the intended input.
 
 ## Python pre-commit
 
-The existing importer delegates `.pre-commit-config.yaml` and `.yml` to
-`pre-commit run --all-files`, retaining pre-commit's environment provisioning.
-It can also recognize local system test commands and known security hooks.
-Existing Makefile and package scripts take precedence for those inferred
-lint/test/security commands; review the import notes for the selected source.
-The Husky command has its own step name so those scripts cannot replace it.
+## pre-commit, prek and Lefthook
 
-Neither bridge infers which checks are deterministic. They are not opted into
+`warden import` does not translate the hooks of these tools. The tool runs its
+own configuration, as one step per Git hook:
+
+| Configuration | Steps | Runs |
+|---|---|---|
+| `.pre-commit-config.yaml`, `.yml` | `pre-commit-hooks`, `pre-push-hooks` | `prek` if it is installed, otherwise `pre-commit` |
+| `prek.toml`, `[tool.prek]` in `pyproject.toml`, `[package.metadata.prek]` or `[workspace.metadata.prek]` in `Cargo.toml`, and a YAML file with `repo: builtin` | `prek-pre-commit`, `prek-pre-push` | `prek` |
+| `lefthook.yml` and the other names and formats Lefthook reads | `lefthook-pre-commit`, `lefthook-pre-push` | `lefthook` 2 |
+
+These steps stand next to `lint` and `test`. A Makefile target or a package
+script does not hide them. The hooks of pre-commit run again in the push gate,
+so a commit made with `--no-verify` is checked there.
+
+**What is different in the gate**
+
+- The hooks run on **all files**, not only the staged ones. A repository with old
+  findings fails at first.
+- The step fails when **every hook was skipped**, and names each one with the
+  tool's reason. `SKIP`, `LEFTHOOK=0` and similar variables do not switch it off.
+- The step fails when a hook **changed a file**. Run the tool in your checkout
+  and stage the result.
+- Lefthook runs with `--no-auto-install`, because it would replace warden's
+  hooks with its own, and with `--skip-lfs`, because the gate must not upload.
+
+**Lefthook 2.0 or later is needed.** warden is tested with 2.0, 2.2 and 2.3.
+Versions up to 1.8 do not know `--skip-lfs`. The step then fails with `unknown
+flag: --skip-lfs`, before any hook has run: update Lefthook.
+
+**What warden cannot see:** a hook that runs and checks nothing. The usual case
+is a hook that looks at staged files by itself, such as `gitleaks` or
+`trufflehog` from their own repositories, or a command with `--staged`. It works
+at pre-commit. At pre-push nothing is staged, and it passes. `import` names such
+hooks and does not use them as `security-scan`.
+
+**What is not taken over.** `import` says so for each case. A Lefthook hook is
+left out whole when a part of it would be missing or act differently:
+
+- `remotes`: Lefthook leaves these hooks out without an error when they were not
+  downloaded.
+- `only` or `skip` with a branch or a command: the gate runs on no branch.
+- `use_stdin` or an argument such as `{1}` at pre-push: a step gets neither.
+- `extends` with a file that is missing or outside the repository.
+- More than one main file, or a file that cannot be read.
+- Hooks other than pre-commit and pre-push, such as `commit-msg`.
+
+**lint and test.** `import` writes them only when something names their command:
+a Makefile target, a package script, a CI workflow, or a local test hook. It
+prints the line to add otherwise. The profiles `standard` and `strict` need both.
+
+If the tool has already installed its own hooks in `.git/hooks`, remove them
+first (`lefthook uninstall`, `prek uninstall` or `pre-commit uninstall`);
+`warden init` does not overwrite them.
+
+No bridge infers which checks are deterministic. They are not opted into
 predictive caching automatically. Execution success records the outcome of the
 configured command; it does not establish that every possible hook ran.
 

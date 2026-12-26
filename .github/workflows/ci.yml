@@ -426,12 +426,35 @@ jobs:
         run: WARDEN_GITLAB_INSTALL_NETWORK=1 go test ./scripts -run '^TestGitLabTemplate_InstallRealRelease$' -count=1 -v
       - name: Test Docker execution boundary
         run: go test -race ./internal/infrastructure/steps -run '^(TestContainerExecutionIntegration|TestContainerLimitsReachTheCgroup)$' -count=1 -v
+      # The import of hook managers is tested with the real tools. Pinned by
+      # version and digest; WARDEN_REQUIRE_HOOK_TOOLS below makes a missing one
+      # a failure instead of a skip.
+      - name: Install Lefthook, prek and pre-commit
+        env:
+          LEFTHOOK_VERSION: '2.3.3'
+          LEFTHOOK_SHA256: 4c3fe083094aac832cd739a7bc66db729d176c4094b5a6440de122634504d7d7
+          PREK_VERSION: '0.6.2'
+          PREK_SHA256: fb79ab5581e7aec52bb13c5e00903c71f8e2e7502af9d4b0a5428229cd735e00
+          PRE_COMMIT_VERSION: '4.7.0'
+          PRE_COMMIT_SHA256: 393488513aed286d7a5a978a1fe79b2f5a8802927242a2d241ff10c1a8e8c885
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/hook-tools"
+          mkdir -p "$bin"
+          fetch() { curl --proto '=https' --tlsv1.2 --retry 5 -fsSL "$1" -o "$2"; echo "$3  $2" | sha256sum -c -; }
+          fetch "https://github.com/evilmartians/lefthook/releases/download/v${LEFTHOOK_VERSION}/lefthook_${LEFTHOOK_VERSION}_Linux_x86_64" "$bin/lefthook" "$LEFTHOOK_SHA256"
+          fetch "https://github.com/j178/prek/releases/download/v${PREK_VERSION}/prek-x86_64-unknown-linux-gnu.tar.gz" "$RUNNER_TEMP/prek.tar.gz" "$PREK_SHA256"
+          tar -xzf "$RUNNER_TEMP/prek.tar.gz" -C "$bin" --strip-components=1 prek-x86_64-unknown-linux-gnu/prek
+          fetch "https://github.com/pre-commit/pre-commit/releases/download/v${PRE_COMMIT_VERSION}/pre-commit-${PRE_COMMIT_VERSION}.pyz" "$bin/pre-commit" "$PRE_COMMIT_SHA256"
+          chmod 755 "$bin/lefthook" "$bin/prek" "$bin/pre-commit"
+          "$bin/lefthook" version && "$bin/prek" --version && "$bin/pre-commit" --version
+          echo "$bin" >> "$GITHUB_PATH"
       # -count=1 is REQUIRED, not hygiene. These tests drive a separately built
       # binary, so the test package's own inputs never change when internal/**
       # does — Go replays a cached PASS and the suite silently stops running.
       # See the note in e2e/e2e_test.go.
       - name: Run e2e tests
-        run: WARDEN_E2E=1 go test ./e2e/ -v -count=1
+        run: WARDEN_E2E=1 WARDEN_REQUIRE_HOOK_TOOLS=1 go test ./e2e/ -v -count=1
 
   # The same live boundary checks as the Docker run above, against the other
   # two Docker-compatible engines warden supports. Both run ROOTLESS, as the
