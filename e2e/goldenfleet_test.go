@@ -111,7 +111,7 @@ func (g *goldenRepo) wardenEnv(extra []string, args ...string) (string, int) {
 	cmd.Dir = g.dir
 	cmd.Env = append(hookEnv(), "WARDEN_CONFIG_DIR="+g.t.TempDir())
 	cmd.Env = append(cmd.Env, extra...)
-	cmd.Stdin = nil
+	cmd.Stdin = strings.NewReader(pushedRefs(g.t, g.dir, args))
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {

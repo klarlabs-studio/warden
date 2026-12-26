@@ -146,7 +146,8 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 			factory.WithPredictions(cache.OpenPredictions(gitDir, version, signer))
 			if passes := openGatePasses(gitDir, version); passes != nil {
 				runner.GatePasses = passes
-				runner.ReadNoteOf = readNoteOf(repo)
+				runner.ReadNoteOf = readNoteOf(repo.ReadNoteOf)
+				runner.ReadLocalNoteOf = readNoteOf(repo.ReadLocalNoteOf)
 				runner.PushURLDigest = repo.PushURLDigest
 			}
 		}
@@ -385,6 +386,11 @@ func (s *Service) CheckWorkingTree(ctx context.Context, base, tree string) (appl
 
 // Run drives a hook invocation end to end.
 func (s *Service) Run(ctx context.Context, hook domain.Hook) (application.RunResult, error) {
+	// git starts a push gate by naming what it pushes. Without that the gate was
+	// started by hand, whatever surface it came from: the command line, the
+	// terminal view, axi or MCP.
+	set := &s.runner.Settings
+	set.ByHand = hook == domain.PrePush && set.ExpectedPushTip == "" && !set.AttestOnly && set.Commit == ""
 	history := s.startHistory(hook)
 	res, err := s.runner.Run(ctx, hook)
 	// The result is final here, and the note published: the line can neither
@@ -403,6 +409,10 @@ func (s *Service) SetObserver(o application.Observer) { s.runner.Observer = o }
 // SetAttestOnly makes the next run gate and attest WITHOUT moving or pushing the
 // branch — the CI post-merge mode. See application.Settings.AttestOnly.
 func (s *Service) SetAttestOnly(v bool) { s.runner.Settings.AttestOnly = v }
+
+// SetPublish makes a gate started by hand publish its note and commit
+// (--publish). It never pushes a branch.
+func (s *Service) SetPublish(v bool) { s.runner.Settings.Publish = v }
 
 // SetProofKey sets the proof key the next run records under, and the runner
 // identity a tree scope binds (ADR 0010). Both come from the caller's flags.
@@ -792,9 +802,9 @@ func (s *Service) SetPushTarget(branch, tip string) {
 
 // readNoteOf adapts the repository's hash-verified note read to the runner's
 // NoteReader: the record and the blob id it was read from.
-func readNoteOf(repo *git.Repo) application.NoteReader {
+func readNoteOf(read func(string) (*git.NoteObject, string, error)) application.NoteReader {
 	return func(sha string) (*domain.RunRecord, string, error) {
-		obj, blob, err := repo.ReadNoteOf(sha)
+		obj, blob, err := read(sha)
 		if err != nil || obj == nil {
 			return nil, "", err
 		}

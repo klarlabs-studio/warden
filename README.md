@@ -2063,7 +2063,7 @@ ready", so a retry wrapper can tell them apart without parsing prose:
 | `1` | the gate reached a verdict about your change | no |
 | `2` | usage error | no |
 | `3` | **passed**, and *warden* performed the push (see below) | no — you're done |
-| `4` | checks passed, but provenance publication is incomplete | repair notes; inspect `push_performed` before retrying a branch push |
+| `4` | checks passed, but provenance publication is incomplete; also a gate started [by hand](#running-the-gate-by-hand) without a terminal | repair notes; inspect `push_performed` before retrying a branch push |
 | `75` | a step couldn't run: another process holds its lock (`EX_TEMPFAIL`) | **yes**, later |
 | `78` | a step couldn't run: its toolchain/deps aren't installed (`EX_CONFIG`) | no — run the remediation |
 
@@ -2157,7 +2157,26 @@ What helps with long gates:
   push fails with it. To push on a fresh, unshared connection:
   `GIT_SSH_COMMAND='ssh -o ControlMaster=no -o ControlPath=none' git push`.
 - **Run the gate first, push after.** `warden run pre-push` runs the same
-  gate without git holding a connection open. Push once it has passed.
+  gate without git holding a connection open. Push once it has passed: within
+  an hour, `git push` reuses that pass and runs no step.
+
+### Running the gate by hand
+
+`warden run pre-push`, started by you and not by `git push`, checks the
+current commit and **publishes nothing**: no branch, note, pull request or
+status. The signed note stays in this clone, and the next `git push` of the
+same commit publishes it.
+
+| flag | effect |
+|---|---|
+| none | exit 0 on a terminal, exit 4 without one |
+| `--local` | exit 0 in both cases: only the check was wanted |
+| `--publish` | also publishes the note and the commit, but never a branch |
+| `--attest-only` | for CI: publishes the note, exit 0 |
+
+When a step rewrites the commit, the branch stays where it is and no note is
+written; `git push` applies the rewrite. Agents that start the gate through
+`warden axi` or MCP run it by hand too.
 
 ## Rebasing a gated branch (`push.force`)
 

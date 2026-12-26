@@ -350,12 +350,48 @@ func (r *Repo) isOurPreRewriteCommit(branch, sha string) bool {
 // flag overwrites any prior note so a re-validated commit reflects its latest
 // run (§9).
 func (r *Repo) WriteNote(sha string, rec domain.RunRecord) error {
+	return r.writeNoteIn("warden", sha, rec)
+}
+
+func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord) error {
 	payload, err := json.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("git: marshal run record: %w", err)
 	}
-	_, err = r.run("notes", "--ref=warden", "add", "-f", "-m", string(payload), sha)
+	_, err = r.run("notes", "--ref="+ref, "add", "-f", "-m", string(payload), sha)
 	return err
+}
+
+// WriteLocalNote keeps rec and the commit it is on in this clone only.
+func (r *Repo) WriteLocalNote(sha string, rec domain.RunRecord) error {
+	if err := r.writeNoteIn("warden-local", sha, rec); err != nil {
+		return err
+	}
+	_, _ = r.run("update-ref", LocalAnchorRefPrefix+sha, sha) // durability only
+	return nil
+}
+
+// ReadLocalNoteOf is ReadNoteOf for a note WriteLocalNote wrote.
+func (r *Repo) ReadLocalNoteOf(sha string) (obj *NoteObject, blob string, err error) {
+	return r.readNoteIn(LocalNotesRef, sha)
+}
+
+// PromoteLocalNote makes the local note blob the commit's note, byte for byte,
+// so that it can be published. It never replaces a note that is there.
+func (r *Repo) PromoteLocalNote(sha, blob string) error {
+	if _, err := r.run("notes", "--ref=warden", "add", "-C", blob, sha); err != nil {
+		return err
+	}
+	_, now, err := r.ReadNoteOf(sha)
+	if err != nil {
+		return err
+	}
+	if now != blob {
+		return fmt.Errorf("git: the note of %s is %s, not the local note %s", sha, now, blob)
+	}
+	_, _ = r.run("notes", "--ref=warden-local", "remove", "--ignore-missing", sha)
+	_, _ = r.run("update-ref", "-d", LocalAnchorRefPrefix+sha)
+	return nil
 }
 
 // ReadNote returns the warden run record on sha, or (nil, nil) when the commit
@@ -381,7 +417,11 @@ func (r *Repo) ReadNote(sha string) (*domain.RunRecord, error) {
 // judged. HashedID is recomputed from the bytes, as ReadNoteObject does. A
 // commit with no note is (nil, "", nil).
 func (r *Repo) ReadNoteOf(sha string) (obj *NoteObject, blob string, err error) {
-	content, blob, format, found, err := r.noteContent(sha)
+	return r.readNoteIn(NotesRef, sha)
+}
+
+func (r *Repo) readNoteIn(notes, sha string) (obj *NoteObject, blob string, err error) {
+	content, blob, format, found, err := r.noteContentIn(notes, sha)
 	if err != nil || !found {
 		return nil, "", err
 	}
@@ -392,14 +432,9 @@ func (r *Repo) ReadNoteOf(sha string) (obj *NoteObject, blob string, err error) 
 	return &NoteObject{Record: &rec, HashedID: blobID(format, content)}, blob, nil
 }
 
-// noteContent is the bytes of sha's note in refs/notes/warden, verified, with
-// the note object's id and the repository's object format.
-func (r *Repo) noteContent(sha string) (content []byte, blob, format string, found bool, err error) {
-	return r.noteContentIn(NotesRef, sha)
-}
-
-// noteContentIn is noteContent for the notes commit notes names: a notes ref,
-// or a notes commit's full id.
+// noteContentIn is the bytes of sha's note, verified, with the note object's id
+// and the repository's object format. notes is a notes ref or the full id of a
+// notes commit.
 func (r *Repo) noteContentIn(notes, sha string) (content []byte, blob, format string, found bool, err error) {
 	oid, err := r.resolveObject(sha)
 	if exitedWithOne(err) {
@@ -504,16 +539,25 @@ func (r *Repo) AnchorAttested(sha string) error {
 }
 
 // PushNotes publishes refs/notes/warden to remote so provenance travels with a
-// shared branch (§9). Anchors ride along: a remote that keeps the note but
-// prunes the commit has the same dangling-note problem locally cured above.
-func (r *Repo) PushNotes(remote string) error {
+// shared branch (§9). The anchors of commits ride along: a remote that keeps the
+// note but prunes the commit has the same dangling-note problem locally cured
+// above. An anchor sends its commit with all its files, so only the commits
+// this publication is about are sent, and never every anchor in the clone.
+func (r *Repo) PushNotes(remote string, commits ...string) error {
 	// --no-verify for the same reason as Push: a notes push would otherwise
 	// re-trigger the pre-push hook.
 	_, err := r.run("push", "--no-verify", remote, NotesRef+":"+NotesRef)
-	if err == nil {
-		r.pushAnchors(remote)
-		return nil
+	if err != nil {
+		err = r.reconcileNotes(remote, err)
 	}
+	if err == nil {
+		r.pushAnchors(remote, commits)
+	}
+	return err
+}
+
+// reconcileNotes publishes the notes after a rejected push.
+func (r *Repo) reconcileNotes(remote string, err error) error {
 	// A rejected notes push is usually non-fast-forward: something else wrote the
 	// ref since this clone last fetched it. That was rare while a developer's
 	// machine was the only writer. It is routine now that CI attests merge
@@ -826,7 +870,7 @@ func (r *Repo) CommitMeta(sha string) (author, date, subject string, err error) 
 // PushAnchor puts ONE commit's anchor ref on the remote, and reports whether
 // it worked.
 //
-// pushAnchors below is the bulk, best-effort, deliberately silent version: it
+// pushAnchors below is the best-effort, deliberately silent version: it
 // is a durability hint and nothing depends on it. Publishing a commit status
 // does depend on it — GitHub refuses a status for a SHA it has never seen with
 // "No commit found for SHA" — so that path needs a push it can check, for the
@@ -843,8 +887,21 @@ func (r *Repo) PushAnchor(remote, sha string) error {
 // commits reachable too. Wholly best-effort and deliberately silent: anchors are
 // a durability hint, and a repository that refuses refs/warden/* still gets
 // working provenance — it just loses the ability to reattest after its own gc.
-func (r *Repo) pushAnchors(remote string) {
-	_, _ = r.run("push", "--no-verify", remote, AnchorRefPrefix+"*:"+AnchorRefPrefix+"*")
+func (r *Repo) pushAnchors(remote string, commits []string) {
+	args := []string{"push", "--no-verify", remote}
+	for _, sha := range commits {
+		if ref := AnchorRefPrefix + sha; sha != "" && r.hasRef(ref) {
+			args = append(args, ref+":"+ref)
+		}
+	}
+	if len(args) > 3 {
+		_, _ = r.run(args...)
+	}
+}
+
+func (r *Repo) hasRef(ref string) bool {
+	_, err := r.run("rev-parse", "--quiet", "--verify", ref)
+	return err == nil
 }
 
 // CommitSignature reports the OpenPGP/SSH signature on a commit object itself —

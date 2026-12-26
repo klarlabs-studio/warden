@@ -86,7 +86,7 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 			had.RecheckRefused = s.reattestRecheckObstacles(target, rec)
 		}
 		if push {
-			if err := s.repo.PushNotes(s.remote); err != nil {
+			if err := s.repo.PushNotes(s.remote, target, rec.ReattestedFrom); err != nil {
 				return had, fmt.Errorf("note not published: %w", err)
 			}
 		}
@@ -194,7 +194,7 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 	_ = s.repo.AnchorAttested(target) // keep the evidence reachable (#212 §3)
 	wrote := ReattestResult{Target: target, Source: source, Wrote: true, NotRechecked: uncarried, RecheckWhy: why}
 	if push {
-		if err := s.repo.PushNotes(s.remote); err != nil {
+		if err := s.repo.PushNotes(s.remote, target, source); err != nil {
 			return wrote, fmt.Errorf("note written locally but not published: %w", err)
 		}
 	}
@@ -263,7 +263,11 @@ func (s *Service) ReattestAllWith(branch string, opts ReattestOptions, onProgres
 		}
 	}
 	if push {
-		if err := s.repo.PushNotes(s.remote); err != nil {
+		var commits []string
+		for i := range out {
+			commits = append(commits, out[i].Target, out[i].Source)
+		}
+		if err := s.repo.PushNotes(s.remote, commits...); err != nil {
 			return out, fmt.Errorf("notes not published: %w", err)
 		}
 	}

@@ -73,21 +73,32 @@ func (r *Runner) gatePassQuery(resolved domain.ResolvedPolicy, branch, commit st
 // reusablePass is the stored pass for q, if the commit's note is still the
 // very note that gate wrote and still is a full, first-hand gate of this
 // commit by this machine's key (ADR 0016 §1.2). Anything less runs the gate.
-func (r *Runner) reusablePass(q domain.GatePassQuery) (domain.GatePass, *domain.RunRecord, bool) {
-	pass, ok := r.GatePasses.Lookup(q, r.now())
+func (r *Runner) reusablePass(q domain.GatePassQuery) (pass domain.GatePass, rec *domain.RunRecord, local, ok bool) {
+	pass, ok = r.GatePasses.Lookup(q, r.now())
 	if !ok {
-		return domain.GatePass{}, nil, false
+		return domain.GatePass{}, nil, false, false
 	}
-	rec, blob, err := r.ReadNoteOf(q.Commit)
+	rec, blob, local, err := r.noteOfPass(q.Commit)
 	if err != nil || rec == nil || blob == "" || blob != pass.NoteBlob {
-		return domain.GatePass{}, nil, false
+		return domain.GatePass{}, nil, false, false
 	}
 	if !rec.Attests(q.Commit) || !rec.VerifySignature() ||
 		rec.PublicKey != r.Signer.PublicKey() || rec.Algorithm != r.Signer.Algorithm() ||
 		!rec.FullScope() || rec.ReattestedFrom != "" || rec.IsExternal() {
-		return domain.GatePass{}, nil, false
+		return domain.GatePass{}, nil, false, false
 	}
-	return pass, rec, true
+	return pass, rec, local, true
+}
+
+// noteOfPass is the commit's note or, when it has none, the one a gate by hand
+// kept in this clone (ADR 0016 §1.4).
+func (r *Runner) noteOfPass(commit string) (rec *domain.RunRecord, blob string, local bool, err error) {
+	rec, blob, err = r.ReadNoteOf(commit)
+	if err != nil || rec != nil || blob != "" || r.ReadLocalNoteOf == nil {
+		return rec, blob, false, err
+	}
+	rec, blob, err = r.ReadLocalNoteOf(commit)
+	return rec, blob, true, err
 }
 
 // reuseGate is the pre-push run that reuses a passed gate: no step runs and
@@ -118,7 +129,7 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 	if !ok {
 		return RunResult{}, false
 	}
-	pass, rec, ok := r.reusablePass(q)
+	pass, rec, local, ok := r.reusablePass(q)
 	if !ok {
 		return RunResult{}, false
 	}
@@ -128,10 +139,15 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 	if !r.authorshipStillHolds(resolved, cfg, rec) {
 		return RunResult{}, false
 	}
+	// The gate ran by hand: its note becomes the commit's note, unchanged. If
+	// it cannot, the gate runs.
+	if local && r.Git.PromoteLocalNote(seedTip, pass.NoteBlob) != nil {
+		return RunResult{}, false
+	}
 	provenance := "local"
 	var warnings []string
 	_ = r.Git.AnchorAttested(seedTip)
-	if err := r.Git.PushNotes(r.Settings.Remote); err != nil {
+	if err := r.Git.PushNotes(r.Settings.Remote, seedTip); err != nil {
 		warnings = append(warnings, "provenance note NOT published: "+err.Error()+
 			". This commit will read as ungated to everyone else until the note reaches the remote.")
 	} else {
@@ -222,7 +238,14 @@ func (r *Runner) recordGatePass(resolved domain.ResolvedPolicy, branch, commit, 
 	if !ok || q.PushBase != spanBase {
 		return
 	}
-	rec, blob, err := r.ReadNoteOf(commit)
+	read := r.ReadNoteOf
+	if r.Settings.ByHand && !r.Settings.Publish {
+		read = r.ReadLocalNoteOf
+	}
+	if read == nil {
+		return
+	}
+	rec, blob, err := read(commit)
 	if err != nil || rec == nil || blob == "" || rec.RunID != written.RunID || rec.Signature != written.Signature {
 		return
 	}

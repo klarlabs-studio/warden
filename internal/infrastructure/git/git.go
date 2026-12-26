@@ -27,6 +27,13 @@ const NotesRef = "refs/notes/warden"
 // Repo.AnchorAttested.
 const AnchorRefPrefix = "refs/warden/attested/"
 
+// LocalNotesRef and LocalAnchorRefPrefix hold the note and the commit of a
+// gate started by hand (ADR 0016 §1.4). warden never pushes either.
+const (
+	LocalNotesRef        = "refs/notes/warden-local"
+	LocalAnchorRefPrefix = "refs/warden/local/"
+)
+
 // ErrBranchMoved reports that a branch advanced between the start of a run and
 // the attempt to fast-forward it. It is the guard that prevents Warden from
 // clobbering work another process committed mid-run.

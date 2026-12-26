@@ -120,7 +120,15 @@ type Git interface {
 	// along with the notes. Publishing a commit status needs this: the forge
 	// refuses a status for a SHA it has never seen.
 	PushAnchor(remote, sha string) error
-	PushNotes(remote string) error
+	// PushNotes publishes the notes, and the anchors of commits only: an
+	// anchor sends its commit.
+	PushNotes(remote string, commits ...string) error
+	// WriteLocalNote keeps a note and its commit under refs warden never
+	// pushes, for a gate started by hand (ADR 0016 §1.4).
+	WriteLocalNote(sha string, rec domain.RunRecord) error
+	// PromoteLocalNote makes that note, unchanged, the commit's note. It
+	// fails when the commit has one.
+	PromoteLocalNote(sha, blob string) error
 }
 
 // AnchorCandidate is a noted commit a FullScopeAnchor walk offers: the commit,

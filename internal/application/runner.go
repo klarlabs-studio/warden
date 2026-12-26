@@ -83,6 +83,16 @@ type RunResult struct {
 	// report the push honestly, instead of having to fail on purpose and warn
 	// the developer to ignore git's resulting `error:` line (#89).
 	GitCompletesPush bool
+	// ByHand echoes Settings.ByHand: this run pushed no branch, and git is not
+	// waiting to.
+	ByHand bool
+	// PublishFailed is set when a gate by hand was to publish (Settings.Publish)
+	// and did not.
+	PublishFailed bool
+	// NoteWithheld is set when a step of a gate by hand rewrote the commit: the
+	// checks passed, but for a commit the branch does not have, so no note was
+	// written.
+	NoteWithheld bool
 	// AttestOnly echoes Settings.AttestOnly so delivery can tell a run that
 	// deliberately pushed nothing from one that pushed and needs git to stand
 	// down. Without it a passing attest-only run exited 3 — "warden performed the
@@ -161,9 +171,11 @@ type Runner struct {
 	// machine's passed gate after git's push of the same commit failed (ADR
 	// 0016). Any of them nil
 	// disables reuse: the gate always runs.
-	GatePasses    GatePasses
-	ReadNoteOf    NoteReader
-	PushURLDigest PushURLReader
+	GatePasses GatePasses
+	// ReadLocalNoteOf reads the note a gate by hand kept in this clone.
+	ReadLocalNoteOf NoteReader
+	ReadNoteOf      NoteReader
+	PushURLDigest   PushURLReader
 	// Toolchain is optional: it observes the executables and platform a tree
 	// scope fingerprints. Without it a run asked for the tree proof key
 	// records no scope, and says so.
@@ -305,6 +317,13 @@ type Settings struct {
 	// does a record that cannot be signed: an unsigned composed note would
 	// pass an older verifier on Attests alone.
 	ComposeRecord func(*domain.RunRecord) error
+	// ByHand marks a pre-push gate git did not start (ADR 0016 §1.4). It checks
+	// HEAD and keeps the signed note in this clone. It moves and pushes no
+	// branch, opens no pull request and posts no status.
+	ByHand bool
+	// Publish makes a gate by hand publish its note and the commit. It still
+	// touches no branch.
+	Publish bool
 	// BeforePush runs after a passed gate and before the push it allows, for
 	// the hook a repository had before warden (#559). push describes warden's
 	// own push, for which git runs no hook; it is nil when git pushes. An
@@ -601,6 +620,8 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		res.PushPerformed = pushPerformed
 		res.Provenance = provenance
 		res.AttestOnly = r.Settings.AttestOnly
+		res.ByHand = r.Settings.ByHand
+		res.PublishFailed = r.Settings.ByHand && r.Settings.Publish && provenance != "published"
 		withRunIdentity(&res, run)
 		if res.TimingsUnsigned == "" {
 			res.TimingsUnsigned = timingsUnsigned
@@ -656,7 +677,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	var unsignedWarning string
 	// willOpenPR is resolved once, before the gate, because the delegation
 	// decision is made inside the push closure but PR creation happens after it.
-	willOpenPR := prCfg.Enabled && r.Forge != nil && r.Forge.Available()
+	willOpenPR := !r.Settings.ByHand && prCfg.Enabled && r.Forge != nil && r.Forge.Available()
 
 	// The push closure runs only after the kernel's approval gate clears. It
 	// prepares the branch and push mode. Publication waits for signed evidence.
@@ -696,6 +717,12 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 						"--attest-only cannot attest a tree that is not the commit's",
 					ErrRewriteUnderAttestOnly, short12(finalSHA), short12(repoHead))
 			}
+			return domain.StepResult{Step: domain.StepPush, Status: domain.StepPass}, nil
+		}
+		// A gate by hand stops here too: no branch is moved or pushed. The span
+		// is the one a push would publish, so that a push can reuse the note.
+		if r.Settings.ByHand {
+			spanBase, _ = r.Git.PushSpanBase(r.Settings.Remote, branch)
 			return domain.StepResult{Step: domain.StepPush, Status: domain.StepPass}, nil
 		}
 		// Decide BEFORE the branch moves: a push that is refused must leave the
@@ -770,6 +797,12 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// otherwise a commit that never ran the steps would get a signed note,
 	// and a gate pass, for checks it never had. Nothing is written or
 	// pushed, and git's push is stopped.
+	if r.Settings.ByHand && shaErr == nil && finalSHA == seedTip && checked != "" && checked != finalSHA {
+		// A step rewrote the commit, and only a push may move the branch to the
+		// result. A note on the branch's commit would claim checks it never had.
+		provenance = "missing"
+		return r.byHandRewritten(run, record, checked, finalSHA)
+	}
 	if shaErr == nil && checked != "" && finalSHA != checked {
 		return r.result(run, ""), fmt.Errorf("%w: HEAD moved to %s after the gate checked %s; no note was written, push again",
 			ErrBranchMoved, short12(finalSHA), short12(checked))
@@ -859,7 +892,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			". It still proves the checks ran, but not WHO ran them — `warden verify --require-signed` will reject it. Set signing.required to fail instead."
 	}
 	// Signing and trace validation must succeed before any branch publication.
-	if !gitCompletes && !r.Settings.AttestOnly {
+	if !gitCompletes && !r.Settings.AttestOnly && !r.Settings.ByHand {
 		if err := r.beforePush(ctx, &OwnPush{Remote: r.Settings.Remote, Branch: branch, Commit: finalSHA}); err != nil {
 			return r.result(run, ""), fmt.Errorf("%w. The gate passed for %s; nothing was pushed and no note was written, so the next push runs the gate again", err, short12(finalSHA))
 		}
@@ -886,7 +919,12 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	if shaErr == nil {
 		// Record publication independently: validation passed even if this write
 		// fails, and the branch may already have been pushed.
-		if noteErr = r.Git.WriteNote(finalSHA, *record); noteErr != nil {
+		keepLocal := r.Settings.ByHand && !r.Settings.Publish
+		write := r.Git.WriteNote
+		if keepLocal {
+			write = r.Git.WriteLocalNote
+		}
+		if noteErr = write(finalSHA, *record); noteErr != nil {
 			noteWriteWarning = "provenance note could NOT be written: " + noteErr.Error() +
 				". This commit carries no provenance and will read as an " +
 				"ungated bypass everywhere — including in the CI gate."
@@ -896,7 +934,10 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			// the commit it annotates gets collected once the branch goes away, and
 			// `--delete-branch` is the default merge flow (#212 §3). Silent on
 			// failure — this is a durability hint, and the run has already pushed.
-			_ = r.Git.AnchorAttested(finalSHA)
+			// A gate by hand keeps its commit under a ref of its own instead.
+			if !keepLocal {
+				_ = r.Git.AnchorAttested(finalSHA)
+			}
 			// A publication failure is degraded success. A note that reaches no remote is
 			// provenance nobody else can use: the commit verifies on this machine
 			// and reads as an ungated bypass everywhere else, including in the CI
@@ -906,8 +947,8 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			// (#186).
 			// KeepNoteLocal: the caller publishes, or chose not to, so
 			// provenance stays local.
-			if !r.Settings.KeepNoteLocal {
-				if err := r.Git.PushNotes(r.Settings.Remote); err != nil {
+			if !r.Settings.KeepNoteLocal && !keepLocal {
+				if err := r.Git.PushNotes(r.Settings.Remote, finalSHA); err != nil {
 					notePushWarning = "provenance note written locally but NOT published: " + err.Error() +
 						". This commit will read as ungated to everyone else until the note reaches the remote."
 				} else {
@@ -916,7 +957,8 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			}
 			// The pass a retry of this push may reuse (ADR 0016): only for a
 			// push git completes, so no step rewrote the branch.
-			if gitCompletes {
+			// A gate by hand moved nothing either, so a push may reuse it.
+			if gitCompletes || r.Settings.ByHand {
 				r.recordGatePass(resolved, branch, finalSHA, spanBase, record)
 			}
 		}
@@ -946,10 +988,13 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		}
 	}
 	msg := pushedMessage(finalSHA, seedTip, r.Settings.Remote, branch, gitCompletes, r.Settings.AttestOnly)
+	if r.Settings.ByHand {
+		msg = byHandMessage(finalSHA, provenance == "published")
+	}
 	if sum := record.Scope.Summary(); sum != "" {
 		msg += "; scope " + sum
 	}
-	if provenance != "published" {
+	if provenance != "published" && (!r.Settings.ByHand || r.Settings.Publish || provenance != "local") {
 		if gitCompletes {
 			msg = "checks passed; provenance incomplete; git push stopped before publication"
 		} else {
@@ -985,7 +1030,8 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// A named commit (a merge result) is on no branch and is not the commit
 	// the forge will build: a status or a PR comment for it would describe
 	// something nobody looks at, so neither is posted.
-	if r.Settings.Commit == "" && cfg.Status.IsEnabled() {
+	// Nor for a gate by hand: its commit may be on no remote.
+	if r.Settings.Commit == "" && !r.Settings.ByHand && cfg.Status.IsEnabled() {
 		var warn string
 		res.Status, warn = r.publishGateStatus(ctx, cfg.Status, provenance, finalSHA, run, record)
 		if warn != "" {

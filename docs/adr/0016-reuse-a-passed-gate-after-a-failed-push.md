@@ -1,6 +1,7 @@
 # ADR 0016 — Reuse a passed pre-push gate after the push itself failed
 
-- Status: **Accepted (owner, 2026-12-23)**
+- Status: **Accepted (owner, 2026-12-23)**; §1.4 **Accepted (owner,
+  2026-12-26)**
 - Date: 2026-12-23
 - Issue: #526 (part b). Part a, the line after a pass and the docs on long
   gates and SSH, shipped without this ADR (#527).
@@ -38,7 +39,7 @@ pre-push path skips steps for a commit that already carries a passed note:
 ### 1.1 A gate-pass record
 
 After a passing pre-push run whose note was written and whose push git
-completes (no step rewrote the branch), warden saves a **gate-pass
+completes (no step rewrote the branch), or a run by hand (§1.4), warden saves a **gate-pass
 record**: `domain.GatePass`, built like the predictive cache's record.
 
 - **What it names:**
@@ -83,13 +84,47 @@ the gate as today.
 
 ### 1.3 What a reused push does
 
-- It runs no step and writes no note. The note on the commit stays the
+- It runs no step and writes no new note. The note on the commit stays the
   first gate's, unchanged, so warden claims nothing it did not observe.
 - It publishes the notes and the status again, as a pass does. Both are
   idempotent, so a note or status lost with the transport is retried.
 - It exits as a pass that git completes, and says so: "gate passed at
   <time> for <sha>; reused, no steps run". `ReusedGate` carries the same in
   the JSON summary.
+
+### 1.4 A gate run by hand
+
+A pre-push gate that git did not start publishes nothing. git starts one by
+handing it the list of refs it pushes; without that list the run is by hand.
+It checks the commit, writes its signed note to `refs/notes/warden-local`,
+keeps the commit with a ref under `refs/warden/local/`, and records a gate
+pass that names that note's blob. It moves no branch, pushes nothing, opens
+no pull request and posts no status, and says so. warden never pushes either
+local ref.
+
+A later push may reuse that pass under all conditions of §1.2, with one
+difference: the note may be the one in `refs/notes/warden-local`. The push
+then copies that note, byte for byte, to `refs/notes/warden` and publishes
+it. It runs no step and signs nothing new. When `refs/notes/warden` already
+holds another note for the commit, there is no reuse and the gate runs.
+
+A step that rewrites the commit leaves the branch where it is: only a push
+applies the rewrite. No note is written then, because the commit on the
+branch is not the one that was checked.
+
+`--publish` publishes the note and the commit from a run by hand, and never
+a branch. `--attest-only` is unchanged: publishing the note is its purpose.
+
+**Exit codes.** On a terminal, and with `--local`, a passed run by hand exits
+0. Without a terminal it exits 4 (checks passed, provenance not published),
+so that a script which relied on the note being published notices.
+
+**git also starts the hook when there is nothing to push,** and then hands it
+an empty list. Such a run publishes nothing either, and exits 0 as before:
+git sets `GIT_PREFIX`, a run by hand does not have it.
+
+Publishing sends the anchors of the commits being published, not every
+anchor in the clone.
 
 ## 2. An attacker with write access to `.git`, without the key
 
@@ -199,6 +234,7 @@ reuse of this machine's own fresh pass, never of a note.
 
 - 2026-12-23: Proposed.
 - 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §6.
+- 2026-12-26: §1.4 added and accepted (owner).
 - 2026-12-23: Implementation notes from the review of #533, narrowing the
   decision, not widening it:
   - **Which key signs a pass.** Passes are signed and checked with this

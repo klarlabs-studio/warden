@@ -47,6 +47,19 @@ All notable changes to warden are documented here. The format follows
 
 ### Changed
 
+- **A pre-push gate you start by hand publishes nothing** (ADR 0016 §1.4).
+  `warden run pre-push` checks the commit and keeps its note in the clone; the
+  next `git push` reuses the pass and publishes it. `--publish` publishes the
+  note and the commit at once, but never a branch. `--attest-only` is
+  unchanged, and so is the gate of a `git push`.
+
+  **Upgrade note.** A script that starts `warden run pre-push` without a
+  terminal now gets exit 4 instead of a publication. Give it `--attest-only`
+  or `--publish` to publish, or `--local` when only the check matters.
+
+- **Publishing a note sends the anchor of its own commit only,** no longer
+  every anchor in the clone.
+
 - **`warden import` writes other steps for pre-commit and Lefthook** (#558).
   Only a new import changes; an existing `.warden.yaml` stays as it is.
   - The hooks of pre-commit become their own step, `pre-commit-hooks`, and no
