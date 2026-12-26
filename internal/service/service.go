@@ -414,6 +414,10 @@ func (s *Service) SetAttestOnly(v bool) { s.runner.Settings.AttestOnly = v }
 // (--publish). It never pushes a branch.
 func (s *Service) SetPublish(v bool) { s.runner.Settings.Publish = v }
 
+// SetStartedByGit says that git started the next pre-push gate, whether or not
+// its list of refs arrived.
+func (s *Service) SetStartedByGit(v bool) { s.runner.Settings.StartedByGit = v }
+
 // SetProofKey sets the proof key the next run records under, and the runner
 // identity a tree scope binds (ADR 0010). Both come from the caller's flags.
 func (s *Service) SetProofKey(key domain.ProofKey, runner string) {

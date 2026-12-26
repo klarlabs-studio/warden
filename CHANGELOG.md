@@ -57,6 +57,12 @@ All notable changes to warden are documented here. The format follows
   terminal now gets exit 4 instead of a publication. Give it `--attest-only`
   or `--publish` to publish, or `--local` when only the check matters.
 
+  A hook of another tool that runs warden must pass on git's list of refs: in
+  Lefthook set `use_stdin: true` for the job. Without the list warden cannot
+  tell what git pushes. It now stops such a push with exit 4 and says why,
+  unless the current commit is already on a branch of `origin`. A push of
+  nothing stops as well while a commit that is not pushed is checked out.
+
 - **Publishing a note sends the anchor of its own commit only,** no longer
   every anchor in the clone.
 

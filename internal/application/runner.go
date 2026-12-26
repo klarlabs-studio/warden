@@ -317,6 +317,9 @@ type Settings struct {
 	// does a record that cannot be signed: an unsigned composed note would
 	// pass an older verifier on Attests alone.
 	ComposeRecord func(*domain.RunRecord) error
+	// StartedByGit says that git started a ByHand gate after all and only the
+	// list of refs is missing. It changes what is said, nothing else.
+	StartedByGit bool
 	// ByHand marks a pre-push gate git did not start (ADR 0016 §1.4). It checks
 	// HEAD and keeps the signed note in this clone. It moves and pushes no
 	// branch, opens no pull request and posts no status.
@@ -989,7 +992,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	}
 	msg := pushedMessage(finalSHA, seedTip, r.Settings.Remote, branch, gitCompletes, r.Settings.AttestOnly)
 	if r.Settings.ByHand {
-		msg = byHandMessage(finalSHA, provenance == "published")
+		msg = byHandMessage(finalSHA, provenance == "published", r.Settings.StartedByGit)
 	}
 	if sum := record.Scope.Summary(); sum != "" {
 		msg += "; scope " + sum

@@ -242,7 +242,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// reach the output.
 	// Nor does a run that starts the existing hook: it needs the terminal.
 	if hook == domain.PrePush && isInteractive() && existing == nil && !attestOnly && !opts.publish && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
-		return runWithTUI(ctx, hook, stdout, stderr)
+		return runWithTUI(ctx, hook, opts.local, stdout, stderr)
 	}
 
 	svc, err := newService(newTerminalApprover(os.Stdin, stdout))
@@ -251,6 +251,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	}
 	svc.SetAttestOnly(attestOnly)
 	svc.SetPublish(opts.publish)
+	svc.SetStartedByGit(startedByGit())
 	svc.SetProofKey(opts.proofKey, opts.runner)
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
 	if existing != nil && hook == domain.PrePush {
@@ -268,6 +269,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		defer server.Close()
 	}
 
+	head, _ := svc.Repo().HeadSHA()
 	res, err := svc.Run(ctx, hook)
 	if err != nil {
 		// An infrastructure error reaches no verdict, but the time up to it
@@ -285,36 +287,8 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return runPreCommitExit(svc, res, stdout, stderr)
 	default:
 		code := runPrePushExit(res, stdout)
-		if keptLocal(res) && (opts.local || isInteractive() || pushOfNothing()) {
-			return 0
-		}
-		if keptLocal(res) && !res.NoteWithheld {
-			_, _ = fmt.Fprintln(stdout, byHandHint)
-		}
-		return code
+		return localExit(ctx, svc.Repo(), head, res, opts.local, code, stdout)
 	}
-}
-
-// byHandHint explains the exit of a gate by hand that nobody watches: a script
-// may rely on the note being published, and must not take silence for that.
-const byHandHint = "warden: exit 4, because neither git nor a terminal started this gate and its note stays in this clone. " +
-	"--local: only the check was wanted (exit 0). --publish: publish the note and the commit, but no branch. " +
-	"--attest-only: the same for CI."
-
-// keptLocal reports whether res is a passed gate by hand that published
-// nothing, as it should: its note stays in the clone, or was withheld.
-func keptLocal(res application.RunResult) bool {
-	return res.ByHand && res.Outcome == domain.OutcomePassed && !res.PublishFailed &&
-		(res.Provenance == "local" || res.NoteWithheld)
-}
-
-// pushOfNothing reports whether git started this hook although it has nothing
-// to push: it then names no ref, like a gate by hand, but sets GIT_PREFIX. Such
-// a push must go on succeeding. Inside a gate's step (WARDEN_HOOK) the variable
-// belongs to the outer push.
-func pushOfNothing() bool {
-	_, fromGit := os.LookupEnv("GIT_PREFIX")
-	return fromGit && os.Getenv("WARDEN_HOOK") == ""
 }
 
 // runMergeResult handles `warden run pre-push --merge-result <remote>/<base>`
@@ -460,12 +434,14 @@ func isZeroSHA(s string) bool {
 }
 
 // runWithTUI drives a pre-push run under the live TUI.
-func runWithTUI(ctx context.Context, hook domain.Hook, stdout, stderr io.Writer) int {
+func runWithTUI(ctx context.Context, hook domain.Hook, local bool, stdout, stderr io.Writer) int {
 	br := tui.NewApprover()
 	svc, err := newService(br)
 	if err != nil {
 		return fail(stderr, err)
 	}
+	svc.SetStartedByGit(startedByGit())
+	head, _ := svc.Repo().HeadSHA()
 	resolved, err := svc.Explain(hook, "", nil)
 	if err != nil {
 		return fail(stderr, err)
@@ -500,10 +476,7 @@ func runWithTUI(ctx context.Context, hook domain.Hook, stdout, stderr io.Writer)
 	// Exit 0 only when git is completing the push itself; otherwise warden
 	// already pushed and must fail the hook so git's stale push is stopped — and
 	// a run stopped by the environment says so in its code (see runPrePushExit).
-	if keptLocal(res) {
-		return 0 // somebody watched it
-	}
-	return prePushExitCode(res)
+	return localExit(ctx, svc.Repo(), head, res, local, prePushExitCode(res), stdout)
 }
 
 // reportAfterTUI prints what must outlive the TUI's final frame: a failed

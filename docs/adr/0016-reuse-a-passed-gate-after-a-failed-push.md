@@ -119,9 +119,26 @@ a branch. `--attest-only` is unchanged: publishing the note is its purpose.
 0. Without a terminal it exits 4 (checks passed, provenance not published),
 so that a script which relied on the note being published notices.
 
-**git also starts the hook when there is nothing to push,** and then hands it
-an empty list. Such a run publishes nothing either, and exits 0 as before:
-git sets `GIT_PREFIX`, a run by hand does not have it.
+**When git started the gate but the list is empty,** two cases look the same.
+There was nothing to push, for which git starts the hook too. Or the hook that
+runs warden does not pass the list on: Lefthook does so only with `use_stdin:
+true`, and a wrapper script may read it or have another stdin. git then pushes
+the branch as soon as the hook exits 0, and the note would stay in the clone.
+warden knows that git started it by `GIT_PREFIX`, which a run by hand does not
+have, and asks the remote for its branches:
+
+- **HEAD is on a branch of `origin`:** exit 0, with a line saying that git named
+  no branch, and that another branch pushed at the same time was not checked.
+- **HEAD is not there, or `origin` cannot be asked:** exit 4, on a terminal too.
+  git stops the push. The output names both cases and how to pass the list on.
+  The pass is kept, so the repaired push can reuse it.
+- **`--local`:** exit 0, with a line saying that no note was published.
+
+What this costs: a push of nothing now fails while a commit that is not pushed
+is checked out. A git alias that runs `warden run pre-push` counts as started by
+git, too; it needs `--local` or `--publish`. What it does not see: with HEAD on
+the remote, another branch pushed through such a hook goes out unchecked, as
+before; the line says so.
 
 Publishing sends the anchors of the commits being published, not every
 anchor in the clone.

@@ -2063,7 +2063,7 @@ ready", so a retry wrapper can tell them apart without parsing prose:
 | `1` | the gate reached a verdict about your change | no |
 | `2` | usage error | no |
 | `3` | **passed**, and *warden* performed the push (see below) | no — you're done |
-| `4` | checks passed, but provenance publication is incomplete; also a gate started [by hand](#running-the-gate-by-hand) without a terminal | repair notes; inspect `push_performed` before retrying a branch push |
+| `4` | checks passed, but provenance publication is incomplete; also a gate started [by hand](#running-the-gate-by-hand) without a terminal, and a push whose list of refs did not reach warden | repair notes; inspect `push_performed` before retrying a branch push |
 | `75` | a step couldn't run: another process holds its lock (`EX_TEMPFAIL`) | **yes**, later |
 | `78` | a step couldn't run: its toolchain/deps aren't installed (`EX_CONFIG`) | no — run the remediation |
 
@@ -2173,6 +2173,13 @@ same commit publishes it.
 | `--local` | exit 0 in both cases: only the check was wanted |
 | `--publish` | also publishes the note and the commit, but never a branch |
 | `--attest-only` | for CI: publishes the note, exit 0 |
+
+**If another tool's hook runs warden,** it must pass on the list of refs that git
+writes to the hook's stdin. In Lefthook, set `use_stdin: true` for the job. If
+git started the gate and the list is empty, warden stops the push with exit 4
+unless the current commit is already on a branch of `origin`: the branch would
+go out without its note. You also see this when there was nothing to push and a
+commit you have not pushed is checked out.
 
 When a step rewrites the commit, the branch stays where it is and no note is
 written; `git push` applies the rewrite. Agents that start the gate through

@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"errors"
+	"os"
+	"strings"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/application"
@@ -46,5 +49,45 @@ func TestKeptLocal(t *testing.T) {
 		if keptLocal(res) {
 			t.Errorf("%s: must not count as kept local", name)
 		}
+	}
+}
+
+// git pushes on exit 0: only a commit the remote has, or a clear --local, may
+// let a push go on whose refs warden never saw.
+func TestLostRefs(t *testing.T) {
+	for name, tc := range map[string]struct {
+		pushed, local bool
+		err           error
+		want          int
+		says          string
+	}{
+		"already pushed":         {pushed: true, want: 0, says: "already on origin"},
+		"not pushed":             {want: 4, says: "is not on origin yet"},
+		"the remote is silent":   {err: errors.New("no route"), want: 4, says: "no route"},
+		"only the check, please": {local: true, want: 0, says: "no note was published"},
+	} {
+		notice, code := lostRefs("origin", "abc", tc.pushed, tc.err, tc.local)
+		if code != tc.want || !strings.Contains(notice, tc.says) || !tc.local && !strings.Contains(notice, "use_stdin: true") {
+			t.Errorf("%s: %d %q", name, code, notice)
+		}
+	}
+}
+
+func TestStartedByGit(t *testing.T) {
+	t.Setenv("WARDEN_HOOK", "")
+	t.Setenv("GIT_PREFIX", "")
+	if !startedByGit() {
+		t.Error("git sets GIT_PREFIX, also to nothing")
+	}
+	t.Setenv("WARDEN_HOOK", "pre-push")
+	if startedByGit() {
+		t.Error("inside a step the variable belongs to the outer push")
+	}
+	t.Setenv("WARDEN_HOOK", "")
+	if err := os.Unsetenv("GIT_PREFIX"); err != nil {
+		t.Fatal(err)
+	}
+	if startedByGit() {
+		t.Error("a shell does not set GIT_PREFIX")
 	}
 }
