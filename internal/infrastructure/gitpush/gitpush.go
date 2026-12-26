@@ -36,10 +36,13 @@ func DryRun() (bool, error) {
 
 func walk(pid int, read func(int) (process, error)) (bool, error) {
 	for range maxDepth {
-		if pid <= 1 {
+		if pid <= 0 {
 			return false, ErrNoPush
 		}
 		p, err := read(pid)
+		if err != nil && pid == 1 {
+			return false, ErrNoPush // the system's own first process
+		}
 		if err != nil {
 			return false, fmt.Errorf("process %d: %w", pid, err)
 		}

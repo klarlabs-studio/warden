@@ -62,19 +62,23 @@ func TestParse(t *testing.T) {
 }
 
 func TestWalk(t *testing.T) {
-	tree := func(lines ...string) func(int) (process, error) {
+	tree := func(last int, lines ...string) func(int) (process, error) {
 		return func(pid int) (process, error) {
-			line := lines[len(lines)-pid+1]
+			line := lines[len(lines)-1-(pid-last)]
 			if line == "?" {
 				return process{}, os.ErrPermission
+			}
+			if pid == last {
+				return process{argv: strings.Fields(line)}, nil
 			}
 			return process{parent: pid - 1, argv: strings.Fields(line)}, nil
 		}
 	}
 	for name, tc := range map[string]struct {
-		up  []string // the nearest first
-		dry bool
-		err error
+		up   []string // the nearest first
+		last int      // the id of the last one, 2 unless set
+		dry  bool
+		err  error
 	}{
 		"git":                         {up: []string{"git push -n"}, dry: true},
 		"a hook manager between":      {up: []string{"sh -c x", "lefthook run pre-push", "/bin/sh .git/hooks/pre-push", "git push -n", "zsh"}, dry: true},
@@ -82,11 +86,16 @@ func TestWalk(t *testing.T) {
 		"an alias":                    {up: []string{"git push -n", "git try"}, dry: true},
 		"no push":                     {up: []string{"zsh", "login"}, err: ErrNoPush},
 		"by hand in a gate's step":    {up: []string{"sh -c check", "/x/warden run pre-push", "git push -n"}, err: ErrNoPush},
+		"git is process 1":            {up: []string{"sh x", "git push -n"}, last: 1, dry: true},
+		"process 1 is something else": {up: []string{"sh x", "init"}, last: 1, err: ErrNoPush},
 		"a push in a gate's step":     {up: []string{"git push -n", "sh -c check", "warden run pre-push", "git push"}, dry: true},
 		"a process nobody may read":   {up: []string{"sh x", "?", "git push -n"}, err: os.ErrPermission},
 		"further up than any manager": {up: strings.Split(strings.Repeat("sh,", 40)+"git push -n", ","), err: ErrNoPush},
 	} {
-		dry, err := walk(len(tc.up)+1, tree(tc.up...))
+		if tc.last == 0 {
+			tc.last = 2
+		}
+		dry, err := walk(len(tc.up)+tc.last-1, tree(tc.last, tc.up...))
 		if dry != tc.dry || !errors.Is(err, tc.err) {
 			t.Errorf("%s: %v, %v; want %v, %v", name, dry, err, tc.dry, tc.err)
 		}
