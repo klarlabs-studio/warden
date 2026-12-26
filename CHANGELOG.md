@@ -31,6 +31,14 @@ All notable changes to warden are documented here. The format follows
   prints the lines to add. An existing `.warden.yaml` stays as it is, so a scan
   you already have keeps running.
 
+- **`warden attest --sign` signs only a note that `verify` accepts** with the same
+  `--commit`, `--key`, `--retired-key` and roster. Otherwise it says why and
+  exits with 1. Without `--sign` it writes the statement as before.
+
+- **`warden attest --predicate vsa` says what `verify` says.** For a note of an
+  external run, or one with steps that never ran on this commit, the summary is
+  now `FAILED` and has no level. It was `PASSED` with `WARDEN_SOURCE_GATED`.
+
 - **A gate that passes says which hooks of a hook manager ran and which were
   skipped** (#566), for the steps `warden import` writes: `pre-commit-hooks: the
   tool reports 2 hooks run (…) and 1 skipped (…)`. Before, a skipped hook was

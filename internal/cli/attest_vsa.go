@@ -114,6 +114,19 @@ type vsaDescriptor struct {
 	Digest map[string]string `json:"digest,omitempty"`
 }
 
+// summarizable reports whether a summary may give res any level: verify accepts
+// the note, or refuses it only for its signer or its scope, which the levels
+// themselves tell apart. A note of an external run says that other checks were
+// reported, not that warden's gate ran.
+func summarizable(res service.VerifyResult) bool {
+	if res.Validated {
+		return true
+	}
+	return res.Record.Attests(res.SHA) && !res.External &&
+		len(res.NotRechecked) == 0 && len(res.RecheckWhy) == 0 &&
+		(!res.Signed || res.SignatureValid)
+}
+
 // buildVSA projects a verified note into a SLSA VSA. Like buildStatement it
 // invents nothing: every field is read from the signed RunRecord or the
 // verification result, and anything warden does not have is left out.
@@ -123,7 +136,7 @@ type vsaDescriptor struct {
 // produces a valid statement identified by commit alone.
 func buildVSA(res service.VerifyResult, remoteURL string, sourceRefs []string) vsaStatement {
 	rec := res.Record
-	attested := res.Validated || rec.Attests(res.SHA)
+	attested := summarizable(res)
 
 	// verificationResult is the gate's verdict, and it turns on the same
 	// fail-closed question `warden verify` asks: does an intact note attest THIS

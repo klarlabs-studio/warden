@@ -21,16 +21,18 @@ import (
 // output is a bare statement, which a carrier must re-sign — and a re-signed
 // statement attests to the carrier.
 //
-// Exits non-zero when the commit carries no note (nothing to attest);
-// the trust of the underlying note is reported in the predicate's `verification`
-// block, not the exit code (use `warden verify` to gate on trust).
+// Exits non-zero when the commit carries no note (nothing to attest). A bare
+// statement reports the trust of the note in the predicate's `verification`
+// block, not in the exit code (use `warden verify` to gate on trust). --sign
+// signs only a note that `warden verify` accepts with the same arguments, and
+// exits 1 otherwise.
 func cmdAttest(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("attest", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	commit := fs.String("commit", "HEAD", "commit to attest")
 	keys := fs.String("key", "", "trusted signer key(s)/fingerprint(s) used to set predicate.verification.trusted; falls back to .warden.yaml trusted_keys")
 	predicate := fs.String("predicate", predicateWarden, "predicate to emit: "+predicateWarden+" (the full record) or "+predicateVSA+" (SLSA Verification Summary Attestation)")
-	sign := fs.Bool("sign", false, "emit a signed DSSE envelope instead of a bare statement, so the claim is verifiable with warden's public key alone")
+	sign := fs.Bool("sign", false, "emit a signed DSSE envelope instead of a bare statement, so the claim is verifiable with warden's public key alone; only for a note that verify accepts with the same --commit, --key and --retired-key")
 	var retiredPins retiredKeyPins
 	fs.Var(&retiredPins, "retired-key", "a retired signer, repeatable, pinned as <fingerprint>@<full commit id of its last_signed> (#503): trusted only on its last_signed or an ancestor of it, read hash-verified. A pin like --key: with either, .warden.yaml is not read")
 	if err := fs.Parse(args); err != nil {
@@ -68,6 +70,11 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 	}
 	if res.Record == nil {
 		_, _ = fmt.Fprintf(stderr, "warden: no provenance note on %s — nothing to attest\n", short(res.SHA))
+		return 1
+	}
+	if *sign && !res.Validated {
+		_, _ = fmt.Fprintln(stderr, "warden: attest --sign signs only a note that verify accepts:")
+		printVerify(stderr, res, len(trusted) > 0 || len(retiredPins) > 0)
 		return 1
 	}
 
