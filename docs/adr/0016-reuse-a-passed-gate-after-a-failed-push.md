@@ -146,6 +146,24 @@ before; the line says so.
 Publishing sends the anchors of the commits being published, not every
 anchor in the clone.
 
+### 1.5 A dry run
+
+git starts the hook for `git push --dry-run` as for any push. It says so in no
+argument, ref line or variable. warden therefore reads the command line of the
+nearest `git push` among the processes that started it, at most 32 up, and
+reads its options as git does. A walk that meets another warden gate first
+stops there: the push further up is that gate's.
+
+- **A dry run:** the gate runs as one by hand (§1.4). It publishes nothing and
+  moves nothing, whatever flag the hook gives warden, and a pass exits 0. A
+  stored pass is not reused, because reuse publishes. A hook kept with
+  `--keep-existing` does not run: it may upload.
+- **The command line cannot be read, or no `git push` is found:** the push goes
+  on as before, and a line says that warden cannot see whether it is a dry
+  run. Stopping it instead would stop every push on such a machine.
+- **Windows, and systems other than Linux and macOS:** not recognised, and only
+  documented. `git push --dry-run --no-verify` starts no hook anywhere.
+
 ## 2. An attacker with write access to `.git`, without the key
 
 The signing key lives outside the repository, in warden's per-user config
@@ -255,6 +273,8 @@ reuse of this machine's own fresh pass, never of a note.
 - 2026-12-23: Proposed.
 - 2026-12-23: Accepted (owner, 2026-12-23), as written in §1 to §6.
 - 2026-12-26: §1.4 added and accepted (owner).
+- 2026-12-26: §1.5 added (supervisor), an extension of §1.4 to dry runs. The
+  owner's yes comes with the release.
 - 2026-12-23: Implementation notes from the review of #533, narrowing the
   decision, not widening it:
   - **Which key signs a pass.** Passes are signed and checked with this

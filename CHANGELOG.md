@@ -68,6 +68,10 @@ All notable changes to warden are documented here. The format follows
   remote branch: git names such a branch to the hook only when you force the
   push. warden stops with exit 4 and names `git push --force-with-lease`.
 
+- **`git push --dry-run` publishes nothing** (ADR 0016 §1.5). The gate runs and
+  its pass is kept for the real push. warden recognises a dry run on Linux and
+  macOS; on Windows use `git push --dry-run --no-verify`.
+
 - **Publishing a note sends the anchor of its own commit only,** no longer
   every anchor in the clone.
 

@@ -19,6 +19,7 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/infrastructure/attach"
 	"go.klarlabs.de/warden/internal/infrastructure/git"
+	"go.klarlabs.de/warden/internal/infrastructure/gitpush"
 	"go.klarlabs.de/warden/internal/infrastructure/notify"
 	"go.klarlabs.de/warden/internal/service"
 	"go.klarlabs.de/warden/internal/tui"
@@ -173,6 +174,17 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// the run may exit early.
 	hookPins(stderr, Version)
 
+	// A dry run publishes nothing, whatever the hook that runs warden asks for.
+	var dry bool
+	var dryErr error
+	if hook == domain.PrePush {
+		dry, dryErr = gitpush.DryRun()
+	}
+	if dry && opts.mergeResult != "" {
+		_, _ = fmt.Fprintln(stdout, "warden: dry run: nothing was published, and the merge result was not checked, because its result is only useful when published.")
+		return 0
+	}
+
 	// A merge-result run gates one commit warden builds, not the push git is
 	// making: it reads no pushed-ref list and never moves a branch.
 	if opts.mergeResult != "" {
@@ -198,7 +210,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		}
 		if gatable, err := pushGatable(strings.NewReader(string(payload))); err == nil && !gatable {
 			_, _ = fmt.Fprintln(stdout, "warden: push advances no branch; nothing to gate.")
-			if existing != nil {
+			if existing != nil && !dry {
 				if err := existing.run(string(payload)); err != nil {
 					return fail(stderr, fmt.Errorf("%w. Nothing was pushed", err))
 				}
@@ -225,6 +237,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 				return fail(stderr, err)
 			}
 			pushTargetBranch, pushTargetTip = branch, head
+			dryRunUnknown(dryErr, stderr)
 		}
 	}
 
@@ -242,7 +255,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// reach the output.
 	// Nor does a run that starts the existing hook: it needs the terminal.
 	if hook == domain.PrePush && isInteractive() && existing == nil && !attestOnly && !opts.publish && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
-		return runWithTUI(ctx, hook, opts.local, stdout, stderr)
+		return runWithTUI(ctx, hook, opts.local, dry, stdout, stderr)
 	}
 
 	svc, err := newService(newTerminalApprover(os.Stdin, stdout))
@@ -252,6 +265,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	svc.SetAttestOnly(attestOnly)
 	svc.SetPublish(opts.publish)
 	svc.SetStartedByGit(startedByGit())
+	svc.SetDryRun(dry)
 	svc.SetProofKey(opts.proofKey, opts.runner)
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
 	if existing != nil && hook == domain.PrePush {
@@ -287,6 +301,9 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		return runPreCommitExit(svc, res, stdout, stderr)
 	default:
 		code := runPrePushExit(res, stdout)
+		if dry && res.Outcome == domain.OutcomePassed {
+			return 0 // git pushes nothing after it
+		}
 		return localExit(ctx, svc.Repo(), head, res, opts.local, code, stdout)
 	}
 }
@@ -434,13 +451,14 @@ func isZeroSHA(s string) bool {
 }
 
 // runWithTUI drives a pre-push run under the live TUI.
-func runWithTUI(ctx context.Context, hook domain.Hook, local bool, stdout, stderr io.Writer) int {
+func runWithTUI(ctx context.Context, hook domain.Hook, local, dry bool, stdout, stderr io.Writer) int {
 	br := tui.NewApprover()
 	svc, err := newService(br)
 	if err != nil {
 		return fail(stderr, err)
 	}
 	svc.SetStartedByGit(startedByGit())
+	svc.SetDryRun(dry)
 	head, _ := svc.Repo().HeadSHA()
 	resolved, err := svc.Explain(hook, "", nil)
 	if err != nil {
@@ -476,6 +494,9 @@ func runWithTUI(ctx context.Context, hook domain.Hook, local bool, stdout, stder
 	// Exit 0 only when git is completing the push itself; otherwise warden
 	// already pushed and must fail the hook so git's stale push is stopped — and
 	// a run stopped by the environment says so in its code (see runPrePushExit).
+	if dry && res.Outcome == domain.OutcomePassed {
+		return 0 // git pushes nothing after it
+	}
 	return localExit(ctx, svc.Repo(), head, res, local, prePushExitCode(res), stdout)
 }
 

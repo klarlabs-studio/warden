@@ -320,6 +320,9 @@ type Settings struct {
 	// StartedByGit says that git started a ByHand gate after all and only the
 	// list of refs is missing. It changes what is said, nothing else.
 	StartedByGit bool
+	// DryRun says that git makes a dry run. The gate is a ByHand one then. It
+	// changes what is said, nothing else.
+	DryRun bool
 	// ByHand marks a pre-push gate git did not start (ADR 0016 §1.4). It checks
 	// HEAD and keeps the signed note in this clone. It moves and pushes no
 	// branch, opens no pull request and posts no status.
@@ -992,7 +995,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	}
 	msg := pushedMessage(finalSHA, seedTip, r.Settings.Remote, branch, gitCompletes, r.Settings.AttestOnly)
 	if r.Settings.ByHand {
-		msg = byHandMessage(finalSHA, provenance == "published", r.Settings.StartedByGit)
+		msg = byHandMessage(finalSHA, provenance == "published", r.byHandStart())
 	}
 	if sum := record.Scope.Summary(); sum != "" {
 		msg += "; scope " + sum

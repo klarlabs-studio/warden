@@ -2181,6 +2181,14 @@ unless the current commit is already on a branch of `origin`: the branch would
 go out without its note. You also see this when there was nothing to push and a
 commit you have not pushed is checked out.
 
+**A dry run publishes nothing.** For `git push --dry-run` warden runs the gate,
+keeps the pass for the real push, and says "dry run: nothing was published". A
+hook kept with `--keep-existing` does not run then. git does not tell a hook
+about a dry run, so warden reads git's own command line. **On Windows it cannot
+yet:** there a dry run publishes the note and the commit, and pushes a branch
+you force. Use `git push --dry-run --no-verify`, which starts no hook. Where the
+command line cannot be read on Linux or macOS, warden says so at the push.
+
 When a step rewrites the commit, the branch stays where it is and no note is
 written; `git push` applies the rewrite. Agents that start the gate through
 `warden axi` or MCP run it by hand too.

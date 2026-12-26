@@ -176,25 +176,28 @@ func (r *Runner) beforeGitsPush(ctx context.Context, commit string) error {
 }
 
 // byHandStart says why a gate published nothing by itself.
-func byHandStart(byGit bool) string {
-	if byGit {
+func (r *Runner) byHandStart() string {
+	switch {
+	case r.Settings.DryRun:
+		return "dry run"
+	case r.Settings.StartedByGit:
 		return "git named no branch"
 	}
 	return "started by hand"
 }
 
 // byHandMessage says what a gate without git's ref list left behind.
-func byHandMessage(sha string, published, byGit bool) string {
+func byHandMessage(sha string, published bool, start string) string {
 	if published {
-		return "gate passed for " + short12(sha) + "; " + byHandStart(byGit) + " (--publish): the note and the commit were published, no branch was pushed"
+		return "gate passed for " + short12(sha) + "; " + start + " (--publish): the note and the commit were published, no branch was pushed"
 	}
-	return "gate passed for " + short12(sha) + "; " + byHandStart(byGit) + ": nothing was published or pushed. git push publishes it"
+	return "gate passed for " + short12(sha) + "; " + start + ": nothing was published or pushed. git push publishes it"
 }
 
 // byHandRewritten ends a gate by hand whose steps rewrote the commit.
 func (r *Runner) byHandRewritten(run *domain.Run, record *domain.RunRecord, checked, head string) (RunResult, error) {
 	msg := fmt.Sprintf("checks passed for %s, which a step made of your %s; %s: the branch stays where it is and no note was written. git push applies the rewrite",
-		short12(checked), short12(head), byHandStart(r.Settings.StartedByGit))
+		short12(checked), short12(head), r.byHandStart())
 	if err := run.MarkPushed(*record, msg); err != nil {
 		return RunResult{}, err
 	}

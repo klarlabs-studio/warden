@@ -113,8 +113,8 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 		return RunResult{}, false
 	}
 	// Only a push git is making: its hook input names the tip. A gate run by
-	// hand is asked to run.
-	if !r.gateReuseAllowed() || r.Settings.ExpectedPushTip == "" {
+	// hand is asked to run, and so is a dry run: reuse publishes.
+	if !r.gateReuseAllowed() || r.Settings.ExpectedPushTip == "" || r.Settings.ByHand {
 		return RunResult{}, false
 	}
 	// Only a push git would complete: warden opening a PR, or a rewrite that

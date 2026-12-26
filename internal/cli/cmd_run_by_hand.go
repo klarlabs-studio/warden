@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -96,4 +97,15 @@ func lostRefs(remote, commit string, pushed, rewritten bool, err error, local bo
 	}
 	return where + ". The push is stopped (exit 4): its commit could go out without a published note. " +
 		"Either there was nothing to push, or the list got lost. " + passRefsOn, exitProvenanceIncomplete
+}
+
+// dryRunUnknown says that a push may be a dry run without warden knowing it.
+// The push goes on as before: stopping it would stop every push where git's
+// process cannot be read. On a system where none can be, the README says so
+// once instead of every push.
+func dryRunUnknown(err error, w io.Writer) {
+	if err == nil || errors.Is(err, errors.ErrUnsupported) {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "warden: cannot see whether this is a dry run (%v). If it is one, warden publishes all the same; `git push --dry-run --no-verify` starts no hook.\n", err)
 }

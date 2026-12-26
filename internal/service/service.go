@@ -390,7 +390,10 @@ func (s *Service) Run(ctx context.Context, hook domain.Hook) (application.RunRes
 	// started by hand, whatever surface it came from: the command line, the
 	// terminal view, axi or MCP.
 	set := &s.runner.Settings
-	set.ByHand = hook == domain.PrePush && set.ExpectedPushTip == "" && !set.AttestOnly && set.Commit == ""
+	if set.DryRun {
+		set.AttestOnly, set.Publish = false, false
+	}
+	set.ByHand = hook == domain.PrePush && !set.AttestOnly && set.Commit == "" && (set.ExpectedPushTip == "" || set.DryRun)
 	history := s.startHistory(hook)
 	res, err := s.runner.Run(ctx, hook)
 	// The result is final here, and the note published: the line can neither
@@ -417,6 +420,10 @@ func (s *Service) SetPublish(v bool) { s.runner.Settings.Publish = v }
 // SetStartedByGit says that git started the next pre-push gate, whether or not
 // its list of refs arrived.
 func (s *Service) SetStartedByGit(v bool) { s.runner.Settings.StartedByGit = v }
+
+// SetDryRun says that git makes a dry run: the next pre-push gate checks and
+// publishes nothing, whatever else is set.
+func (s *Service) SetDryRun(v bool) { s.runner.Settings.DryRun = v }
 
 // SetProofKey sets the proof key the next run records under, and the runner
 // identity a tree scope binds (ADR 0010). Both come from the caller's flags.
