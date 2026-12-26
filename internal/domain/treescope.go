@@ -194,6 +194,9 @@ func (r RunRecord) TreeScopeSigningPayload() ([]byte, error) {
 // carries a valid signature over TreeScopeSigningPayload by the record's own
 // key. It says nothing about whether that key is trusted.
 func (r RunRecord) TreeScopeSigned() bool {
+	if r.Statement != nil {
+		return r.TreeScope != nil && r.VerifySignature() // taken from the statement itself
+	}
 	if r.TreeScope == nil || r.TreeScope.Signature == "" || r.PublicKey == "" || r.Signature == "" {
 		return false
 	}

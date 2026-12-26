@@ -337,7 +337,7 @@ func (s *Service) markPreSpanProvenance(report *domain.AuditReport) {
 			if err != nil || note == nil {
 				continue
 			}
-			preSpan = domain.PredatesSpanRecording(note.WardenVersion)
+			preSpan = note.Statement == nil && domain.PredatesSpanRecording(note.WardenVersion)
 			seenNote = true
 			continue
 		}
@@ -460,8 +460,8 @@ func (s *Service) validatedTrees(anchor domain.TrustAnchor) (index map[string]st
 		if err != nil || rec == nil {
 			continue
 		}
-		if !rec.Attests(c) || !rec.VerifySignature() {
-			continue
+		if !rec.Attests(c) || !rec.VerifySignature() || rec.Statement != nil {
+			continue // a format 2 note is not carried (refuseStatementSource)
 		}
 		tree, err := s.repo.TreeSHA(c)
 		if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/infrastructure/git"
 )
 
 // recheckObstacles judges a rechecked note (ADR 0013 §5): a re-attestation
@@ -136,8 +137,15 @@ func (s *Service) sourceObstacles(target string, rec *domain.RunRecord, trusted 
 	var why []string
 	add := func(format string, args ...any) { why = append(why, fmt.Sprintf(format, args...)) }
 	orig := rec.CarriedOriginal
-	obj, err := s.repo.ReadNoteObject(rec.SourceNote)
+	var obj *git.NoteObject
+	var err error
+	if rec.Statement == nil {
+		obj, err = s.repo.ReadNoteObject(rec.SourceNote)
+	}
 	switch {
+	case rec.Statement != nil:
+		// Format 2 carries the original's signed bytes whole, so there is no
+		// second copy that it could differ from.
 	case err != nil:
 		add("the source note %s cannot be read: %v", shortSHA(rec.SourceNote), err)
 	case obj.HashedID != rec.SourceNote:

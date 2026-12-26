@@ -76,6 +76,10 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "warden: nothing to attest on %s: %s\n", short(res.SHA), domain.DefectNewerFormat)
 		return 1
 	}
+	if res.Record.Statement != nil && *predicate != predicateVSA {
+		_, _ = fmt.Fprintf(stderr, "warden: the note on %s is a signed statement already (format 2): git notes --ref=warden show %s\n", short(res.SHA), short(res.SHA))
+		return 1
+	}
 	if *sign && !res.Validated {
 		_, _ = fmt.Fprintln(stderr, "warden: attest --sign signs only a note that verify accepts:")
 		printVerify(stderr, res, len(trusted) > 0 || len(retiredPins) > 0)

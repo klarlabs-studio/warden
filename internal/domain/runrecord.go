@@ -36,10 +36,13 @@ type RunRecord struct {
 	// NewerFormat marks a note that is not a run record but an envelope a later
 	// warden wrote (see DecodeNote). The other fields are then empty: this
 	// warden cannot read what the note says, only that it is one.
-	NewerFormat   bool   `json:"-"`
-	RunID         string `json:"run_id"`
-	Timestamp     string `json:"timestamp"`
-	WardenVersion string `json:"warden_version"`
+	NewerFormat bool `json:"-"`
+	// Statement is set when the note is in format 2: the other fields are then
+	// taken from it (see decodeStatement), and it is never written as JSON.
+	Statement     *StatementNote `json:"-"`
+	RunID         string         `json:"run_id"`
+	Timestamp     string         `json:"timestamp"`
+	WardenVersion string         `json:"warden_version"`
 	// CommitSHA is the commit this record attests. It is part of the signed
 	// payload, so a signature binds the provenance to exactly one commit — a
 	// signed note cannot be transplanted onto (or replayed against) a different
@@ -291,6 +294,15 @@ func (r RunRecord) SigningPayload() ([]byte, error) {
 // A rechecked note (ADR 0013) names the steps it re-ran.
 func (r RunRecord) IsPlainReattest() bool { return len(r.Rechecked) == 0 }
 
+// Integrity names what holds a sound note together, for people: format 1 links
+// its evidence in a chain, format 2 is one signed statement.
+func (r RunRecord) Integrity() string {
+	if r.Statement != nil {
+		return "signed statement"
+	}
+	return "chain-intact"
+}
+
 // Signed reports whether the record carries a signature.
 func (r RunRecord) Signed() bool { return r.Signature != "" }
 
@@ -310,7 +322,7 @@ func (r RunRecord) BindsTo(sha string) bool {
 // validated; pinning a trusted key (Service.Verify with --key) adds
 // cryptographic trust on top.
 func (r RunRecord) Attests(sha string) bool {
-	return len(r.Evidence) > 0 && r.VerifyChain() && r.BindsTo(sha)
+	return r.AttestDefect(sha) == ""
 }
 
 // Attestation defects, in the order Attests checks them.
@@ -364,6 +376,8 @@ func (r RunRecord) AttestDefect(sha string) string {
 	switch {
 	case r.NewerFormat:
 		return DefectNewerFormat
+	case r.Statement != nil:
+		return r.statementDefect(sha)
 	case len(r.Evidence) == 0:
 		return DefectNoEvidence
 	case !r.VerifyChain():
@@ -407,6 +421,12 @@ func (r RunRecord) NoteDefect(sha string) string {
 // relative to the embedded key; binding that key to a trusted identity is the
 // caller's job (pin the fingerprint — see SignerFingerprint).
 func (r RunRecord) VerifySignature() bool {
+	if n := r.Statement; n != nil {
+		// Over the note's own bytes, and only for the commit and the key they
+		// name: a copy of the record bound to another commit is not signed.
+		return n.Provenance != nil && r.CommitSHA == n.commit && r.PublicKey == n.Provenance.Signer.PublicKey &&
+			n.signedBy(r.Algorithm, r.PublicKey)
+	}
 	if r.Signature == "" || r.PublicKey == "" {
 		return false
 	}
@@ -531,14 +551,15 @@ func (r *RunRecord) SpanBase() string {
 var ErrNewerNote = errors.New("the commit already has a note in a newer format, which this warden keeps; upgrade warden")
 
 // DecodeNote reads the content of a note. A note in a signed envelope
-// (payloadType) is a later format: it decodes to a record marked NewerFormat,
-// which attests nothing.
+// (payloadType) is a format 2 statement, or else of a later format: that
+// decodes to a record marked NewerFormat, which attests nothing. So does a
+// statement until its tree is confirmed (StatementNote.Confirm).
 func DecodeNote(content []byte) (*RunRecord, error) {
 	var envelope struct {
 		PayloadType string `json:"payloadType"`
 	}
 	if err := json.Unmarshal(content, &envelope); err == nil && envelope.PayloadType != "" {
-		return &RunRecord{NewerFormat: true}, nil
+		return decodeStatement(content), nil
 	}
 	var rec RunRecord
 	if err := json.Unmarshal(content, &rec); err != nil {

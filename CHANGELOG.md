@@ -8,11 +8,16 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
-- **The next format of a note is published before anything writes it:** a signed
+- **warden reads the next format of a note, before anything writes it:** a signed
   in-toto statement that can be checked without warden. There is a
   [description](docs/note-format-v2.md) with a JSON Schema, and test vectors for
-  readers in `testdata/statement-v2`. What warden writes and accepts has not
+  readers in `testdata/statement-v2`. `verify`, `doctor` and the other commands
+  accept such a note, and no command replaces one. What warden writes has not
   changed.
+
+  **Upgrade note.** Upgrade every machine and every CI job that verifies notes to
+  this release first. A later release will write the new format, and older
+  versions refuse it.
 - **CI can refuse a branch that drops or softens a step.** The `warden-gate`
   action has the input `require-reference-steps`, and so has the GitLab template,
   together with `reference-branch`. Both are off by default. Without them, CI

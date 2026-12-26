@@ -137,7 +137,7 @@ func (r *Repo) ReadNoteAt(notes, sha string) (obj *NoteObject, blob string, err 
 	if err != nil || !found {
 		return nil, "", err
 	}
-	rec, err := domain.DecodeNote(content)
+	rec, err := r.decodeNote(content)
 	if err != nil {
 		return nil, "", fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
 	}

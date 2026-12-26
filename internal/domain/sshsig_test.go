@@ -19,6 +19,13 @@ import (
 // hand-rolled fixture would only prove warden agrees with warden.
 func sshSigFixture(t *testing.T, payload []byte, namespace string) (pubKey, sig string) {
 	t.Helper()
+	pubKey, sign := sshKeyFixture(t)
+	return pubKey, sign(payload, namespace)
+}
+
+// sshKeyFixture is sshSigFixture for a payload that names its own signer.
+func sshKeyFixture(t *testing.T) (pubKey string, sign func(payload []byte, namespace string) string) {
+	t.Helper()
 	if _, err := exec.LookPath("ssh-keygen"); err != nil {
 		t.Skip("ssh-keygen not available")
 	}
@@ -27,26 +34,30 @@ func sshSigFixture(t *testing.T, payload []byte, namespace string) (pubKey, sig 
 	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "warden-test", "-f", key).CombinedOutput(); err != nil {
 		t.Skipf("ssh-keygen keygen failed: %v %s", err, out)
 	}
-	msg := filepath.Join(dir, "msg")
-	if err := os.WriteFile(msg, payload, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command("ssh-keygen", "-Y", "sign", "-f", key, "-n", namespace, msg).CombinedOutput(); err != nil {
-		t.Skipf("ssh-keygen sign failed: %v %s", err, out)
-	}
-	armored, err := os.ReadFile(msg + ".sig")
-	if err != nil {
-		t.Fatal(err)
-	}
-	block, _ := pem.Decode(armored)
-	if block == nil {
-		t.Fatalf("signature is not PEM-armored:\n%s", armored)
-	}
 	pub, err := os.ReadFile(key + ".pub")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(string(pub)), base64.StdEncoding.EncodeToString(block.Bytes)
+	return strings.TrimSpace(string(pub)), func(payload []byte, namespace string) string {
+		t.Helper()
+		// A new file each time: ssh-keygen keeps an existing .sig, and exits 0.
+		msg := filepath.Join(t.TempDir(), "msg")
+		if err := os.WriteFile(msg, payload, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("ssh-keygen", "-Y", "sign", "-f", key, "-n", namespace, msg).CombinedOutput(); err != nil {
+			t.Skipf("ssh-keygen sign failed: %v %s", err, out)
+		}
+		armored, err := os.ReadFile(msg + ".sig")
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _ := pem.Decode(armored)
+		if block == nil {
+			t.Fatalf("signature is not PEM-armored:\n%s", armored)
+		}
+		return base64.StdEncoding.EncodeToString(block.Bytes)
+	}
 }
 
 // The load-bearing interop test: a signature OpenSSH produced must verify here.

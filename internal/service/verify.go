@@ -314,6 +314,11 @@ func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, tru
 		return false
 	}
 	orig := rec.CarriedOriginal
+	if rec.Statement != nil {
+		// Format 2: decoding took every verdict of the note from the original
+		// (carryOriginal), so there is no outer claim to compare.
+		return s.originalHolds(target, rec, trusted)
+	}
 	// Only relocation and signer metadata may differ from the trusted claim,
 	// plus, on a partial re-attestation (ADR 0011), the verdicts it declines
 	// to carry: exactly those steps leave StepsRun and are named in
@@ -340,6 +345,13 @@ func (s *Service) carriedOriginalHolds(target string, rec *domain.RunRecord, tru
 	if outerErr != nil || originalErr != nil || !bytes.Equal(outerPayload, originalPayload) {
 		return false
 	}
+	return s.originalHolds(target, rec, trusted)
+}
+
+// originalHolds reports whether the original that rec carries is a trusted
+// proof of its own commit, and that commit has target's tree.
+func (s *Service) originalHolds(target string, rec *domain.RunRecord, trusted signerJudge) bool {
+	orig := rec.CarriedOriginal
 	// The carried record must be the real thing: bound to the source commit,
 	// chain intact, signature valid, signer on the roster. Anything less and this
 	// is just a note claiming to quote one.

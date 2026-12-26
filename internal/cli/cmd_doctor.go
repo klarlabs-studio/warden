@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -245,6 +246,7 @@ type commitNoteLabel struct{ glyph, text, markdown string }
 // partition (ADR 0014 §4): a defect, then the signer, then the note's own
 // states. Only a Verified() commit reaches the last case.
 func noteLabel(c *domain.CommitStatus) commitNoteLabel {
+	held := cmp.Or(c.Integrity, "chain-intact")
 	switch {
 	case !c.ChainIntact:
 		// "verified (TAMPERED)" was doubly wrong: it called an unattested
@@ -252,19 +254,19 @@ func noteLabel(c *domain.CommitStatus) commitNoteLabel {
 		return commitNoteLabel{"⚠", noteDefectLabel(c.NoteDefect), "unverified (" + c.NoteDefect + ")"}
 	case c.SignerRefused != "":
 		// Row 3 (ADR 0014): intact, but not evidence under the anchor.
-		return commitNoteLabel{"✗", "chain-intact, NOT ANCHORED: " + c.SignerRefused + " (not verified)",
+		return commitNoteLabel{"✗", held + ", NOT ANCHORED: " + c.SignerRefused + " (not verified)",
 			"unverified (not anchored: " + c.SignerRefused + ")"}
 	case len(c.RecheckRefused) > 0:
 		why := string(domain.ReasonRecheckRefused) + ": " + strings.Join(c.RecheckRefused, "; ") + " (not verified)"
-		return commitNoteLabel{"✗", "chain-intact, " + why, why}
+		return commitNoteLabel{"✗", held + ", " + why, why}
 	case len(c.NotRechecked) > 0:
-		return commitNoteLabel{"~", "chain-intact, NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it",
+		return commitNoteLabel{"~", held + ", NOT RE-CHECKED: " + stepList(c.NotRechecked) + whyList(c.NotRecheckedWhy) + " never ran on this commit; run the gate on it",
 			"re-attested, not re-checked: " + stepList(c.NotRechecked) + " (not verified; run the gate)"}
 	case c.Affected:
-		return commitNoteLabel{"~", "chain-intact, " + c.Scope + ": partial check, not verified",
+		return commitNoteLabel{"~", held + ", " + c.Scope + ": partial check, not verified",
 			"gated, " + c.Scope + " (partial check, not verified)"}
 	default:
-		return commitNoteLabel{"✓", "chain-intact", "verified (chain-intact)"}
+		return commitNoteLabel{"✓", held, "verified (" + held + ")"}
 	}
 }
 
@@ -290,6 +292,9 @@ func noteDefectLabel(defect string) string {
 	case domain.DefectSignatureInvalid:
 		return "SIGNATURE INVALID (note changed after it was signed, or forged)"
 	default:
+		if strings.HasPrefix(defect, domain.DefectStatement) {
+			return "REFUSED (" + defect + ")"
+		}
 		// An unrecognized defect must still read as "do not trust this", never as
 		// a blank that looks like a pass.
 		return "UNVERIFIED"

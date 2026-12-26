@@ -12,6 +12,8 @@ type CommitStatus struct {
 	HasNote bool
 	// ChainIntact reports whether the note's evidence chain verified.
 	ChainIntact bool
+	// Integrity says what holds an intact note together (RunRecord.Integrity).
+	Integrity string `json:"-"`
 	// NoteDefect names WHY a note failed to attest its commit, when one did.
 	// Empty when ChainIntact. See RunRecord.AttestDefect: "TAMPERED" was being
 	// printed for three different failures, two of them innocent.
@@ -234,6 +236,7 @@ func NewCommitStatus(sha, author, date, subject string, note *RunRecord) CommitS
 	// edited after it was signed is a defect, as `warden verify` reads it.
 	cs.NoteDefect = note.NoteDefect(sha)
 	cs.ChainIntact = cs.NoteDefect == ""
+	cs.Integrity = note.Integrity()
 	if !cs.ChainIntact {
 		return cs
 	}
