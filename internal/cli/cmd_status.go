@@ -80,8 +80,8 @@ func cmdStatus(stdout, stderr io.Writer) int {
 	pre, push, err := svc.StepsList()
 	if err == nil {
 		_, _ = fmt.Fprintln(stdout, "\nsteps:")
-		printSteps(stdout, "  pre-commit", pre)
-		printSteps(stdout, "  pre-push", push)
+		printSteps(stdout, "  pre-commit", pre, idleSteps(svc, domain.PreCommit))
+		printSteps(stdout, "  pre-push", push, idleSteps(svc, domain.PrePush))
 		if tip := watchTip(installed, pre, push); tip != "" {
 			_, _ = fmt.Fprintf(stdout, "\n%s\n", tip)
 		}

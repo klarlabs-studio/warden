@@ -862,6 +862,24 @@ declaration order); step `add`/`skip` are unioned. `warden policy explain`
 prints the result — the intended mitigation for a rule that misconfigures the
 gate — including a `schedule:` line that shows exactly which steps run at once.
 
+### A step without a command
+
+`lint` and `test` run the command you set under `commands:`. **Without one the
+step passes and checks nothing.** That is on purpose: a project can start with
+warden before it has written every command. The same holds for `intent`, `review`
+and `document` without an agent or a command.
+
+A run says so (`lint: skipped, no command configured`), and so do `warden status`
+and `warden steps list`:
+
+```
+  lint           (built-in; no command, skipped)
+```
+
+The [profiles](#compliance-profiles) `standard` and `strict` refuse a
+configuration that lacks the command of a step they require. A custom step without
+a command or program, `security-scan` included, always stops the gate.
+
 ### Compliance profiles
 
 `profile: permissive|standard|strict` names a built-in set of defaults and

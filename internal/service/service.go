@@ -445,6 +445,32 @@ func (s *Service) StepsList() (preCommit, prePush []domain.StepName, err error) 
 	return hookSteps(cfg, domain.PreCommit), hookSteps(cfg, domain.PrePush), nil
 }
 
+// IdleSteps names the steps of a hook that pass as skipped because nothing is
+// configured for them to run, each with the reason (#567). It resolves the
+// policy for a change that matches no path rule; an agent step a rule gives an
+// agent says so.
+func (s *Service) IdleSteps(hook domain.Hook) (map[domain.StepName]string, error) {
+	cfg, err := s.Config()
+	if err != nil {
+		return nil, err
+	}
+	resolved := application.EffectivePolicy(cfg, hook, "", domain.DiffStats{})
+	out := map[domain.StepName]string{}
+	for _, step := range hookSteps(cfg, hook) {
+		reason := resolved.NothingToRun(step)
+		if reason == "" {
+			continue
+		}
+		out[step] = reason + ", skipped"
+		for _, r := range cfg.Rules {
+			if step.IsAgentStep() && r.Then.Agent[step] != "" {
+				out[step] = reason + ", skipped unless a rule names one"
+			}
+		}
+	}
+	return out, nil
+}
+
 // hookSteps resolves a hook's configured step list, falling back to the default.
 func hookSteps(cfg domain.Config, hook domain.Hook) []domain.StepName {
 	if cfg.Steps != nil {

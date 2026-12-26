@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -74,7 +75,9 @@ func TestHooks_EnableDisableAndErrors(t *testing.T) {
 
 func TestSteps_ListBuiltinAndCustom(t *testing.T) {
 	dir := gitRepo(t)
-	writeConfig(t, dir, `steps:
+	writeConfig(t, dir, `commands:
+  lint: "true"
+steps:
   pre_commit: [lint]
   pre_push: [review, my-custom-step, lint]
 `)
@@ -92,6 +95,71 @@ func TestSteps_ListBuiltinAndCustom(t *testing.T) {
 	// Bad subcommand → usage, exit 2.
 	if code, _, errb := run("steps", "nope"); code != 2 || !strings.Contains(errb, "usage:") {
 		t.Errorf("steps bad subcommand: code=%d err=%q", code, errb)
+	}
+}
+
+// #567: a step with nothing to run passes as skipped, so status and `steps
+// list` say so instead of listing it like a check that runs.
+func TestSteps_SayWhichStepsHaveNothingToRun(t *testing.T) {
+	dir := gitRepo(t)
+	writeConfig(t, dir, `agent: auto
+commands:
+  lint: ""
+  test: "true"
+  document: "true"
+  per-package: "true"
+steps:
+  pre_commit: [lint, test]
+  pre_push: [rebase, review, document, intent, test, lint, credentials, per-package]
+rules:
+  - match: { paths: ["api/**"] }
+    then:
+      agent: { intent: claude }
+`)
+	want := map[string]string{
+		"rebase": "(built-in)", "test": "(built-in)", "credentials": "(built-in)", "document": "(built-in)", "per-package": "(custom)",
+		"lint":   "(built-in; no command, skipped)",
+		"review": "(built-in; no agent, skipped)",
+		"intent": "(built-in; no agent, skipped unless a rule names one)",
+	}
+	for _, args := range [][]string{{"status"}, {"steps", "list"}} {
+		code, out, errb := run(args...)
+		if code != 0 {
+			t.Fatalf("%v: code=%d err=%q", args, code, errb)
+		}
+		seen := map[string]bool{}
+		for line := range strings.Lines(out) {
+			name, rest, ok := strings.Cut(strings.TrimSpace(line), " ")
+			if label, listed := want[name]; ok && listed {
+				seen[name] = true
+				if got := strings.TrimSpace(rest); got != label {
+					t.Errorf("%v: %s is labeled %q, want %q", args, name, got, label)
+				}
+			}
+		}
+		if len(seen) != len(want) {
+			t.Errorf("%v lists %d of %d steps:\n%s", args, len(seen), len(want), out)
+		}
+	}
+}
+
+// What the label says is what a run does: the labeled steps are the ones a
+// run reports as skipped.
+func TestSteps_TheLabelMatchesARun(t *testing.T) {
+	dir := gitRepo(t)
+	writeConfig(t, dir, "commands:\n  test: \"true\"\nsteps:\n  pre_push: [review, test, lint, credentials]\n")
+	_, listed, _ := run("steps", "list")
+	code, out, errb := run("run", "pre-push", "--local")
+	if code != 0 {
+		t.Fatalf("run: code=%d\n%s%s", code, out, errb)
+	}
+	_, push, _ := strings.Cut(listed, "pre-push:")
+	for _, step := range []string{"review", "test", "lint", "credentials"} {
+		skipped := regexp.MustCompile(`(?m)^\s*` + step + `\b.*skipped`).MatchString(out + errb)
+		labeled := regexp.MustCompile(`(?m)^\s*` + step + `\b.*skipped`).MatchString(push)
+		if skipped != labeled {
+			t.Errorf("%s: a run skipped it: %v, the list says skipped: %v\n%s%s\n%s", step, skipped, labeled, out, errb, push)
+		}
 	}
 }
 

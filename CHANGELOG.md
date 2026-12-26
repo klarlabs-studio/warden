@@ -6,6 +6,13 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **`warden status` and `warden steps list` say which steps have nothing to
+  run** (#567): `lint (built-in; no command, skipped)`. Such a step passes and
+  checks nothing, and both commands listed it like any other step. The README
+  explains it now. What a gate runs has not changed.
+
 ## [0.54.1] - 2026-12-26
 
 v0.54.1 repairs the hooks of a clone that has no warden on `PATH`. They
