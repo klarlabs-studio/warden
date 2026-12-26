@@ -257,6 +257,15 @@ func TestGoldenFleet_RecheckedSquashIsProven(t *testing.T) {
 	if out, code := s.run("verify", "--commit", squash, "--key", fp); code != 0 {
 		t.Fatalf("verify of the rechecked squash: %d\n%s", code, out)
 	}
+	// The target requires lint, which the note carries, and msg, which it re-ran.
+	for _, args := range [][]string{
+		{"verify", "--commit", squash, "--against", squash + "^", "--require-reference-steps", "--key", fp},
+		{"verify", "--range", squash + "^.." + squash, "--require-reference-steps", "--key", fp},
+	} {
+		if out, code := s.run(args...); code != 0 || strings.Contains(out, "did not") {
+			t.Errorf("%v: %d, want the carried step to count\n%s", args, code, out)
+		}
+	}
 	if got := s.classify(); got.Commits != 2 || got.Verified != 2 || got.NotRechecked != 0 {
 		t.Errorf("fleet = %+v: want every commit verified", got)
 	}

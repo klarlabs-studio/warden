@@ -11,6 +11,7 @@ import (
 	"hash"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -348,17 +349,20 @@ func (r *Repo) isOurPreRewriteCommit(branch, sha string) bool {
 
 // WriteNote attaches rec as JSON to commit sha under refs/notes/warden. The -f
 // flag overwrites any prior note so a re-validated commit reflects its latest
-// run (§9). A note in a newer format is kept: domain.ErrNewerNote.
+// run (§9). A note in a newer format than this is kept: domain.ErrNewerNote.
 func (r *Repo) WriteNote(sha string, rec domain.RunRecord) error {
 	return r.writeNoteIn("warden", sha, rec)
 }
 
 func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord) error {
+	if rec.Statement != nil {
+		return errors.New("git: a format 2 note is not written as a run record")
+	}
 	payload, err := json.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("git: marshal run record: %w", err)
 	}
-	if old, _, err := r.readNoteIn("refs/notes/"+ref, sha); err == nil && old != nil && old.Record.NewerFormat {
+	if old, _, err := r.readNoteIn("refs/notes/"+ref, sha); err == nil && old != nil && (old.Record.NewerFormat || old.Record.Statement != nil) {
 		return domain.ErrNewerNote
 	}
 	_, err = r.run("notes", "--ref="+ref, "add", "-f", "-m", string(payload), sha)
@@ -428,11 +432,34 @@ func (r *Repo) readNoteIn(notes, sha string) (obj *NoteObject, blob string, err 
 	if err != nil || !found {
 		return nil, "", err
 	}
-	rec, err := domain.DecodeNote(content)
+	rec, err := r.decodeNote(content)
 	if err != nil {
 		return nil, "", fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
 	}
 	return &NoteObject{Record: rec, HashedID: blobID(format, content)}, blob, nil
+}
+
+// decodeNote decodes a note's bytes. A format 2 note names a tree, and proves
+// nothing until that is compared with the tree git has for the commit it names.
+func (r *Repo) decodeNote(content []byte) (*domain.RunRecord, error) {
+	rec, err := domain.DecodeNote(content)
+	if err != nil || rec.Statement == nil || rec.CommitSHA == "" {
+		return rec, err
+	}
+	for _, one := range []*domain.RunRecord{rec, rec.CarriedOriginal} {
+		if one == nil {
+			continue
+		}
+		tree, err := r.TreeSHA(one.CommitSHA)
+		if err != nil {
+			tree = "" // no such commit here: the note is refused, not trusted
+		}
+		one.Statement.Confirm(tree, time.Now())
+	}
+	if rec.CarriedOriginal != nil {
+		rec.Statement.ConfirmOriginal(rec.CarriedOriginal.Statement)
+	}
+	return rec, nil
 }
 
 // noteContentIn is the bytes of sha's note, verified, with the note object's id
@@ -987,7 +1014,7 @@ func (r *Repo) ReadNoteObject(oid string) (*NoteObject, error) {
 	if hashed != oid {
 		return nil, fmt.Errorf("git: note object %s does not hash to its id: the object store holds the bytes of blob %s under it, so it is refused", oid, hashed)
 	}
-	rec, err := domain.DecodeNote(content)
+	rec, err := r.decodeNote(content)
 	if err != nil {
 		return nil, fmt.Errorf("git: note object %s is not a run record: %w", oid, err)
 	}

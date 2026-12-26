@@ -8,11 +8,16 @@ All notable changes to warden are documented here. The format follows
 
 ### Added
 
-- **The next format of a note is published before anything writes it:** a signed
+- **warden reads the next format of a note, before anything writes it:** a signed
   in-toto statement that can be checked without warden. There is a
   [description](docs/note-format-v2.md) with a JSON Schema, and test vectors for
-  readers in `testdata/statement-v2`. What warden writes and accepts has not
+  readers in `testdata/statement-v2`. `verify`, `doctor` and the other commands
+  accept such a note, and no command replaces one. What warden writes has not
   changed.
+
+  **Upgrade note.** Upgrade every machine and every CI job that verifies notes to
+  this release first. A later release will write the new format, and older
+  versions refuse it.
 - **CI can refuse a branch that drops or softens a step.** The `warden-gate`
   action has the input `require-reference-steps`, and so has the GitLab template,
   together with `reference-branch`. Both are off by default. Without them, CI
@@ -31,6 +36,18 @@ All notable changes to warden are documented here. The format follows
   `--require-reference-steps`. If verify now refuses a change, make the step a
   normal one again, or make it advisory on the target branch first. Without the
   flag, only the text of the report changes.
+
+### Fixed
+
+- **`--require-reference-steps` counts the steps that a note from
+  `reattest --runner` carries.** Such a note lists only the steps it re-ran, so
+  verify named the others as missing although they had passed. A carried step
+  now counts by the outcome it has in the original note, once both notes are
+  verified.
+- **The `warden-gate` action accepts a re-attested squash commit whose source is
+  on no branch.** It fetched only the notes, and such a note counts only while
+  its source commit is there. The action now also fetches
+  `refs/warden/attested/*`, where warden keeps those commits.
 
 ## [0.55.0] - 2026-12-26
 

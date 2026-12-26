@@ -50,7 +50,44 @@ type ReferenceComparison struct {
 // note does not say: it counts as missing, unless the reference has it as
 // advisory too or has nothing to run for it. Apart from that, a note without
 // outcomes is compared by name.
-func CompareToReference(ref ResolvedPolicy, rec RunRecord) ReferenceComparison {
+//
+// carried are the steps that a re-checked note takes from its original (ADR
+// 0013), named by whoever verified both notes. The note itself lists only what
+// it re-ran, so each carried step is judged on the original, by the outcome it
+// has there. A step the note lists itself is judged on the note alone.
+func CompareToReference(ref ResolvedPolicy, rec RunRecord, carried ...StepName) ReferenceComparison {
+	out := compareSteps(ref, rec)
+	if len(carried) == 0 || rec.CarriedOriginal == nil {
+		return out
+	}
+	original := rec.CarriedOriginal
+	there := compareSteps(ref, *original)
+	fromOriginal := func(s StepName) bool {
+		return slices.Contains(carried, s) && slices.Contains(original.StepsRun, s) && !slices.Contains(rec.StepsRun, s)
+	}
+	out.OutcomesRecorded = out.OutcomesRecorded && there.OutcomesRecorded
+	out.Missing = slices.DeleteFunc(out.Missing, func(s StepName) bool {
+		return fromOriginal(s) && !slices.Contains(there.Missing, s)
+	})
+	if len(out.Missing) == 0 {
+		out.Missing = nil
+	}
+	for _, add := range []struct{ to, from *[]StepName }{
+		{&out.ListedButSkipped, &there.ListedButSkipped},
+		{&out.ListedButAdvisory, &there.ListedButAdvisory},
+		{&out.Extra, &there.Extra},
+	} {
+		for _, s := range *add.from {
+			if fromOriginal(s) {
+				*add.to = append(*add.to, s)
+			}
+		}
+	}
+	return out
+}
+
+// compareSteps is CompareToReference for the steps one note lists itself.
+func compareSteps(ref ResolvedPolicy, rec RunRecord) ReferenceComparison {
 	out := ReferenceComparison{OutcomesRecorded: rec.StepOutcomes != nil}
 	for _, s := range ref.Steps {
 		if !slices.Contains(rec.StepsRun, s) {

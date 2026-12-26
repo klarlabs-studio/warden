@@ -34,7 +34,10 @@ should change once, not field by field.
 7. **An advisory step satisfies no requirement,** because it may have failed.
 8. **Test vectors are part of the format.** warden and every other reader run the
    same files.
-9. **Readers first, writers last.** The schema and the vectors come first, then a
+9. **A re-attested note carries its original whole,** one level deep, and lists
+   only what ran again. Nothing is copied out of the original, so nothing can
+   differ from it.
+10. **Readers first, writers last.** The schema and the vectors come first, then a
    warden that accepts format 2, then one that writes it. Format 1 notes stay
    valid and are never rewritten.
 

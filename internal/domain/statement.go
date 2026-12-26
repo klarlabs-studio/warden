@@ -142,6 +142,9 @@ type StatementQuestion struct {
 	Tree   string `json:"tree"`
 	// Keys are the pinned ed25519 public keys, in base64.
 	Keys []string `json:"keys"`
+	// KeyFingerprints are pinned keys by fingerprint: the first 8 bytes of the
+	// SHA-256 of the raw public key, in hex.
+	KeyFingerprints []string `json:"keyFingerprints,omitempty"`
 	// RetiredKeys count only where Covers is true.
 	RetiredKeys []StatementRetiredKey `json:"retiredKeys,omitempty"`
 	// Now and MaxAgeSeconds bound the run's end; zero means no bound on age.
@@ -173,15 +176,19 @@ type StatementRetiredKey struct {
 const StatementClockSkew = 5 * time.Minute
 
 // JudgeStatement reads a format 2 note and answers q. The signature is checked
-// before anything in the payload is read. A nil error means accepted.
+// before anything in the payload is read, except signer.publicKey when the
+// caller pinned a fingerprint. A nil error means accepted.
 func JudgeStatement(note []byte, q StatementQuestion) (*Provenance, error) {
-	payload, err := openEnvelope(note, q)
+	payload, signers, err := openEnvelope(note, q)
 	if err != nil {
 		return nil, err
 	}
 	p, commit, err := readStatement(payload)
 	if err != nil {
 		return nil, err
+	}
+	if p.Signer.Algorithm == "ed25519" && !slices.Contains(signers, p.Signer.PublicKey) {
+		return nil, refused(RefusedSigner, "the signature is not by the key that signer names")
 	}
 	if err := judgeProvenance(p, commit, q); err != nil {
 		return nil, err
@@ -193,66 +200,105 @@ func refused(code, why string, args ...any) error {
 	return &StatementRefusal{Code: code, Why: fmt.Sprintf(why, args...)}
 }
 
-// openEnvelope returns the payload once a key the caller pinned has signed it.
-func openEnvelope(note []byte, q StatementQuestion) ([]byte, error) {
-	if len(note) > MaxStatementSize {
-		return nil, refused(RefusedEnvelope, "the note is larger than %d bytes", MaxStatementSize)
-	}
-	v, err := strictJSON(note)
+// openEnvelope returns the payload once a key the caller pinned has signed it,
+// and the pinned keys that did.
+func openEnvelope(note []byte, q StatementQuestion) (payload []byte, signers []string, err error) {
+	env, err := parseEnvelope(note)
 	if err != nil {
-		return nil, refused(RefusedEnvelope, "%v", err)
+		return nil, nil, err
 	}
-	env, ok := v.(map[string]any)
-	if !ok {
-		return nil, refused(RefusedEnvelope, "the note is not an object")
-	}
-	payloadType, _ := env["payloadType"].(string)
-	encoded, isText := env["payload"].(string)
-	sigs, isList := env["signatures"].([]any)
-	if !isText || !isList || len(env) != 3 {
-		return nil, refused(RefusedEnvelope, "the note is not a DSSE envelope of payloadType, payload and signatures")
-	}
-	if payloadType != StatementPayloadType {
-		return nil, refused(RefusedPayloadType, "payloadType is not %s", StatementPayloadType)
-	}
-	payload, ok := strictBase64(encoded)
-	if !ok {
-		return nil, refused(RefusedEnvelope, "the payload is not standard base64 with padding and without line breaks")
-	}
-	if len(sigs) == 0 {
-		return nil, refused(RefusedUnsigned, "the envelope has no signature")
-	}
-	if slices.ContainsFunc(sigs, func(s any) bool { return !wellFormedSignature(s) }) {
-		return nil, refused(RefusedEnvelope, "a signature entry is not sig, in standard base64, and an optional keyid")
-	}
-	message := StatementPAE(payloadType, payload)
+	message := StatementPAE(StatementPayloadType, env.payload)
 	signedBy := func(key string) bool {
-		for _, s := range sigs {
-			// keyid is only a hint: the key itself decides.
-			entry, _ := s.(map[string]any)
-			sig, _ := entry["sig"].(string)
-			if sig != "" && verifyEd25519Signature(key, sig, message) {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(env.sigs, func(sig string) bool { return verifyEd25519Signature(key, sig, message) })
 	}
-	if slices.ContainsFunc(q.Keys, signedBy) {
-		return payload, nil
+	keys := q.Keys
+	if named := namedSigner(env.payload); slices.Contains(q.KeyFingerprints, KeyFingerprint(named)) && named != "" {
+		keys = append(slices.Clone(keys), named)
 	}
 	retired := false
 	for _, r := range q.RetiredKeys {
-		if signedBy(r.Key) {
-			if r.Covers {
-				return payload, nil
-			}
+		if r.Covers {
+			keys = append(slices.Clone(keys), r.Key)
+		} else if signedBy(r.Key) {
 			retired = true
 		}
 	}
-	if retired {
-		return nil, refused(RefusedRetired, "signed by a retired key, after the last commit it may vouch for")
+	for _, key := range keys {
+		if signedBy(key) {
+			signers = append(signers, key)
+		}
 	}
-	return nil, refused(RefusedSigner, "no signature of a pinned key holds")
+	switch {
+	case len(signers) > 0:
+		return env.payload, signers, nil
+	case retired:
+		return nil, nil, refused(RefusedRetired, "signed by a retired key, after the last commit it may vouch for")
+	}
+	return nil, nil, refused(RefusedSigner, "no signature of a pinned key holds")
+}
+
+// namedSigner is signer.publicKey of a payload nobody has verified yet, or "".
+// It says only which key to try: the caller has pinned its fingerprint, and the
+// signature must still hold.
+func namedSigner(payload []byte) string {
+	v, err := strictJSON(payload)
+	if err != nil {
+		return ""
+	}
+	st, _ := v.(map[string]any)
+	predicate, _ := st["predicate"].(map[string]any)
+	signer, _ := predicate["signer"].(map[string]any)
+	key, _ := signer["publicKey"].(string)
+	return key
+}
+
+// envelope is a DSSE envelope of the statement's type with at least one
+// signature. keyid is left out: it is only a hint, and the key itself decides.
+type envelope struct {
+	payload []byte
+	sigs    []string
+}
+
+// parseEnvelope reads an envelope and checks its form, not its signatures.
+func parseEnvelope(note []byte) (envelope, error) {
+	none := envelope{}
+	if len(note) > MaxStatementSize {
+		return none, refused(RefusedEnvelope, "the note is larger than %d bytes", MaxStatementSize)
+	}
+	v, err := strictJSON(note)
+	if err != nil {
+		return none, refused(RefusedEnvelope, "%v", err)
+	}
+	env, ok := v.(map[string]any)
+	if !ok {
+		return none, refused(RefusedEnvelope, "the note is not an object")
+	}
+	payloadType, _ := env["payloadType"].(string)
+	encoded, isText := env["payload"].(string)
+	entries, isList := env["signatures"].([]any)
+	if !isText || !isList || len(env) != 3 {
+		return none, refused(RefusedEnvelope, "the note is not a DSSE envelope of payloadType, payload and signatures")
+	}
+	if payloadType != StatementPayloadType {
+		return none, refused(RefusedPayloadType, "payloadType is not %s", StatementPayloadType)
+	}
+	payload, ok := strictBase64(encoded)
+	if !ok {
+		return none, refused(RefusedEnvelope, "the payload is not standard base64 with padding and without line breaks")
+	}
+	if len(entries) == 0 {
+		return none, refused(RefusedUnsigned, "the envelope has no signature")
+	}
+	out := envelope{payload: payload}
+	for _, entry := range entries {
+		if !wellFormedSignature(entry) {
+			return none, refused(RefusedEnvelope, "a signature entry is not sig, in standard base64, and an optional keyid")
+		}
+		fields, _ := entry.(map[string]any)
+		sig, _ := fields["sig"].(string)
+		out.sigs = append(out.sigs, sig)
+	}
+	return out, nil
 }
 
 // strictBase64 decodes the standard alphabet with padding and nothing else.

@@ -53,6 +53,7 @@ verify prints the reference it used, as ref and commit, for example `reference: 
 - `cached` and `predicted` outcomes count as run.
 - A step that was **advisory** in the note is **missing**, unless the reference has it as advisory too or has nothing to run for it (amended 2026-12-26, see below). The note's evidence says `unit.advisory` with or without outcomes.
 - A note that records no outcomes is compared by name only, and verify says so: "outcomes not recorded: compared by step name only".
+- A re-checked note (`reattest --runner`, ADR 0013) lists only the steps it re-ran. The steps it **carries** count too, since 0.56.0: only when the whole note holds, with both signatures by the trusted keys, the same tree and the same policy, and each by the outcome it has in the original note. A carried step that was skipped or advisory there is missing. Before 0.56.0 every carried step was named as missing, which was too strict.
 - A step the note ran that the reference does not have is listed for information only (`extra`); where outcomes are recorded, a step the note listed but skipped is not one it ran and is not extra. In `--range` extra steps appear in `--json` only, and each compared commit says in text and JSON whether its outcomes were recorded.
 - A comparison that cannot be made changes no exit code without the flag. The cases: the reference does not resolve, its config does not load, or there is no merge base (a shallow clone, unrelated history). verify prints "no comparison: <reason>"; with `--require-reference-steps` it fails.
 

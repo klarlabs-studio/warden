@@ -178,7 +178,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	if *against != "" && res.Validated {
 		// The commit the verification resolved, not the word the caller gave:
 		// one resolution, compared and printed.
-		cmp, err := svc.ReferenceSteps(*against, res.SHA, res.Record)
+		cmp, err := svc.ReferenceSteps(*against, res.SHA, res.Record, res.Carried...)
 		if err != nil {
 			return fail(stderr, err)
 		}
@@ -416,7 +416,7 @@ func printVerify(w io.Writer, res service.VerifyResult, pinned bool) {
 	if res.Validated {
 		_, _ = fmt.Fprintf(w, "validated %s", short(res.SHA))
 		if res.Record != nil {
-			_, _ = fmt.Fprintf(w, " (%s, %d steps, chain-intact", res.Record.RunID, len(res.Record.StepsRun))
+			_, _ = fmt.Fprintf(w, " (%s, %d steps, %s", res.Record.RunID, len(res.Record.StepsRun), res.Record.Integrity())
 			_, _ = fmt.Fprintf(w, "%s)", signerNote(res))
 			if res.Record.Scope != nil {
 				_, _ = fmt.Fprintf(w, "\n  scope: %s", res.Record.Scope.Summary())

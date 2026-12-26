@@ -104,7 +104,9 @@ Each commit in the range is classified, and the gate fails on the first problem:
   this check still passes.** The log names the step, but nothing turns red. It is
   off by default, because a change that renames or removes a step on purpose then
   has to land on the target branch first. See
-  [ADR 0020](adr/0020-steps-against-the-target-policy.md).
+  [ADR 0020](adr/0020-steps-against-the-target-policy.md). Before 0.56.0 this
+  is too strict after `reattest --runner`: the steps that such a note carries
+  from its original are reported as not run.
 
 ### The committed roster (recommended over passing `key:`)
 
@@ -291,6 +293,10 @@ note dangling over a pruned object. Reattest then finds nothing to copy from and
 the squash commit reads as though it was never gated. `warden reattest --all`
 backfills anchors, in this clone, for notes written before this existed — worth
 running once on an older repository, before its next `gc`.
+
+A re-attested note is refused in a clone that lacks its source commit. The
+`warden-gate`, `warden-doctor` and `warden-reattest` actions fetch these refs. By
+hand: `git fetch --no-tags origin 'refs/warden/attested/*:refs/warden/attested/*'`.
 
 Reach for `--dry-run` first on a trunk. Omitting `--push` is *not* a preview —
 it still writes notes locally, it only declines to publish them. `--dry-run` is

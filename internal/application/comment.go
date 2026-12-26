@@ -60,7 +60,7 @@ func prComment(res RunResult, branch string) string {
 	}
 
 	if rec := res.Record; rec != nil {
-		fmt.Fprintf(&b, "**Provenance:** `%s` · chain-intact", rec.RunID)
+		fmt.Fprintf(&b, "**Provenance:** `%s` · %s", rec.RunID, rec.Integrity())
 		if rec.Signed() {
 			fmt.Fprintf(&b, " · signed by `%s`", rec.SignerFingerprint())
 		} else {

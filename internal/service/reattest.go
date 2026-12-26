@@ -116,6 +116,9 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 	if source == "" {
 		return ReattestResult{Target: target}, nil // fail safe: nothing content-identical is validated
 	}
+	if srcRec.Statement != nil {
+		return refuseStatementSource(target, source), nil
+	}
 
 	// Only the tree-scoped verdicts travel (ADR 0011). The commit-scoped
 	// ones were reached for the source commit, not this one: its message,
@@ -311,6 +314,10 @@ func (s *Service) ReattestPlan(branch string) ([]ReattestResult, error) {
 		if err != nil || source == "" {
 			continue // the sweep would write nothing here
 		}
+		if srcRec.Statement != nil {
+			out = append(out, refuseStatementSource(target, source))
+			continue
+		}
 		uncarried, why := s.notRecheckedWhy(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
 		out = append(out, ReattestResult{Target: target, Source: source, NotRechecked: uncarried, RecheckWhy: why,
 			Refused: len(uncarried) > 0 && s.signer == nil})
@@ -432,6 +439,14 @@ func (s *Service) reattestSourceSet() (domain.TrustAnchor, error) {
 		return domain.TrustAnchor{Source: domain.AnchorPins, Keys: []string{s.signer.Fingerprint()}}, nil
 	}
 	return domain.TrustAnchor{Source: domain.AnchorNone}, nil
+}
+
+// refuseStatementSource is the result for a source whose note is in format 2.
+// Its verdicts cannot be carried in a format 1 note: that would drop the
+// signature they rest on.
+func refuseStatementSource(target, source string) ReattestResult {
+	return ReattestResult{Target: target, Source: source, Refused: true, RecheckWhy: []string{
+		"the note of " + shortSHA(source) + " is in format 2, which this warden reads but does not carry to another commit; run the gate on " + shortSHA(target)}}
 }
 
 // treeEqualSource finds a commit (other than target) whose tree SHA equals

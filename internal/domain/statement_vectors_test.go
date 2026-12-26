@@ -149,9 +149,12 @@ func statementVectors(t *testing.T) map[string]statementVector {
 	}
 	plain := toJSON(t, plainStatement())
 	asked := func(name, description, reason string, change func(*StatementQuestion), key string) {
-		q := vectorQuestion()
+		q, st := vectorQuestion(), plainStatement()
 		change(&q)
-		add(name, description, reason, q, toJSON(t, envelopeOf(plain, signature(plain, key))))
+		_, public := vectorKey(key)
+		predicate(st)["signer"].(object)["publicKey"] = public
+		payload := toJSON(t, st)
+		add(name, description, reason, q, toJSON(t, envelopeOf(payload, signature(payload, key))))
 	}
 	form := func(name, description, reason string, note []byte) {
 		add(name, description, reason, vectorQuestion(), note)
@@ -238,6 +241,17 @@ func statementVectors(t *testing.T) map[string]statementVector {
 	predicate(tampered)["runId"] = "run_2"
 	form("refuse-changed-payload", "the payload is not the one that was signed", RefusedSigner, toJSON(t, envelopeOf(toJSON(t, tampered), pinned)))
 	asked("refuse-unpinned-key", "a valid signature of a key nobody pinned", RefusedSigner, func(*StatementQuestion) {}, "other")
+	_, otherKey := vectorKey("other")
+	named := func(name, description, reason, signedWith string, change func(*StatementQuestion)) {
+		q := vectorQuestion()
+		change(&q)
+		add(name, description, reason, q, toJSON(t, envelopeOf(plain, signature(plain, signedWith))))
+	}
+	named("refuse-signer-names-another-key", "both keys are pinned, but the signature is not by the one that signer names", RefusedSigner, "other",
+		func(q *StatementQuestion) { q.Keys = append(q.Keys, otherKey) })
+	byFingerprint := func(q *StatementQuestion) { q.KeyFingerprints, q.Keys = []string{KeyFingerprint(q.Keys[0])}, nil }
+	named("accept-pinned-fingerprint", "the caller pins a fingerprint; the key that signer names has it, and its signature holds", "", "pinned", byFingerprint)
+	named("refuse-pinned-fingerprint-other-signature", "signer names a key with the pinned fingerprint, but another key signed", RefusedSigner, "other", byFingerprint)
 	form("refuse-borrowed-keyid", "the keyid of a pinned key on another key's signature", RefusedSigner,
 		toJSON(t, envelopeOf(plain, object{"keyid": pinned["keyid"], "sig": signature(plain, "other")["sig"]})))
 	form("refuse-no-signature", "an envelope without signatures", RefusedUnsigned, toJSON(t, envelopeOf(plain)))
@@ -315,7 +329,10 @@ func statementVectors(t *testing.T) map[string]statementVector {
 	})
 	claim("refuse-reattested", "the run was on another commit", RefusedKind, func(st object) {
 		predicate(st)["kind"] = "reattested"
-		predicate(st)["reattested"] = object{"from": hexOf("f")}
+		original := plainStatement()
+		original["subject"].([]any)[0].(object)["digest"] = object{"gitCommit": hexOf("f")}
+		payload := toJSON(t, original)
+		predicate(st)["reattested"] = object{"from": hexOf("f"), "original": envelopeOf(payload, signature(payload, "pinned"))}
 	})
 	claim("refuse-external-as-gate", "kind says gate, and there is an external run", RefusedSchema, set("external", object{"provider": "p", "runId": "1", "repository": "a/b"}))
 	claim("refuse-affected-scope", "only some workspaces were checked", RefusedScope, set("scope", object{"kind": "affected", "workspaces": []any{"apps/web"}}))
