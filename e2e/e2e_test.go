@@ -63,6 +63,11 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(dir)
 		panic("build warden: " + err.Error() + "\n" + string(out))
 	}
+	// Never the developer's own settings: with a pre_push_prefix in them, a
+	// test's push waits in that machine's real queue.
+	if err := os.Setenv("WARDEN_CONFIG_DIR", filepath.Join(dir, "config")); err != nil {
+		panic(err)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir) // os.Exit skips defers, so clean up explicitly
 	os.Exit(code)

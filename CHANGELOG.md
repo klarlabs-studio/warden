@@ -25,6 +25,12 @@ All notable changes to warden are documented here. The format follows
   `config.yaml`. A script that starts `warden run pre-push` gets `75` for a
   cancelled wait, where it got `1` before.
 
+- **`warden init` no longer adds a nox scan by itself.** Where nox was installed,
+  it wrote a `security-scan` step into the new `.warden.yaml`, and the push of
+  everybody without nox then stopped. Now it asks in a terminal, and otherwise
+  prints the lines to add. An existing `.warden.yaml` stays as it is, so a scan
+  you already have keeps running.
+
 - **A gate that passes says which hooks of a hook manager ran and which were
   skipped** (#566), for the steps `warden import` writes: `pre-commit-hooks: the
   tool reports 2 hooks run (…) and 1 skipped (…)`. Before, a skipped hook was

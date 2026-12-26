@@ -246,3 +246,39 @@ func TestStarterAndImportedConfigsHaveNoHooksKey(t *testing.T) {
 		}
 	})
 }
+
+// Init writes a nox scan only when it was asked to, whether nox is installed
+// or not.
+func TestInit_AddsAScanOnlyWhenAsked(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "nox"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, asked := range []bool{false, true} {
+		dir, svc := newRepoSvc(t)
+		pinHooks(t, svc)
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module m\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !svc.CanOfferNoxScan() {
+			t.Fatal("nox is installed and there is no config: init may offer the scan")
+		}
+		if asked {
+			svc.AddNoxScan()
+		}
+		if _, err := svc.Init([]domain.Hook{domain.PrePush}, false); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, ".warden.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(data), "nox scan"); got != asked {
+			t.Errorf("asked %v, scan written %v:\n%s", asked, got, data)
+		}
+		if svc.CanOfferNoxScan() {
+			t.Error("there is a config now, so there is nothing to offer")
+		}
+	}
+}

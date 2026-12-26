@@ -15,7 +15,7 @@ func TestComposeConfig_MonorepoPathScopedAndPrefixed(t *testing.T) {
 		t.Errorf("web lint not path-scoped: %q", got)
 	}
 	if cmds["security-scan"] == "" {
-		t.Error("nox security-scan should be added when hasNox")
+		t.Error("nox security-scan should be added when it is asked for")
 	}
 	// pre_push runs tests + lints + security; pre_commit is lints only.
 	if len(steps["pre_commit"]) != 2 {

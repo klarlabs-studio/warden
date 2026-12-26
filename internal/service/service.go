@@ -54,6 +54,8 @@ type Service struct {
 	hookPin string
 	// keepExisting: see KeepExistingHooks.
 	keepExisting bool
+	// noxScan: see AddNoxScan.
+	noxScan bool
 	// retired are the retired keys single-commit verification accepts within
 	// their bound, set only by WithRetiredKeys for a roster-mode verify
 	// (#497). verify --range never reads them: it takes its own from the
@@ -788,8 +790,8 @@ func (s *Service) writeStarterConfig() (domain.Language, error) {
 	}
 
 	// Detect every ecosystem (a monorepo has several) and compose a lint+test
-	// command per unit, path-scoped, plus a nox security scan when nox is on
-	// PATH. Falls back to empty placeholders for a repo with no recognized
+	// command per unit, path-scoped, plus a nox security scan when the user
+	// asked for one (AddNoxScan). Falls back to empty placeholders for a repo with no recognized
 	// ecosystem.
 	ecos := detect.Ecosystems(s.repo.Dir)
 	var commands map[string]string
@@ -803,7 +805,7 @@ func (s *Service) writeStarterConfig() (domain.Language, error) {
 			domain.PrePush.ConfigKey():   domain.DefaultSteps(domain.PrePush),
 		}
 	} else {
-		commands, stepList = domain.ComposeConfig(ecos, noxAvailable())
+		commands, stepList = domain.ComposeConfig(ecos, s.noxScan)
 	}
 	cfg := domain.Config{
 		Agent:    "auto",
@@ -828,12 +830,21 @@ func primaryLanguage(ecos []domain.Ecosystem) domain.Language {
 	return domain.LangUnknown
 }
 
-// noxAvailable reports whether the nox security scanner is on PATH, so init only
-// wires a security-scan step a user can actually run.
-func noxAvailable() bool {
+// CanOfferNoxScan reports whether init may offer a nox security scan: it is
+// about to write a starter config with commands, and nox is installed here. It
+// is only an offer. The file is shared, and with the step in it everybody who
+// works on the project needs nox.
+func (s *Service) CanOfferNoxScan() bool {
+	if s.configs.Exists() || len(detect.Ecosystems(s.repo.Dir)) == 0 {
+		return false
+	}
 	_, err := exec.LookPath("nox")
 	return err == nil
 }
+
+// AddNoxScan makes Init write a nox security scan into the starter config: the
+// user said yes to it.
+func (s *Service) AddNoxScan() { s.noxScan = true }
 
 // SetPushTarget pins the branch and SHA supplied by Git's pre-push hook.
 func (s *Service) SetPushTarget(branch, tip string) {
