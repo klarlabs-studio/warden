@@ -153,6 +153,13 @@ so a commit made with `--no-verify` is checked there.
 Versions up to 1.8 do not know `--skip-lfs`. The step then fails with `unknown
 flag: --skip-lfs`, before any hook has run: update Lefthook.
 
+**What the note proves about the hooks.** The note names the commit. The commit
+holds the tool's configuration, with the version of each hook, and `.warden.yaml`
+with the command that ran. So a reader can prove which hooks were configured. The
+note does **not** say which of them ran or were skipped, for example because no
+file matched. warden could take that only from the text the tool prints, and a
+hook can print a line that looks the same.
+
 **What warden cannot see:** a hook that runs and checks nothing. The usual case
 is a hook that looks at staged files by itself, such as `gitleaks` or
 `trufflehog` from their own repositories, or a command with `--staged`. It works
