@@ -72,6 +72,10 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "warden: no provenance note on %s — nothing to attest\n", short(res.SHA))
 		return 1
 	}
+	if res.Record.NewerFormat {
+		_, _ = fmt.Fprintf(stderr, "warden: nothing to attest on %s: %s\n", short(res.SHA), domain.DefectNewerFormat)
+		return 1
+	}
 	if *sign && !res.Validated {
 		_, _ = fmt.Fprintln(stderr, "warden: attest --sign signs only a note that verify accepts:")
 		printVerify(stderr, res, len(trusted) > 0 || len(retiredPins) > 0)

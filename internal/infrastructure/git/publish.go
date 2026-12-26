@@ -348,7 +348,7 @@ func (r *Repo) isOurPreRewriteCommit(branch, sha string) bool {
 
 // WriteNote attaches rec as JSON to commit sha under refs/notes/warden. The -f
 // flag overwrites any prior note so a re-validated commit reflects its latest
-// run (§9).
+// run (§9). A note in a newer format is kept: domain.ErrNewerNote.
 func (r *Repo) WriteNote(sha string, rec domain.RunRecord) error {
 	return r.writeNoteIn("warden", sha, rec)
 }
@@ -357,6 +357,9 @@ func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord) error {
 	payload, err := json.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("git: marshal run record: %w", err)
+	}
+	if old, _, err := r.readNoteIn("refs/notes/"+ref, sha); err == nil && old != nil && old.Record.NewerFormat {
+		return domain.ErrNewerNote
 	}
 	_, err = r.run("notes", "--ref="+ref, "add", "-f", "-m", string(payload), sha)
 	return err
@@ -425,11 +428,11 @@ func (r *Repo) readNoteIn(notes, sha string) (obj *NoteObject, blob string, err 
 	if err != nil || !found {
 		return nil, "", err
 	}
-	var rec domain.RunRecord
-	if err := json.Unmarshal(content, &rec); err != nil {
+	rec, err := domain.DecodeNote(content)
+	if err != nil {
 		return nil, "", fmt.Errorf("git: unmarshal run record for %s: %w", sha, err)
 	}
-	return &NoteObject{Record: &rec, HashedID: blobID(format, content)}, blob, nil
+	return &NoteObject{Record: rec, HashedID: blobID(format, content)}, blob, nil
 }
 
 // noteContentIn is the bytes of sha's note, verified, with the note object's id
@@ -984,11 +987,11 @@ func (r *Repo) ReadNoteObject(oid string) (*NoteObject, error) {
 	if hashed != oid {
 		return nil, fmt.Errorf("git: note object %s does not hash to its id: the object store holds the bytes of blob %s under it, so it is refused", oid, hashed)
 	}
-	var rec domain.RunRecord
-	if err := json.Unmarshal(content, &rec); err != nil {
+	rec, err := domain.DecodeNote(content)
+	if err != nil {
 		return nil, fmt.Errorf("git: note object %s is not a run record: %w", oid, err)
 	}
-	return &NoteObject{Record: &rec, HashedID: hashed}, nil
+	return &NoteObject{Record: rec, HashedID: hashed}, nil
 }
 
 // NoteObject is a note object as ReadNoteObject read it.

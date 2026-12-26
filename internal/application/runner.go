@@ -942,9 +942,11 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 			write = r.Git.WriteLocalNote
 		}
 		if noteErr = write(finalSHA, *record); noteErr != nil {
-			noteWriteWarning = "provenance note could NOT be written: " + noteErr.Error() +
-				". This commit carries no provenance and will read as an " +
-				"ungated bypass everywhere — including in the CI gate."
+			noteWriteWarning = "provenance note could NOT be written: " + noteErr.Error()
+			if !errors.Is(noteErr, domain.ErrNewerNote) {
+				noteWriteWarning += ". This commit carries no provenance and will read as an " +
+					"ungated bypass everywhere — including in the CI gate."
+			}
 		} else {
 			provenance = "local"
 			// Anchor before publishing: the note is worthless for re-attestation if

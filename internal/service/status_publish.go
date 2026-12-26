@@ -376,6 +376,8 @@ func (p *statusPublish) judge(rec *domain.RunRecord, opts StatusPublishOptions) 
 		return nil
 	}
 	switch {
+	case rec.NewerFormat:
+		why = append(why, domain.DefectNewerFormat)
 	case !rec.Attests(sha):
 		why = append(why, "the note does not attest "+shortSHA(sha))
 	case v.Signed && !v.SignatureValid:

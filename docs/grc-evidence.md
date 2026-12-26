@@ -38,7 +38,8 @@ is listed with *why*, distinguishing cases that look identical from the outside:
 |---|---|
 | no warden note | Pushed with `--no-verify`, or committed outside warden. A genuine bypass. |
 | never pushed | The pre-push gate was never reachable. Not a bypass — nothing to bypass. |
-| unattributable | Gated by a warden too old to record a push span; a gated intermediate commit and a bypass are indistinguishable, and the information was never written down. |
+| unattributable | The gate after it left no push span that this warden can read: it was too old to record one, or its note is in a newer format. A gated intermediate commit and a bypass are indistinguishable. |
+| note in a newer format | A later warden wrote it. Upgrade warden and make the report again. |
 | note does not attest | A record exists but is unbound, chain-broken, or empty. |
 | signature does not verify | A record exists, but its signature does not verify over it: it was changed after it was signed, or forged. `warden verify` refuses it. |
 | claimed by a span whose note fails | A push record's span claims the commit, but the record does not hold (its signature does not verify), so nothing proves the commit was gated. Listed apart from bypasses because the record claims a gate ran; it cannot prove it. |

@@ -12,11 +12,11 @@ import (
 
 // notedRepo is a repository whose HEAD carries the note of a real gate, and
 // that note.
-func notedRepo(t *testing.T, config string) (svc *service.Service, head string, rec domain.RunRecord) {
+func notedRepo(t *testing.T) (svc *service.Service, head string, rec domain.RunRecord) {
 	t.Helper()
 	t.Setenv("WARDEN_CONFIG_DIR", t.TempDir())
 	dir := gitRepo(t)
-	writeConfig(t, dir, "steps:\n  pre_push: [credentials]\n"+config)
+	writeConfig(t, dir, "steps:\n  pre_push: [credentials]\n")
 	if code, out, errb := run("run", "pre-push", "--attest-only"); code != 0 && code != 4 {
 		t.Fatalf("gate: %d %s %s", code, out, errb)
 	}
@@ -87,7 +87,7 @@ func vsaSaysFailed(t *testing.T) {
 
 func TestAttestSign_SignsOnlyANoteThatVerifyAccepts(t *testing.T) {
 	t.Run("keys", func(t *testing.T) {
-		_, head, rec := notedRepo(t, "")
+		_, head, rec := notedRepo(t)
 		const other = "0123456789abcdef"
 		sameAsVerify(t, true)
 		sameAsVerify(t, true, "--key", rec.SignerFingerprint())
@@ -96,7 +96,7 @@ func TestAttestSign_SignsOnlyANoteThatVerifyAccepts(t *testing.T) {
 		sameAsVerify(t, false, "--retired-key", other+"@"+head)
 	})
 	t.Run("roster", func(t *testing.T) {
-		svc, head, rec := notedRepo(t, "")
+		svc, head, rec := notedRepo(t)
 		dir := svc.Repo().Dir
 		writeConfig(t, dir, "trusted_keys: ["+rec.SignerFingerprint()+"]\n")
 		sameAsVerify(t, true)
@@ -106,7 +106,7 @@ func TestAttestSign_SignsOnlyANoteThatVerifyAccepts(t *testing.T) {
 		sameAsVerify(t, false, "--commit", head)
 	})
 	t.Run("notes", func(t *testing.T) {
-		svc, head, sound := notedRepo(t, "")
+		svc, head, sound := notedRepo(t)
 		for name, tc := range map[string]struct {
 			change   func(*domain.RunRecord)
 			unsigned bool

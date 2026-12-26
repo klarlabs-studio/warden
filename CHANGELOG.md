@@ -31,6 +31,12 @@ All notable changes to warden are documented here. The format follows
   prints the lines to add. An existing `.warden.yaml` stays as it is, so a scan
   you already have keeps running.
 
+- **A note in a newer format is named as one.** A later warden may write its
+  notes as a signed envelope. `verify`, `doctor`, `why`, `audit`, `evidence` and
+  `attest` now say "this note is in a newer format; upgrade warden" instead of
+  calling it empty or bound to another commit. It is still not accepted, and no
+  command replaces it.
+
 - **`warden attest --sign` signs only a note that `verify` accepts** with the same
   `--commit`, `--key`, `--retired-key` and roster. Otherwise it says why and
   exits with 1. Without `--sign` it writes the statement as before.
