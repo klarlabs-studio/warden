@@ -6,6 +6,35 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.54.1] - 2026-12-26
+
+v0.54.1 repairs the hooks of a clone that has no warden on `PATH`. They
+download the release they are pinned to, and since 0.29.1 that download
+ended with a 404 and stopped the commit or push.
+
+**Upgrade notes.** With warden on `PATH`, upgrade as usual. If you come from
+0.53.0 or older, follow the notes of 0.54.0 below, with v0.54.1 in place of
+v0.54.0.
+
+**Without warden on `PATH`, pin the hooks again in each clone.** A hook that is
+already installed keeps the wrong address until then:
+
+```sh
+npx @klarlabs-studio/warden@0.54.1 hooks repin v0.54.1
+```
+
+With warden on `PATH`, `warden hooks repin v0.54.1` does the same, and the next
+gate does it by itself.
+
+### Fixed
+
+- **A hook without warden on `PATH` can download its pinned version again**
+  (#573). The address had one "v" too many. Hooks written by 0.29.1 to 0.54.0
+  are affected; those written by 0.29.0 and earlier are not.
+- **The same download now asks for the right archive on Windows.** It never
+  matched a file of the release there. It needs `unzip`, which Git for Windows
+  brings along. This part is tested with a simulated Windows only.
+
 ## [0.54.0] - 2026-12-26
 
 v0.54.0 fixes a gate that published too much. `warden run pre-push`

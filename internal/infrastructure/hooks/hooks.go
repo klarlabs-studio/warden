@@ -86,8 +86,13 @@ else
     echo "warden: not installed and no pinned release ($_wd_ver); install: npx @klarlabs-studio/warden, or https://github.com/%s" >&2
     exit 1 ;;
   esac
+  _wd_os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  _wd_exe=warden
+  _wd_ext=tar.gz
+  # Git's sh on Windows names itself mingw64_nt-10.0-…; the release has a zip.
+  case "$_wd_os" in mingw*|msys*|cygwin*) _wd_os=windows; _wd_exe=warden.exe; _wd_ext=zip ;; esac
   _wd_bindir="$HOME/.warden/bin/$_wd_ver"
-  _wd_bin="$_wd_bindir/warden"
+  _wd_bin="$_wd_bindir/$_wd_exe"
   _wd_sha_file="$_wd_bindir/warden.sha256"
 
   # Re-verify the cached binary on *every* run against the digest recorded at
@@ -108,11 +113,13 @@ else
       echo "warden: cannot verify the download (need sha256sum or shasum); put warden on PATH instead" >&2
       exit 1
     fi
-    _wd_os=$(uname -s | tr '[:upper:]' '[:lower:]')
     _wd_arch=$(uname -m)
     case "$_wd_arch" in x86_64|amd64) _wd_arch=amd64 ;; aarch64|arm64) _wd_arch=arm64 ;; esac
-    _wd_archive="warden_${_wd_ver}_${_wd_os}_${_wd_arch}.tar.gz"
-    _wd_base="https://github.com/%s/releases/download/v$_wd_ver"
+    # The tag has a leading v, the archive's name has none, and a pin may be
+    # written either way (#573).
+    _wd_num=${_wd_ver#v}
+    _wd_archive="warden_${_wd_num}_${_wd_os}_${_wd_arch}.${_wd_ext}"
+    _wd_base="https://github.com/%s/releases/download/v$_wd_num"
 
     # Private, user-only cache dir (0700): keep other local accounts from
     # planting a binary we would later exec.
@@ -141,10 +148,13 @@ else
 
     # Verified — now (and only now) extract, record the binary's own digest for
     # future re-verification, mark executable, and install into the cache.
-    tar -xzf "$_wd_tmp/$_wd_archive" -C "$_wd_tmp" warden || { echo "warden: extract failed ($_wd_archive)" >&2; exit 1; }
-    _wd_sha256 "$_wd_tmp/warden" > "$_wd_tmp/warden.sha256"
-    chmod +x "$_wd_tmp/warden"
-    mv -f "$_wd_tmp/warden"        "$_wd_bin"
+    case "$_wd_ext" in
+      zip) unzip -q "$_wd_tmp/$_wd_archive" "$_wd_exe" -d "$_wd_tmp" ;;
+      *)   tar -xzf "$_wd_tmp/$_wd_archive" -C "$_wd_tmp" "$_wd_exe" ;;
+    esac || { echo "warden: extract failed ($_wd_archive)" >&2; exit 1; }
+    _wd_sha256 "$_wd_tmp/$_wd_exe" > "$_wd_tmp/warden.sha256"
+    chmod +x "$_wd_tmp/$_wd_exe"
+    mv -f "$_wd_tmp/$_wd_exe"      "$_wd_bin"
     mv -f "$_wd_tmp/warden.sha256" "$_wd_sha_file"
     rm -rf "$_wd_tmp"; trap - EXIT INT TERM
   fi
