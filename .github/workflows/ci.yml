@@ -355,7 +355,8 @@ jobs:
       pull-requests: write
     secrets: inherit
     with:
-      # Runtime tests run on Unix; Windows compilation is checked below.
+      # Runtime tests run on Unix. Windows compilation, and what behaves differently
+      # there, are checked below.
       cross-platform: false
       # Only the protected verifier may supply an exact candidate reuse SHA.
       # A skipped/failed verifier emits nothing and leaves the container running.
@@ -386,8 +387,9 @@ jobs:
           CGO_ENABLED: "0"
         run: go build ./...
 
-  # File locks, renames and open files work differently on Windows, and a
-  # compile does not show it. Not a required check.
+  # File locks, renames, open files and processes work differently on Windows,
+  # and a compile does not show it. The shell that Git for Windows starts for a
+  # hook exists only there (#576). Not a required check.
   windows-test:
     needs: [shadow-plan]
     if: ${{ !cancelled() }}
@@ -403,6 +405,16 @@ jobs:
           go-version-file: go.mod
       - name: Test the build cache
         run: go test -count=1 -v ./internal/infrastructure/buildcache
+      - name: Test how the git push that started a hook is found
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v ./internal/infrastructure/gitpush
+      - name: Try a dry run, a killed push and a push with the real binary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          go build -o "$RUNNER_TEMP/bin/warden.exe" .
+          bash scripts/push-detection-test.sh "$(cygpath -u "$RUNNER_TEMP")/bin/warden.exe"
 
   # warden-specific end-to-end: build the binary and drive the real gate
   # (pre-commit, pre-push self-push + provenance notes, doctor bypass audit)
