@@ -358,6 +358,7 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
   `warden.runnerCommand`. It is read with `git config --local`, never from the
   repository's files. It is one absolute path to a program, without arguments, and
   the program may be in no worktree of the clone: the change a proof is for must
-  not choose the runner it was proven on. What the program reads by itself is not
-  seen. The runner id is a digest of the program's output, asked before and after
+  not choose the runner it was proven on. No link on the way to it may be there
+  either. What the program reads by itself is not seen, and a step that can write
+  `.git/config` is not kept out: it can make git itself start programs. The runner id is a digest of the program's output, asked before and after
   the steps in the worktree they run in. The output itself is not kept or shown.

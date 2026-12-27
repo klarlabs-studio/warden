@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"go.klarlabs.de/warden/internal/infrastructure/git"
@@ -58,26 +59,30 @@ type RunnerCommand struct {
 
 // RunnerAnswer is the last answer of a RunnerCommand: a digest, or why not.
 type RunnerAnswer struct {
-	At       time.Time `json:"at"`
-	Identity string    `json:"identity,omitempty"`
-	Error    string    `json:"error,omitempty"`
+	At time.Time `json:"at"`
+	// Program is a digest of the setting that was asked.
+	Program  string `json:"program"`
+	Identity string `json:"identity,omitempty"`
+	Error    string `json:"error,omitempty"`
 }
 
 // Identity runs the program in dir, a checkout of the commit it is asked about,
 // and returns a digest of its output.
 func (c RunnerCommand) Identity(ctx context.Context, dir string) (string, error) {
-	answer := RunnerAnswer{At: time.Now().UTC().Truncate(time.Second)}
+	answer := RunnerAnswer{At: time.Now().UTC().Truncate(time.Second), Program: digest([]byte(c.Program))}
 	out, err := c.run(ctx, dir)
 	if err != nil {
 		answer.Error = err.Error()
 	} else {
-		answer.Identity = fmt.Sprintf("sha256:%x", sha256.Sum256(out))
+		answer.Identity = digest(out)
 	}
 	if body, merr := json.Marshal(answer); merr == nil && c.GitDir != "" {
 		_ = rootfile.Replace(c.GitDir, "warden", "runner.json", body) // only doctor reads it
 	}
 	return answer.Identity, err
 }
+
+func digest(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
 
 func (c RunnerCommand) run(ctx context.Context, dir string) ([]byte, error) {
 	program, err := c.program()
@@ -111,13 +116,13 @@ func (c RunnerCommand) run(ctx context.Context, dir string) ([]byte, error) {
 }
 
 // program is the file to run, with its links resolved once: what was judged is
-// what runs. Neither it nor the name that leads to it may be in the clone, since
+// what runs. Neither it nor any link on the way to it may be in the clone, since
 // the change a proof is for could then decide what machine it was proven on.
 func (c RunnerCommand) program() (string, error) {
 	if !filepath.IsAbs(c.Program) {
 		return "", ErrRunnerPath
 	}
-	program, err := filepath.EvalSymlinks(c.Program)
+	program, links, err := follow(c.Program)
 	if err != nil {
 		return "", ErrRunnerPath
 	}
@@ -136,11 +141,59 @@ func (c RunnerCommand) program() (string, error) {
 		if err != nil {
 			return "", ErrRunnerWorktrees
 		}
-		if within(filepath.Clean(c.Program), root) || within(program, root) {
+		if slices.ContainsFunc(append(links, program), func(path string) bool { return within(path, root) }) {
 			return "", ErrRunnerInside
 		}
 	}
 	return program, nil
+}
+
+// maxLinks is how many links lead to a program at most.
+const maxLinks = 40
+
+// follow resolves the absolute path as the system does, one link after the
+// other, whether the link is a file or a folder on the way. links are the places
+// of all those links, with the folders before them already resolved.
+func follow(path string) (file string, links []string, err error) {
+	start := func(path string) (top string, rest []string) {
+		volume := filepath.VolumeName(path)
+		return volume + string(filepath.Separator), strings.Split(filepath.ToSlash(path[len(volume):]), "/")
+	}
+	at, rest := start(path)
+	for len(rest) > 0 {
+		var part string
+		part, rest = rest[0], rest[1:]
+		switch part {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		next := filepath.Join(at, part)
+		fi, err := os.Lstat(next)
+		if err != nil {
+			return "", nil, err
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			at = next
+			continue
+		}
+		if links = append(links, next); len(links) > maxLinks {
+			return "", nil, fmt.Errorf("more than %d links", maxLinks)
+		}
+		to, err := os.Readlink(next)
+		if err != nil {
+			return "", nil, err
+		}
+		if !filepath.IsAbs(to) {
+			rest = append(strings.Split(filepath.ToSlash(to), "/"), rest...)
+			continue
+		}
+		top, parts := start(to)
+		at, rest = top, append(parts, rest...)
+	}
+	return at, links, nil
 }
 
 // within reports whether path is below the directory root. It goes by the
@@ -158,12 +211,12 @@ func within(path string, root os.FileInfo) bool {
 
 var runnerDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
-// Last is the answer kept from the last run, if there is one. A step can write
-// that file, so only a digest or one of warden's own reasons is passed on.
+// Last is this program's answer kept from the last run, if there is one. A step
+// can write that file, so only a digest or one of warden's own reasons is passed on.
 func (c RunnerCommand) Last() (RunnerAnswer, bool) {
 	body, err := rootfile.Read(c.GitDir, "warden", "runner.json", runnerStateLimit)
 	var a RunnerAnswer
-	if err != nil || json.Unmarshal(body, &a) != nil {
+	if err != nil || json.Unmarshal(body, &a) != nil || a.Program != digest([]byte(c.Program)) {
 		return RunnerAnswer{}, false
 	}
 	known := slices.ContainsFunc(runnerErrors, func(e error) bool { return e.Error() == a.Error })

@@ -107,6 +107,22 @@ func TestRunnerCommand_KeepsTheDigestOnly(t *testing.T) {
 	}
 }
 
+// An answer belongs to the program that gave it.
+func TestRunnerCommand_LastIsOfTheProgramThatIsSet(t *testing.T) {
+	c := commandIn(t, program(t, t.TempDir(), "echo one"), t.TempDir())
+	if _, err := c.Identity(context.Background(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	other := c
+	other.Program = program(t, t.TempDir(), "echo two")
+	if last, ok := other.Last(); ok {
+		t.Errorf("the answer of another program: %+v", last)
+	}
+	if _, ok := c.Last(); !ok {
+		t.Error("its own answer is gone")
+	}
+}
+
 // A gate's step can write the state file, and doctor prints what is in it.
 func TestRunnerCommand_LastBelievesNoStrangeFile(t *testing.T) {
 	c := commandIn(t, "/x", t.TempDir())
@@ -114,12 +130,13 @@ func TestRunnerCommand_LastBelievesNoStrangeFile(t *testing.T) {
 	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	good := `{"at":"2026-12-27T10:00:00Z","identity":"sha256:` + strings.Repeat("a", 64) + `"}`
+	of := `{"program":"` + digest([]byte(c.Program)) + `",`
+	good := of + `"at":"2026-12-27T10:00:00Z","identity":"sha256:` + strings.Repeat("a", 64) + `"}`
 	for name, body := range map[string]string{
-		"text for an identity": `{"identity":"\u001b[2J all is well"}`,
-		"an error of its own":  `{"error":"all is well"}`,
-		"both":                 `{"identity":"sha256:` + strings.Repeat("a", 64) + `","error":"x"}`,
-		"nothing":              `{}`,
+		"text for an identity": of + `"identity":"\u001b[2J all is well"}`,
+		"an error of its own":  of + `"error":"all is well"}`,
+		"both":                 of + `"identity":"sha256:` + strings.Repeat("a", 64) + `","error":"x"}`,
+		"nothing":              of + `"at":"2026-12-27T10:00:00Z"}`,
 		"too long":             good + strings.Repeat(" ", runnerStateLimit),
 	} {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -151,7 +168,12 @@ func TestRunnerCommand_IsOnePathOutsideTheClone(t *testing.T) {
 	repo, other, bin := t.TempDir(), t.TempDir(), t.TempDir()
 	mine, theirs, linked := program(t, bin, "echo mine"), program(t, repo, "echo theirs"), program(t, other, "echo theirs")
 	in, out, ok := filepath.Join(bin, "in"), filepath.Join(repo, "out"), filepath.Join(bin, "ok")
-	for link, to := range map[string]string{in: theirs, out: mine, ok: mine} {
+	through, dir, loop := filepath.Join(bin, "through"), filepath.Join(bin, "dir"), filepath.Join(bin, "loop")
+	relative := filepath.Join(bin, "relative")
+	for link, to := range map[string]string{
+		in: theirs, out: mine, ok: mine, relative: "ok",
+		through: out, dir: filepath.Join(repo, "outdir"), filepath.Join(repo, "outdir"): bin, loop: loop,
+	} {
 		if err := os.Symlink(to, link); err != nil {
 			t.Fatal(err)
 		}
@@ -166,6 +188,10 @@ func TestRunnerCommand_IsOnePathOutsideTheClone(t *testing.T) {
 	}{
 		"outside":                 {program: mine},
 		"a link outside":          {program: ok},
+		"two links outside":       {program: relative},
+		"out, in and out again":   {program: through, want: ErrRunnerInside},
+		"by a folder's link":      {program: filepath.Join(dir, filepath.Base(mine)), want: ErrRunnerInside},
+		"a link to itself":        {program: loop, want: ErrRunnerPath},
 		"with an argument":        {program: mine + " --all", want: ErrRunnerPath},
 		"an interpreter's script": {program: "/bin/sh " + mine, want: ErrRunnerPath},
 		"a name for PATH":         {program: "in", want: ErrRunnerPath},

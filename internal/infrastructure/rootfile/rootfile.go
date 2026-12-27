@@ -5,12 +5,16 @@
 package rootfile
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 // MakeDir makes the directory dir under root, unless it is there.
@@ -82,8 +86,35 @@ func Read(at, dir, name string, limit int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, limit))
 }
 
+// newSuffix ends the name of a file that Replace is writing.
+const newSuffix = ".new"
+
+// sweepAge is how old such a file is when its writer is surely gone.
+const sweepAge = 24 * time.Hour
+
+// sweep removes what killed writers of dir/name left behind, as far as it can.
+func sweep(root *os.Root, dir, name string) {
+	d, err := root.Open(dir)
+	if err != nil {
+		return
+	}
+	defer func() { _ = d.Close() }()
+	entries, err := d.ReadDir(-1)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), name+".") || !strings.HasSuffix(e.Name(), newSuffix) {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > sweepAge {
+			_ = root.Remove(filepath.Join(dir, e.Name())) // a link is removed, not followed
+		}
+	}
+}
+
 // Replace puts data in place of dir/name under the directory at, in one step: a
-// reader sees the old file or the new one. Of two at once, one may do nothing.
+// reader sees the old file or the new one, and of several writers the last wins.
 func Replace(at, dir, name string, data []byte) error {
 	root, err := os.OpenRoot(at)
 	if err != nil {
@@ -93,10 +124,13 @@ func Replace(at, dir, name string, data []byte) error {
 	if err := MakeDir(root, dir); err != nil {
 		return err
 	}
-	next := filepath.Join(dir, name+".new")
-	if err := root.Remove(next); err != nil && !errors.Is(err, fs.ErrNotExist) { // a link is removed, not followed
+	sweep(root, dir, name)
+	// A name of its own: another gate may be writing the same file.
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
 		return err
 	}
+	next := filepath.Join(dir, name+"."+hex.EncodeToString(random)+newSuffix)
 	f, _, err := Open(root, next, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return err
