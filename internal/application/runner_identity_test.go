@@ -45,7 +45,8 @@ func TestRunner_RunnerSettingRecordsATreeScope(t *testing.T) {
 			r, git, _ := treeRunner(t, treeCfg(tidyCommands, "test", "lint"))
 			git.trees = map[string]string{"sha1": "tree-abc"}
 			r.Settings.RunnerID = ""
-			r.RunnerIdentity = tc.identity
+			at := &depFreeGit{fakeGit: git}
+			r.RunnerIdentity, r.Git = tc.identity, at
 			if tc.prepare != nil {
 				tc.prepare(r)
 			}
@@ -60,10 +61,8 @@ func TestRunner_RunnerSettingRecordsATreeScope(t *testing.T) {
 			if got != tc.runner || !strings.Contains(res.TreeScopeNotice, tc.notice) || tc.notice == "" && res.TreeScopeNotice != "" {
 				t.Errorf("runner %q, notice %q; want %q and %q", got, res.TreeScopeNotice, tc.runner, tc.notice)
 			}
-			for _, dir := range tc.identity.dirs {
-				if dir != git.wt.dir {
-					t.Errorf("asked in %q, not in the gate's worktree", dir)
-				}
+			if len(at.depFreeAt) != tc.identity.asked || len(at.depFreeAt) > 0 && at.depFreeAt[0] != "sha1" {
+				t.Errorf("asked %d times in checkouts made at %v, want one of the commit for each", tc.identity.asked, at.depFreeAt)
 			}
 		})
 	}
@@ -138,7 +137,7 @@ func TestRunner_ExpectRunner(t *testing.T) {
 			git.trees = map[string]string{"sha1": "tree-abc"}
 			r.Settings.RunnerID, r.Settings.ProofKey, r.Settings.ExpectRunner = "", "", "id1"
 			r.Settings.ComposeRecord = func(*domain.RunRecord) error { return nil }
-			r.RunnerIdentity = tc.identity
+			r.RunnerIdentity, r.Git = tc.identity, &depFreeGit{fakeGit: git}
 			_, err := r.Run(context.Background(), domain.PrePush)
 			if tc.want == "" {
 				if err != nil || !git.wroteNote {

@@ -145,7 +145,7 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 	}
 	src = src.Root()
 	// Under the setting this machine has to be the source's runner. It is asked
-	// in the worktree of the re-run, before the steps and after them.
+	// about the target, before the steps and after them.
 	expect := ""
 	if opts.Runner == "" && s.runner.RunnerIdentity != nil && src.TreeScope != nil {
 		expect = src.TreeScope.Fingerprint.Runner

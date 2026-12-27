@@ -1100,7 +1100,8 @@ git config --local warden.runnerCommand "$HOME/bin/print-runner"
 - **The setting is one absolute path to one program,** without arguments. The
   program must not be inside the repository, in any worktree of the clone, nor may
   any link on the way to it: no change may choose its own runner.
-- It runs in a checkout of the commit that is checked, and has 10 seconds.
+- It runs in a checkout of the commit, made for it alone, and has 10 seconds. What it
+  leaves there is gone afterwards.
 - The setting is as safe as the clone's `.git/config`. Whoever can write that file,
   a gate's own step included, can also make git itself start programs.
 - Warden cannot see what your program reads by itself. Do not name one that takes

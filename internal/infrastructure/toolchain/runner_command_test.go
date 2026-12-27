@@ -5,6 +5,7 @@ package toolchain
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,14 @@ import (
 	"testing"
 	"time"
 )
+
+func TestMain(m *testing.M) {
+	if os.Getenv("WARDEN_TEST_PRINT_NAME") != "" {
+		fmt.Println(os.Args[0])
+		return
+	}
+	os.Exit(m.Run())
+}
 
 func program(t *testing.T, dir, script string) string {
 	t.Helper()
@@ -85,6 +94,47 @@ func TestRunnerCommand_SaysWhyThereIsNoIdentity(t *testing.T) {
 				t.Errorf("doctor would show %+v, %v", last, ok)
 			}
 		})
+	}
+}
+
+// A tool can go by the name it is started with, as version managers' shims do.
+func TestRunnerCommand_KeepsTheNameOfALink(t *testing.T) {
+	bin := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(bin, "shim-name")
+	if err := os.Symlink(self, shim); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WARDEN_TEST_PRINT_NAME", "1")
+	id, err := commandIn(t, shim, t.TempDir()).Identity(context.Background(), bin)
+	if want := digest([]byte(shim)); err != nil || id != want {
+		t.Errorf("%s, %v; want the digest %s of its own name", id, err, want)
+	}
+}
+
+// Nothing the program started goes on after its answer.
+func TestRunnerCommand_LeavesNothingRunning(t *testing.T) {
+	bin := t.TempDir()
+	beat := filepath.Join(bin, "beat")
+	c := commandIn(t, program(t, bin, "(while :; do echo x >>'"+beat+"'; sleep 0.05; done) >/dev/null 2>&1 &\nwhile [ ! -s '"+beat+"' ]; do sleep 0.05; done\necho ok"), t.TempDir())
+	if _, err := c.Identity(context.Background(), bin); err != nil {
+		t.Fatal(err)
+	}
+	size := func() int64 {
+		fi, err := os.Stat(beat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.Size()
+	}
+	time.Sleep(200 * time.Millisecond)
+	before := size()
+	time.Sleep(400 * time.Millisecond)
+	if after := size(); after != before {
+		t.Errorf("a child goes on: %d, then %d bytes", before, after)
 	}
 }
 

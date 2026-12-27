@@ -87,12 +87,12 @@ func ComputeFingerprint(resolved domain.ResolvedPolicy, version, runner string, 
 
 // attachTreeScope records and signs the run's tree scope when the caller
 // asked for the tree proof key (ADR 0010), or the user's runner setting did,
-// which is what was asked before the steps in the worktree dir. It returns a notice for the run's
+// which is what was asked before the steps. It returns a notice for the run's
 // output: why no scope was written, or why the one written is not reusable.
 // It never changes the verdict or the record's own signature: a scope that
 // cannot be written costs reuse, never the proof.
-func (r *Runner) attachTreeScope(ctx context.Context, record *domain.RunRecord, resolved domain.ResolvedPolicy, sha, branch string, asked runnerSetting, dir string) (notice string) {
-	runner, why, wanted := r.scopeRunner(ctx, asked, dir)
+func (r *Runner) attachTreeScope(ctx context.Context, record *domain.RunRecord, resolved domain.ResolvedPolicy, sha, branch string, asked runnerSetting) (notice string) {
+	runner, why, wanted := r.scopeRunner(ctx, asked, sha)
 	if !wanted {
 		return ""
 	}

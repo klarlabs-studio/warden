@@ -198,3 +198,21 @@ func TestGoldenFleet_TheProofKeyFlagWinsOnATerminal(t *testing.T) {
 		}
 	}
 }
+
+// The program is asked in a checkout of its own: what it leaves there reaches
+// neither the checks nor the user's files.
+func TestGoldenFleet_TheRunnersProgramTouchesNoCheckedTree(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newSquashRepo(t, "hooks: { pre_push: true }\nsteps: { pre_push: [clean] }\ntrusted_keys: [\"{{KEY}}\"]\n"+
+		"commands:\n  clean: \"test ! -e left-behind && ! grep -q '^# touched' .warden.yaml\"\nrules: []\n")
+	rewrite := s.runnerProgram("unused")
+	rewrite("test -f .warden.yaml || exit 3; echo x > left-behind; echo '# touched' >> .warden.yaml; echo rustc 1.90")
+	s.git("checkout", "-q", "-b", "one")
+	s.git("commit", "--allow-empty", "--no-verify", "-q", "-m", "feat: one")
+	if out, code := s.run("run", "pre-push"); code != 0 || s.scopeOf("HEAD") == "" {
+		t.Errorf("gate: %d\n%s", code, out)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "left-behind")); err == nil {
+		t.Error("the program ran in the user's checkout")
+	}
+}

@@ -25,17 +25,33 @@ type runnerSetting struct {
 	err error
 }
 
-// observeRunner asks the runner setting in dir. It is off without one, and for
-// a run that has no scope of its own to record: a commit hook, a commit named by
-// the caller, or a re-run of some steps, unless that expects a runner.
-func (r *Runner) observeRunner(ctx context.Context, hook domain.Hook, dir string) runnerSetting {
+// observeRunner asks the runner setting about commit. It is off without one, and
+// for a run that has no scope of its own to record: a commit hook, a commit named
+// by the caller, or a re-run of some steps, unless that expects a runner.
+func (r *Runner) observeRunner(ctx context.Context, hook domain.Hook, commit string) runnerSetting {
 	s := r.Settings
 	own := s.Commit == "" && s.ComposeRecord == nil && len(s.OnlySteps) == 0 && s.ProofKey != domain.ProofKeyTree && s.RunnerID == ""
 	if r.RunnerIdentity == nil || hook != domain.PrePush || !own && s.ExpectRunner == "" {
 		return runnerSetting{}
 	}
-	id, err := r.RunnerIdentity.Identity(ctx, dir)
+	id, err := r.askRunner(ctx, commit)
 	return runnerSetting{on: true, id: id, err: err}
+}
+
+// askRunner asks in a checkout of commit made for the question alone. What the
+// program leaves there reaches neither the checks nor the user's files, and the
+// user's checkout can be on another commit, with another toolchain file.
+func (r *Runner) askRunner(ctx context.Context, commit string) (string, error) {
+	git, ok := r.Git.(DependencyFreeGit)
+	if !ok {
+		return "", errors.New("no checkout can be made to ask in")
+	}
+	wt, err := git.SeedDependencyFreeWorktree(domain.PrePush, commit)
+	if err != nil {
+		return "", fmt.Errorf("no checkout to ask in: %w", err)
+	}
+	defer func() { _ = wt.Remove() }()
+	return r.RunnerIdentity.Identity(ctx, wt.Dir())
 }
 
 // expectRunner refuses a run on another runner than the one it has to be on.
@@ -57,7 +73,7 @@ func (r *Runner) expectRunner(now runnerSetting) error {
 // scopeRunner is the runner to record in the tree scope, or why there is none.
 // wanted is false when nobody asked for a scope. The setting is asked again:
 // tools replaced while the checks ran are not the ones that ran them.
-func (r *Runner) scopeRunner(ctx context.Context, before runnerSetting, dir string) (id, why string, wanted bool) {
+func (r *Runner) scopeRunner(ctx context.Context, before runnerSetting, commit string) (id, why string, wanted bool) {
 	if r.Settings.ProofKey == domain.ProofKeyTree {
 		return r.Settings.RunnerID, "", true
 	}
@@ -67,7 +83,7 @@ func (r *Runner) scopeRunner(ctx context.Context, before runnerSetting, dir stri
 	if before.err != nil {
 		return "", runnerSettingName + ": " + before.err.Error(), true
 	}
-	now, err := r.RunnerIdentity.Identity(ctx, dir)
+	now, err := r.askRunner(ctx, commit)
 	switch {
 	case err != nil:
 		return "", runnerSettingName + ": " + err.Error(), true
@@ -85,15 +101,6 @@ func (r *Runner) runnerUnchanged(ctx context.Context, rec *domain.RunRecord, com
 	if rec.TreeScope == nil {
 		return true
 	}
-	git, ok := r.Git.(DependencyFreeGit)
-	if !ok || r.RunnerIdentity == nil {
-		return false
-	}
-	wt, err := git.SeedDependencyFreeWorktree(domain.PrePush, commit)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = wt.Remove() }()
-	now := r.observeRunner(ctx, domain.PrePush, wt.Dir())
+	now := r.observeRunner(ctx, domain.PrePush, commit)
 	return now.on && now.err == nil && now.id == rec.TreeScope.Fingerprint.Runner
 }

@@ -41,3 +41,11 @@ func Isolate(cmd *exec.Cmd) {
 	// after the group was killed.
 	cmd.WaitDelay = killGrace
 }
+
+// EndGroup ends what an isolated cmd left running. Call it right after cmd has
+// ended: until its group is empty, nobody else gets that number.
+func EndGroup(cmd *exec.Cmd) {
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+}

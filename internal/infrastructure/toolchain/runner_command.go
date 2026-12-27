@@ -96,11 +96,13 @@ func (c RunnerCommand) run(ctx context.Context, dir string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, program) //nolint:gosec // the user's own setting, never the repository's
+	cmd.Args[0] = c.Program                  // a tool can go by the name of the link to it
 	cmd.Dir, cmd.Env = dir, git.ScrubHookEnv(os.Environ())
 	stdout := &limited{}
 	cmd.Stdout = stdout
 	proc.Isolate(cmd)
 	err = cmd.Run()
+	proc.EndGroup(cmd)
 	out := bytes.TrimSpace(stdout.Bytes())
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):

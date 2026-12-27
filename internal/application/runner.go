@@ -321,8 +321,8 @@ type Settings struct {
 	// does a record that cannot be signed: an unsigned composed note would
 	// pass an older verifier on Attests alone.
 	ComposeRecord func(*domain.RunRecord) error
-	// ExpectRunner, when set, is what the runner setting has to say in the
-	// run's worktree, before the steps and after them. Otherwise the run is
+	// ExpectRunner, when set, is what the runner setting has to say about the
+	// commit, before the steps and after them. Otherwise the run is
 	// refused and writes nothing.
 	ExpectRunner string
 	// StartedByGit says that git started a ByHand gate after all and only the
@@ -793,7 +793,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	}
 	defer release()
 	// Asked after the wait, which can take long enough for an upgrade.
-	asked := r.observeRunner(ctx, run.Hook(), wt.Dir())
+	asked := r.observeRunner(ctx, run.Hook(), seedTip)
 	if err := r.expectRunner(asked); err != nil {
 		return RunResult{}, err
 	}
@@ -885,7 +885,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		return r.result(run, ""), err
 	}
 	if r.Settings.ExpectRunner != "" {
-		if err := r.expectRunner(r.observeRunner(ctx, run.Hook(), wt.Dir())); err != nil {
+		if err := r.expectRunner(r.observeRunner(ctx, run.Hook(), finalSHA)); err != nil {
 			return r.result(run, ""), fmt.Errorf("after the checks: %w", err)
 		}
 	}
@@ -908,7 +908,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// The tree scope likewise, after the record is signed: it binds a digest
 	// of the record's payload, and it exists only when the caller asked.
 	if shaErr == nil {
-		treeScopeNotice = r.attachTreeScope(ctx, record, resolved, finalSHA, branch, asked, wt.Dir())
+		treeScopeNotice = r.attachTreeScope(ctx, record, resolved, finalSHA, branch, asked)
 	}
 	if reason != "" {
 		// An affected scope was only selected because a signer was available
