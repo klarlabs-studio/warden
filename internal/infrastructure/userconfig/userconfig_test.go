@@ -151,8 +151,8 @@ func TestLoad_RefusesWhatOthersCanWrite(t *testing.T) {
 	}
 
 	// The advice for a symlink, followed to the letter, repairs it: also with
-	// a space in the path and a umask that lets the group write.
-	spaced := filepath.Join(userDir(t), "Application Support")
+	// a space and a quote in the path and a umask that lets the group write.
+	spaced := filepath.Join(userDir(t), "Pat's Application Support")
 	if err := os.Mkdir(spaced, 0o700); err != nil {
 		t.Fatal(err)
 	}

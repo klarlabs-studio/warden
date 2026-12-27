@@ -11,6 +11,7 @@ package userconfig
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -61,11 +62,15 @@ func Load(dir string) (Settings, error) {
 		return Settings{}, refuse(path, err, fixUnreadable)
 	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
-		return Settings{}, refuse(path, fmt.Errorf("%s is a symlink", path),
-			fmt.Sprintf("put a copy in its place: cp '%[1]s' '%[1]s.new' && chmod go-w '%[1]s.new' && mv '%[1]s.new' '%[1]s'", path))
+		fix := fixNoFile
+		if target, err := os.Stat(path); err == nil && target.Mode().IsRegular() {
+			from, to := shellQuote(path), shellQuote(path+".new")
+			fix = fmt.Sprintf("put a copy in its place: cp %[1]s %[2]s && chmod go-w %[2]s && mv %[2]s %[1]s", from, to)
+		}
+		return Settings{}, refuse(path, fmt.Errorf("%s is a symlink", path), fix)
 	}
 	if !fi.Mode().IsRegular() {
-		return Settings{}, refuse(path, fmt.Errorf("%s is not a regular file", path), "put a plain file in its place")
+		return Settings{}, refuse(path, fmt.Errorf("%s is not a regular file", path), fixNoFile)
 	}
 	if fix, err := private(path, fi); err != nil {
 		return Settings{}, refuse(path, err, fix)
@@ -134,6 +139,7 @@ func parse(data []byte) (Settings, error) {
 
 // How to repair a file, for the message that a push stopped.
 const (
+	fixNoFile     = "put a plain file in its place"
 	fixUnreadable = "make the file and its directory readable for you"
 	fixContent    = "write the queue as a list, for example pre_push_prefix: [queue-tool, wait, --], and the exits as numbers, for example pre_push_prefix_cancel_exits: [9]"
 )
@@ -167,9 +173,35 @@ func Fix(err error) string {
 // refuse looks into the file once more, only for whether a queue is at stake.
 // Nothing it says is used: others may have written it.
 func refuse(path string, err error, fix string) error {
-	data, readErr := os.ReadFile(path)
-	return &refusedError{err: err, fix: fix, mayQueue: readErr != nil || namesQueue(string(data))}
+	text, ok := peek(path)
+	return &refusedError{err: err, fix: fix, mayQueue: !ok || namesQueue(text)}
 }
+
+// peekLimit is more than any settings file has.
+const peekLimit = 64 << 10
+
+// peek reads a file that was refused. It reads only a small regular file, since
+// a pipe or a device could keep the push waiting for ever. What the path leads
+// to may change in between, so the open file is looked at too, and opening does
+// not wait.
+func peek(path string) (text string, ok bool) {
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		return "", false
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|openNoWait, 0)
+	if err != nil {
+		return "", false
+	}
+	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return "", false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, peekLimit+1))
+	return string(data), err == nil && len(data) <= peekLimit
+}
+
+// shellQuote makes s one word of a shell command.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // namesQueue reports whether text could mean pre_push_prefix, also misspelled.
 func namesQueue(text string) bool {
