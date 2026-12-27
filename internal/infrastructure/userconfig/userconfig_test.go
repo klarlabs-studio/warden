@@ -54,6 +54,11 @@ func TestLoad_Refuses(t *testing.T) {
 		"an empty program": "pre_push_prefix: [\"\", wait]\n",
 		"an unknown key":   "pre_push_prefx: [queue-tool]\n",
 		"not YAML":         "pre_push_prefix: [\n",
+		"with hyphens":     "pre-push-prefix: [queue-tool]\n",
+		"without pre":      "push_prefix: [queue-tool]\n",
+		"in capitals":      "PrePushPrefix: [queue-tool]\n",
+		"cut short":        "pre_push: [queue-tool]\n",
+		"its last word":    "prefix: [queue-tool]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := userDir(t)
@@ -74,6 +79,8 @@ func TestLoad_IgnoresWhatIsNotAboutTheQueue(t *testing.T) {
 	}{
 		"an unknown key beside a queue":      {"pre_push_prefix: [q, --]\nfuture: 1\n", "future", true},
 		"an unknown key alone":               {"future: {a: b}\n", "future", false},
+		"a key about another prefix":         {"log_prefix: x\n", "log_prefix", false},
+		"another hook's prefix":              {"pre_commit_prefix: [q]\n", "pre_commit_prefix", false},
 		"a wrong history beside a queue":     {"pre_push_prefix: [q, --]\nhistory: maybe\n", "history", true},
 		"a wrong history alone":              {"history: maybe\n", "history", false},
 		"a misspelled list beside the queue": {"pre_push_prefix: [q, --]\npre_push_prefix_cancel_exit: [9]\n", "pre_push_prefix_cancel_exit", true},
@@ -157,7 +164,9 @@ func TestLoad_RefusesWhatOthersCanWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	link = filepath.Join(spaced, FileName)
-	if err := os.Symlink(filepath.Join(dir, FileName), link); err != nil {
+	dotfiles := userDir(t)
+	write(t, dotfiles, "pre_push_prefix: [queue-tool]\n")
+	if err := os.Symlink(filepath.Join(dotfiles, FileName), link); err != nil {
 		t.Fatal(err)
 	}
 	_, err := Load(spaced)

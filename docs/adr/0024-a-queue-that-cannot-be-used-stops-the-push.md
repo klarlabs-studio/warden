@@ -23,7 +23,8 @@ together.
 2. **"May name a queue" is a yes when in doubt.** Only a file that warden can
    read, and that says nothing like `pre_push_prefix`, is a no. For this question
    alone warden reads a file it refused, and only a regular one of at most
-   64 KiB.
+   64 KiB in plain UTF-8. A misspelled `pre_push_prefix` is a yes too; a prefix of
+   something else, such as `log_prefix`, is not.
 3. **A file that names no queue has none to lose.** The gate runs, with a notice.
 4. **An unknown key does not take the queue away.** Warden ignores it and says so:
    a newer warden may know it.
