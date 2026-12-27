@@ -1,6 +1,9 @@
 package service
 
 import (
+	"errors"
+	"slices"
+
 	"go.klarlabs.de/warden/internal/infrastructure/toolchain"
 )
 
@@ -18,8 +21,8 @@ func (s *Service) runnerCommand() (toolchain.RunnerCommand, bool) {
 	return toolchain.RunnerCommand{Program: program, Clone: s.cloneDirs, GitDir: common}, true
 }
 
-// cloneDirs are the git directory and the top levels of all worktrees. This
-// one's is named by itself: git lists a submodule's by its git directory.
+// cloneDirs are the git directory and the top levels of all worktrees. An error
+// means that one of them is not known.
 func (s *Service) cloneDirs() ([]string, error) {
 	common, err := s.repo.CommonDir()
 	if err != nil {
@@ -28,6 +31,20 @@ func (s *Service) cloneDirs() ([]string, error) {
 	tops, err := s.repo.WorktreeTops()
 	if err != nil {
 		return nil, err
+	}
+	main, bare, err := s.repo.ConfiguredWorktree(common)
+	if err != nil {
+		return nil, err
+	}
+	switch own, err := s.repo.GitDir(); {
+	case err != nil:
+		return nil, err
+	case main != "":
+		tops = append(tops, main)
+	case !bare && own != common && slices.Contains(tops, common):
+		// git lists the main worktree by the git directory when that is a
+		// separate one, and nothing records the folder.
+		return nil, errors.New("the folder of the main worktree is not known")
 	}
 	return append(tops, s.repo.Dir, common), nil
 }

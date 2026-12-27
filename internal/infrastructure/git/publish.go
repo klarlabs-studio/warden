@@ -102,6 +102,24 @@ func (r *Repo) WorktreeTops() ([]string, error) {
 	return tops, nil
 }
 
+// ConfiguredWorktree is the main worktree of the git directory common when it is
+// set there, as git does for a submodule, or "". WorktreeTops lists such a
+// worktree by its git directory. bare means that there is no main worktree.
+func (r *Repo) ConfiguredWorktree(common string) (top string, bare bool, err error) {
+	top, err = r.run("--git-dir="+common, "config", "--get", "core.worktree")
+	if exitedWithOne(err) {
+		is, err := r.run("--git-dir="+common, "config", "--type=bool", "--default=false", "--get", "core.bare")
+		return "", is == "true", err
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !filepath.IsAbs(top) {
+		top = filepath.Join(common, top)
+	}
+	return top, false, nil
+}
+
 func samePath(a, b string) bool {
 	ea, errA := filepath.EvalSymlinks(a)
 	eb, errB := filepath.EvalSymlinks(b)
