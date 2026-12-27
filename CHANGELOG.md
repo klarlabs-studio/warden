@@ -6,6 +6,33 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-27
+
+v0.56.1 changes how warden's build cache for Rust is used: by one run at a
+time.
+
+**Upgrade notes.**
+
+1. **If a repository you gate has a `Cargo.toml` at its top, upgrade every
+   machine soon.** Then run `warden hooks repin v0.56.1` in each clone whose
+   hooks are pinned to a version. The
+   [release page](https://github.com/klarlabs-studio/warden/releases/tag/v0.56.1)
+   says why.
+2. **A run can be slower in such a repository:** if you commit while a gate of the
+   same checkout waits or runs, the commit's checks build without the cache, and
+   warden says so.
+
+Everybody else: upgrade as usual. No `.warden.yaml` needs a change, and notes
+stay as they are.
+
+### Fixed
+
+- **One run at a time uses the build cache.** A run takes the cache before it
+  creates its worktree and keeps it until its steps are over. A second run in the
+  same checkout does not wait: it builds without the cache. Linked worktrees have
+  a cache each. On Linux and macOS, the cache also stays taken while a build of a
+  killed run goes on.
+
 ## [0.56.0] - 2026-12-27
 
 v0.56.0 prepares a new format for warden's notes: it reads the format, and
