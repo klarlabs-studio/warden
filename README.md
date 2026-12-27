@@ -1931,7 +1931,9 @@ build caches of a repository together**. After a pre-push gate, and after a chec
 3. the least recently used ones, until the rest is within the bound.
 
 A commit never waits for this: its hook removes nothing. Warden never removes a
-cache that a run is using, and it prints each removal with its size. The next build in that worktree is cold. Nothing else changes.
+cache that a run is using, and it prints each removal with its size. The next
+build in that worktree is cold. Nothing else changes. With only the pre-commit hook
+installed, nothing bounds the cache; `warden clean` removes it.
 
 | Setting | Default | Override |
 |---|---|---|

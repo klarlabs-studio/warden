@@ -22,12 +22,14 @@ to repair each.
   ignores the key and says so.
 - **The build cache limit covers all worktrees of a repository together** (#584).
   Until now each worktree's cache had the 5 GiB limit for itself. After a
-  pre-push gate, warden now removes the caches of worktrees whose folder is gone, then the least
-  recently used ones until the rest fits. It never removes a cache in use, and it
-  prints what it removed and how much. If you use several worktrees of a Rust
-  repository and want to keep all their caches, raise `WARDEN_BUILD_CACHE_MAX`.
-  With a single checkout the limit is as before, except that a commit's hook no
-  longer cleans up, so a commit never waits for it.
+  pre-push gate, warden now removes the caches of worktrees whose folder is gone,
+  then the least recently used ones until the rest fits. It never removes a cache
+  in use, and it prints what it removed and how much. If you use several worktrees
+  of a Rust repository and want to keep all their caches, raise
+  `WARDEN_BUILD_CACHE_MAX`.
+- **A commit's hook no longer cleans up the build cache,** so a commit never waits
+  for it. If you installed only the pre-commit hook, nothing limits the cache any
+  more: run `warden clean` now and then.
 
 ### Fixed
 
