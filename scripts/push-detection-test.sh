@@ -23,8 +23,9 @@ bad=0
 check() { # NAME, and the result of the command before it
   if [ "$2" = 0 ]; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; sed 's/^/      /' "$work/out"; fi
 }
-notes() { git -C "$work/remote.git" for-each-ref --format='%(refname)' refs/notes refs/warden; }
-heads() { git -C "$work/remote.git" for-each-ref --format='%(refname) %(objectname)' refs/heads; }
+# published is all that the remote has. Each check compares with the moment just
+# before it, so one failure does not cause the next.
+published() { git -C "$work/remote.git" for-each-ref --format='%(refname) %(objectname)'; }
 
 git init -q --bare "$work/remote.git"
 git init -q "$work/repo"
@@ -44,17 +45,18 @@ git push -q --no-verify origin main
 git switch -q -c topic
 git commit -q --no-verify --allow-empty -m b
 
-before=$(heads)
+before=$(published)
 git push --dry-run origin topic > "$work/out" 2>&1
 check "a dry run whose checks pass succeeds" $?
 grep -q "dry run: nothing was published" "$work/out"
 check "warden says that it is a dry run" $?
-[ -z "$(notes)" ] && [ "$(heads)" = "$before" ]
+[ "$(published)" = "$before" ]
 check "a dry run publishes nothing" $?
 
 git commit -q --no-verify --allow-empty -m c
 rm -f "$work/at"
 touch "$work/slow"
+before=$(published)
 git push origin topic > "$work/out" 2>&1 &
 push=$!
 for _ in $(seq 300); do [ -e "$work/at" ] && break; sleep 0.1; done
@@ -64,12 +66,16 @@ for _ in $(seq 100); do grep -q "is gone" "$work/out" && break; sleep 0.1; done
 grep -q "git push that started this gate is gone" "$work/out"
 check "a gate whose git push was killed stops and says why" $?
 rm -f "$work/slow"
-sleep 2 # time for a gate that did go on to publish
-[ -z "$(notes)" ] && [ "$(heads)" = "$before" ]
+# Time for a gate that went on to publish: little for one that said it stopped.
+if grep -q "is gone" "$work/out"; then wait_for=20; else wait_for=300; fi
+for _ in $(seq $wait_for); do [ "$(published)" = "$before" ] || break; sleep 0.1; done
+[ "$(published)" = "$before" ]
 check "a killed push publishes nothing" $?
 
 git push origin topic > "$work/out" 2>&1
-[ -n "$(notes)" ] && [ "$(heads)" != "$before" ]
+head=$(git rev-parse HEAD)
+[ "$(git -C "$work/remote.git" rev-parse refs/heads/topic)" = "$head" ] &&
+  git -C "$work/remote.git" notes --ref=warden show "$head" > "$work/note" 2>&1
 check "a plain push publishes the commit and its note" $?
 
 exit $bad

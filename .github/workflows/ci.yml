@@ -408,6 +408,30 @@ jobs:
       - name: Test how the git push that started a hook is found
         if: ${{ !cancelled() }}
         run: go test -count=1 -v ./internal/infrastructure/gitpush
+      # The control: warden 0.56.1 cannot see its git push on Windows. If the
+      # script did not catch that, a green step after it would prove nothing.
+      - name: The script fails with a warden that has the bug
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SHA256: 1eb1bd323625b983668c5fd6150a917be90c6dfb9b34b04c0d1c50884c6156ff
+        run: |
+          mkdir "$RUNNER_TEMP/old" && cd "$RUNNER_TEMP/old"
+          curl -fsSL --retry 3 -o warden.zip https://github.com/klarlabs-studio/warden/releases/download/v0.56.1/warden_0.56.1_windows_amd64.zip
+          echo "$SHA256  warden.zip" | sha256sum -c -
+          unzip -q warden.zip warden.exe
+          cd "$GITHUB_WORKSPACE"
+          bash scripts/push-detection-test.sh "$(cygpath -u "$RUNNER_TEMP")/old/warden.exe" > "$RUNNER_TEMP/control" 2>&1 || true
+          cat "$RUNNER_TEMP/control"
+          diff - <(grep -E '^(ok|FAIL) ' "$RUNNER_TEMP/control") <<'EXPECTED'
+          ok    warden init
+          ok    a dry run whose checks pass succeeds
+          FAIL  warden says that it is a dry run
+          FAIL  a dry run publishes nothing
+          FAIL  a gate whose git push was killed stops and says why
+          FAIL  a killed push publishes nothing
+          ok    a plain push publishes the commit and its note
+          EXPECTED
       - name: Try a dry run, a killed push and a push with the real binary
         if: ${{ !cancelled() }}
         shell: bash
