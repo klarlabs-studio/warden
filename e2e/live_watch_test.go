@@ -212,7 +212,7 @@ func TestGoldenFleet_LiveContainerWatchCommitDuringACheck(t *testing.T) {
 		return ok && s.Status == domain.FeedbackStepRunning && d.Snapshot.Tree == want
 	})
 	g.git("add", "sample", "untracked")
-	if msg, code := gitTryAt(g.dir, "commit", "--no-verify", "-m", "commit while the live watcher checks"); code != 0 {
+	if msg, code := gitTryAt(t, g.dir, "commit", "--no-verify", "-m", "commit while the live watcher checks"); code != 0 {
 		t.Fatalf("commit during a live check: %d %s\nwatcher:\n%s", code, msg, out.String())
 	}
 	head := gitAt(t, g.dir, "rev-parse", "HEAD")
