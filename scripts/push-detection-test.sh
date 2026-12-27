@@ -60,7 +60,13 @@ before=$(published)
 git push origin topic > "$work/out" 2>&1 &
 push=$!
 for _ in $(seq 300); do [ -e "$work/at" ] && break; sleep 0.1; done
-kill -9 "$push"
+# Only git goes, as when somebody ends that process. In Git for Windows' bash
+# kill also ends what git started, and no gate would be left to say anything.
+if [ -r "/proc/$push/winpid" ]; then
+  taskkill //F //PID "$(cat "/proc/$push/winpid")" > /dev/null
+else
+  kill -9 "$push"
+fi
 wait "$push" 2> /dev/null
 for _ in $(seq 100); do grep -q "is gone" "$work/out" && break; sleep 0.1; done
 grep -q "git push that started this gate is gone" "$work/out"

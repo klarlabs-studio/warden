@@ -419,7 +419,7 @@ jobs:
           mkdir "$RUNNER_TEMP/old" && cd "$RUNNER_TEMP/old"
           curl -fsSL --retry 3 -o warden.zip https://github.com/klarlabs-studio/warden/releases/download/v0.56.1/warden_0.56.1_windows_amd64.zip
           echo "$SHA256  warden.zip" | sha256sum -c -
-          unzip -q warden.zip warden.exe
+          /c/Windows/System32/tar.exe -xf warden.zip warden.exe # Git's bash has no unzip
           cd "$GITHUB_WORKSPACE"
           bash scripts/push-detection-test.sh "$(cygpath -u "$RUNNER_TEMP")/old/warden.exe" > "$RUNNER_TEMP/control" 2>&1 || true
           cat "$RUNNER_TEMP/control"
