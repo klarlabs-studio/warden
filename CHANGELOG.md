@@ -6,6 +6,20 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`warden clean --all` removes the build caches of every worktree of a repository**
+  (#584), and leaves one that a run is using. With `--dry-run` it lists them with
+  size, last use and worktree. `warden status` shows their total size.
+
+### Fixed
+
+- **`warden report` covers all worktrees of a clone, and all waiting** (#589). Each
+  linked worktree had a history of its own, which was lost with the worktree. New
+  lines go to one file for the clone, and the old files are still read. A run that
+  was stopped now records how long it had waited for its `pre_push_prefix`.
+  `warden clean` removes the history of the whole clone.
+
 ## [0.57.0] - 2026-12-27
 
 v0.57.0 lets a clone carry the result of a pull request over to its merge commit,
@@ -37,10 +51,6 @@ as they are.
   `warden reattest` without `--runner` uses the same identity. So a merge commit
   can take over the result of its pull request, and only the steps that depend on
   the commit run again. Off by default; the hook does not change.
-
-- **`warden clean --all` removes the build caches of every worktree of a repository**
-  (#584), and leaves one that a run is using. With `--dry-run` it lists them with
-  size, last use and worktree. `warden status` shows their total size.
 
 ### Changed
 
@@ -76,11 +86,6 @@ as they are.
   clone now takes the remote's note, if a trusted key signed it and it proves the
   commit, and names the note it replaced. Two gates of the same commit are still
   reported as a conflict.
-- **`warden report` covers all worktrees of a clone, and all waiting** (#589). Each
-  linked worktree had a history of its own, which was lost with the worktree. New
-  lines go to one file for the clone, and the old files are still read. A run that
-  was stopped now records how long it had waited for its `pre_push_prefix`.
-  `warden clean` removes the history of the whole clone.
 - `warden reattest --push` said "and pushed" also when its note had not reached the
   remote. It now says so and exits with `1`.
 
