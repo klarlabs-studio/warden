@@ -144,6 +144,13 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 		return refused
 	}
 	src = src.Root()
+	// Under the setting this machine has to be the source's runner. It is asked
+	// in the worktree of the re-run, before the steps and after them.
+	expect := ""
+	if opts.Runner == "" && s.runner.RunnerIdentity != nil && src.TreeScope != nil {
+		expect = src.TreeScope.Fingerprint.Runner
+		opts.Runner = expect
+	}
 	plan, why := s.planRecheck(target, source, src, opts.Runner)
 	if len(why) > 0 {
 		return refuse(why...), nil
@@ -155,7 +162,7 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 	st := &s.runner.Settings
 	st.AttestOnly, st.Commit = true, target
 	st.OnlySteps, st.DiffBase, st.PolicyBranch = plan.steps, plan.base, plan.branch
-	st.ProofKey, st.RunnerID = "", ""
+	st.ProofKey, st.RunnerID, st.ExpectRunner = "", "", expect
 	st.ExpectedPushBranch, st.ExpectedPushTip = "", ""
 	st.KeepNoteLocal = !opts.Push
 	st.ComposeRecord = func(rec *domain.RunRecord) error {

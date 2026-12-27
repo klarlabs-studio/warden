@@ -19,6 +19,7 @@ import (
 
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/infrastructure/filelock"
+	"go.klarlabs.de/warden/internal/infrastructure/rootfile"
 )
 
 const (
@@ -54,13 +55,13 @@ func Append(gitDir string, e *domain.HistoryEntry) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	if err := makeDir(root); err != nil {
+	if err := rootfile.MakeDir(root, dir); err != nil {
 		return err
 	}
 	locked, release := tryLock(root)
 	defer release()
 
-	f, size, err := open(root, file, os.O_RDWR|os.O_APPEND|os.O_CREATE)
+	f, size, err := rootfile.Open(root, file, os.O_RDWR|os.O_APPEND|os.O_CREATE)
 	if err != nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func Read(gitDir string) (entries []domain.HistoryEntry, unread int, err error) 
 		return nil, 0, err
 	}
 	defer func() { _ = root.Close() }()
-	f, _, err := open(root, file, os.O_RDONLY)
+	f, _, err := rootfile.Open(root, file, os.O_RDONLY)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, nil
 	}
@@ -143,52 +144,8 @@ func Clean(gitDir string) (bool, error) {
 	return err == nil, err
 }
 
-func makeDir(root *os.Root) error {
-	fi, err := root.Lstat(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if err := root.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-			return err
-		}
-		return nil
-	case err != nil:
-		return err
-	case !fi.IsDir():
-		return fmt.Errorf("%s is not a directory", dir)
-	}
-	return nil
-}
-
-// open opens a regular file, or makes one, and returns its size.
-func open(root *os.Root, name string, flag int) (*os.File, int64, error) {
-	fi, err := root.Lstat(name)
-	if err == nil && !fi.Mode().IsRegular() {
-		return nil, 0, fmt.Errorf("%s is not a regular file", name)
-	}
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, err
-	}
-	f, err := root.OpenFile(name, flag, 0o600)
-	// macOS can answer "no such file" to one of several processes that create
-	// the same file at the same moment. It is there on the next try.
-	for i := 0; i < 5 && flag&os.O_CREATE != 0 && errors.Is(err, fs.ErrNotExist); i++ {
-		f, err = root.OpenFile(name, flag, 0o600)
-	}
-	if err != nil {
-		return nil, 0, err
-	}
-	if fi, err = f.Stat(); err == nil && !fi.Mode().IsRegular() {
-		err = fmt.Errorf("%s is not a regular file", name)
-	}
-	if err != nil {
-		_ = f.Close()
-		return nil, 0, err
-	}
-	return f, fi.Size(), nil
-}
-
 func tryLock(root *os.Root) (locked bool, release func()) {
-	f, _, err := open(root, lockFile, os.O_RDWR|os.O_CREATE)
+	f, _, err := rootfile.Open(root, lockFile, os.O_RDWR|os.O_CREATE)
 	if err != nil {
 		return false, func() {}
 	}

@@ -86,6 +86,22 @@ func (r *Repo) checkedOutElsewhere(ref string) (string, error) {
 	return "", nil
 }
 
+// WorktreeTops are the top levels of the clone's worktrees, those whose folder
+// is gone included.
+func (r *Repo) WorktreeTops() ([]string, error) {
+	list, err := r.run("worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var tops []string
+	for line := range strings.SplitSeq(list, "\x00") {
+		if top, ok := strings.CutPrefix(line, "worktree "); ok {
+			tops = append(tops, top)
+		}
+	}
+	return tops, nil
+}
+
 func samePath(a, b string) bool {
 	ea, errA := filepath.EvalSymlinks(a)
 	eb, errB := filepath.EvalSymlinks(b)

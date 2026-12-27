@@ -160,7 +160,10 @@ stops there: the push further up is that gate's.
   `--keep-existing` does not run: it may upload.
 - **The command line cannot be read, or no `git push` is found:** the push goes
   on as before, and a line says that warden cannot see whether it is a dry
-  run. Stopping it instead would stop every push on such a machine.
+  run. Stopping it instead would stop every push on such a machine. The note is
+  published too: it is a true proof of a commit that passed its checks, so a dry
+  run that publishes it early harms nothing, while a note kept back would stop
+  honest pushes at the merge.
 - **Windows** (since 0.57): the same. A program that Git's shell runs by `exec` gets
   a new process there and the old one ends, so the walk to git meets processes
   that have ended. One that somebody still holds a handle to names its parent, and
@@ -324,3 +327,8 @@ reuse of this machine's own fresh pass, never of a note.
     signature), not whatever note is read back.
   - **Which destination.** A digest of every URL git pushes to for the
     remote, not only the remote's name (§1.1).
+- 2026-12-27: With the `warden.runnerCommand` setting (ADR 0010), a plain push
+  records a tree scope and may still be reused. A note with a scope is reused only
+  if the setting is still there and the program prints for that commit what it
+  printed for that gate. An explicit
+  `--proof-key tree` or runner id still gets no reuse.

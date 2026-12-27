@@ -12,6 +12,16 @@ notice, now stops. Two cases may surprise you: the file is a symlink, as dotfile
 managers make it, or its directory is writable by your group. The message says how
 to repair each.
 
+### Added
+
+- **A tree scope for every push of a clone.** Set `warden.runnerCommand` in the
+  clone's own git config to the absolute path of a program, outside the repository,
+  that prints the versions your checks depend on. Warden keeps and shows only a
+  digest of them. Each gate then records a tree scope, as with `--proof-key tree --runner`, and
+  `warden reattest` without `--runner` uses the same identity. So a merge commit
+  can take over the result of its pull request, and only the steps that depend on
+  the commit run again. Off by default; the hook does not change.
+
 ### Changed
 
 - **A queue that cannot be used stops the push** (#577). If warden cannot use your
@@ -37,7 +47,6 @@ to repair each.
   (#576). `git push --dry-run` published the commit and its note there, and a gate
   went on after its `git push` was killed. Warden now finds that `git push` on
   Windows too. Where it cannot, it says so at the push.
-
 - **Gates that end at the same moment keep all their notes** (#588). If two gates
   of one clone, its linked worktrees included, wrote their notes at the same time,
   one of them could be lost without an error, and its commit had to be gated again.

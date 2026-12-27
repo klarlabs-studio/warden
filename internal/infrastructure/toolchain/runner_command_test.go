@@ -1,0 +1,207 @@
+//go:build unix
+
+package toolchain
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func program(t *testing.T, dir, script string) string {
+	t.Helper()
+	path := filepath.Join(dir, "runner id")                                              // one path, whatever is in it
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil { //nolint:gosec // a program
+		t.Fatal(err)
+	}
+	return path
+}
+
+// commandIn is a RunnerCommand of a clone with these directories.
+func commandIn(t *testing.T, path string, dirs ...string) RunnerCommand {
+	t.Helper()
+	return RunnerCommand{Program: path, GitDir: t.TempDir(), Clone: func() ([]string, error) { return dirs, nil }}
+}
+
+func TestRunnerCommand_IdentifiesByOutput(t *testing.T) {
+	repo, bin := t.TempDir(), t.TempDir()
+	ask := func(script string) string {
+		t.Helper()
+		id, err := commandIn(t, program(t, bin, script), repo).Identity(context.Background(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	one := ask("echo rustc 1.90")
+	if one != ask("printf 'rustc 1.90\\n\\n'") || one == ask("echo rustc 1.91") {
+		t.Error("the identity must follow the output, less the space around it")
+	}
+	// It runs in the checkout, where rustup and others look for a version.
+	top, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ask("pwd -P") != ask("echo "+top) {
+		t.Error("the program did not run in the checkout")
+	}
+	if ask(`echo "$#"`) != ask("echo 0") {
+		t.Error("the program got arguments")
+	}
+}
+
+func TestRunnerCommand_SaysWhyThereIsNoIdentity(t *testing.T) {
+	bin := t.TempDir()
+	const secret = "token-1234"
+	for name, tc := range map[string]struct {
+		script string
+		want   error
+	}{
+		"fails":               {"echo " + secret + "; echo " + secret + " >&2; exit 3", ErrRunnerFailed},
+		"prints nothing":      {"echo; echo " + secret + " >&2", ErrRunnerSilent},
+		"prints too much":     {"head -c 70000 /dev/zero", ErrRunnerTooMuch},
+		"hangs, with a child": {"echo " + secret + "; sleep 60 & sleep 60", ErrRunnerTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := commandIn(t, program(t, bin, tc.script), t.TempDir())
+			c.Timeout = 5 * time.Second
+			if errors.Is(tc.want, ErrRunnerTimeout) {
+				c.Timeout = 300 * time.Millisecond
+			}
+			start := time.Now()
+			id, err := c.Identity(context.Background(), bin)
+			if !errors.Is(err, tc.want) || id != "" || strings.Contains(err.Error(), secret) {
+				t.Errorf("%q, %v; want no identity and %q", id, err, tc.want)
+			}
+			if took := time.Since(start); took > 20*time.Second {
+				t.Errorf("it took %s", took)
+			}
+			if last, ok := c.Last(); !ok || last.Error != tc.want.Error() || last.Identity != "" {
+				t.Errorf("doctor would show %+v, %v", last, ok)
+			}
+		})
+	}
+}
+
+// Its words can hold a secret, so only their digest is kept.
+func TestRunnerCommand_KeepsTheDigestOnly(t *testing.T) {
+	c := commandIn(t, program(t, t.TempDir(), "echo token-1234"), t.TempDir())
+	if _, ok := c.Last(); ok {
+		t.Error("an answer before the first question")
+	}
+	id, err := c.Identity(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last, ok := c.Last(); !ok || last.Identity != id || last.At.IsZero() {
+		t.Errorf("last %+v, %v; want %s", last, ok, id)
+	}
+	kept, err := os.ReadFile(filepath.Join(c.GitDir, "warden", "runner.json"))
+	if err != nil || strings.Contains(string(kept), "token") {
+		t.Errorf("kept %s (%v)", kept, err)
+	}
+}
+
+// A gate's step can write the state file, and doctor prints what is in it.
+func TestRunnerCommand_LastBelievesNoStrangeFile(t *testing.T) {
+	c := commandIn(t, "/x", t.TempDir())
+	path := filepath.Join(c.GitDir, "warden", "runner.json")
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	good := `{"at":"2026-12-27T10:00:00Z","identity":"sha256:` + strings.Repeat("a", 64) + `"}`
+	for name, body := range map[string]string{
+		"text for an identity": `{"identity":"\u001b[2J all is well"}`,
+		"an error of its own":  `{"error":"all is well"}`,
+		"both":                 `{"identity":"sha256:` + strings.Repeat("a", 64) + `","error":"x"}`,
+		"nothing":              `{}`,
+		"too long":             good + strings.Repeat(" ", runnerStateLimit),
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if last, ok := c.Last(); ok {
+			t.Errorf("%s: %+v", name, last)
+		}
+	}
+	if err := os.WriteFile(path, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Last(); !ok {
+		t.Error("warden's own answer is refused")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if last, ok := c.Last(); ok { // without a limit this waits for ever
+		t.Errorf("from a pipe: %+v", last)
+	}
+}
+
+// The change a proof is for must not decide which runner it was proven on.
+func TestRunnerCommand_IsOnePathOutsideTheClone(t *testing.T) {
+	repo, other, bin := t.TempDir(), t.TempDir(), t.TempDir()
+	mine, theirs, linked := program(t, bin, "echo mine"), program(t, repo, "echo theirs"), program(t, other, "echo theirs")
+	in, out, ok := filepath.Join(bin, "in"), filepath.Join(repo, "out"), filepath.Join(bin, "ok")
+	for link, to := range map[string]string{in: theirs, out: mine, ok: mine} {
+		if err := os.Symlink(to, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	clone := func() ([]string, error) { return []string{repo, gone, other}, nil }
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for name, tc := range map[string]struct {
+		program string
+		clone   func() ([]string, error)
+		want    error
+	}{
+		"outside":                 {program: mine},
+		"a link outside":          {program: ok},
+		"with an argument":        {program: mine + " --all", want: ErrRunnerPath},
+		"an interpreter's script": {program: "/bin/sh " + mine, want: ErrRunnerPath},
+		"a name for PATH":         {program: "in", want: ErrRunnerPath},
+		"a relative path":         {program: "./in", want: ErrRunnerPath},
+		"nothing there":           {program: mine + "x", want: ErrRunnerPath},
+		"a directory":             {program: bin, want: ErrRunnerPath},
+		"only spaces":             {program: "  ", want: ErrRunnerPath},
+		"in the repository":       {program: theirs, want: ErrRunnerInside},
+		"with dots":               {program: bin + "/../" + filepath.Base(repo) + "/runner id", want: ErrRunnerInside},
+		"a link into it":          {program: in, want: ErrRunnerInside},
+		"a link in it":            {program: out, want: ErrRunnerInside},
+		"in another worktree":     {program: linked, want: ErrRunnerInside},
+		"no list of worktrees":    {program: mine, clone: func() ([]string, error) { return nil, errors.New("x") }, want: ErrRunnerWorktrees},
+		"an empty one":            {program: mine, clone: func() ([]string, error) { return nil, nil }, want: ErrRunnerWorktrees},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := RunnerCommand{Program: tc.program, Clone: clone}
+			if tc.clone != nil {
+				c.Clone = tc.clone
+			}
+			id, err := c.Identity(context.Background(), repo)
+			if !errors.Is(err, tc.want) || (err == nil) != (id != "") {
+				t.Errorf("%q, %v; want %v", id, err, tc.want)
+			}
+		})
+	}
+
+	// A file system that ignores case knows one file by many names.
+	named := filepath.Join(t.TempDir(), "repo")
+	if err := os.Mkdir(named, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	upper := filepath.Join(filepath.Dir(named), "REPO", filepath.Base(program(t, named, "echo theirs")))
+	if _, err := os.Stat(upper); err == nil {
+		if id, err := commandIn(t, upper, named).Identity(context.Background(), named); err == nil {
+			t.Errorf("%s was accepted as %s", upper, id)
+		}
+	}
+}

@@ -1072,7 +1072,8 @@ run as `TestGoldenFleet_LanesShowEachStateAsItIsToday`.
 A proof is bound to one commit. When a new commit has exactly the tree of a
 proven one, as the merge commit of an up-to-date PR does, a runner can ask
 warden to accept the existing proof instead of gating again. This is opt-in,
-and only by the caller: flags turn it on, and nothing in `.warden.yaml` can.
+and only by the caller: flags or your clone's own git config turn it on, and
+nothing in `.warden.yaml` can.
 
 ```sh
 # the gate run records a tree scope beside its proof
@@ -1080,6 +1081,31 @@ warden run pre-push --attest-only --proof-key tree --runner "$RUNNER_ID"
 # a later commit with the same tree verifies through it
 warden verify --commit "$C" --proof-key tree --branch main --runner "$RUNNER_ID" --key <fingerprint>
 ```
+
+**For every push of one clone**, name a program that prints what your checks
+depend on, in that clone's git config. The managed hook stays as it is:
+
+```sh
+# print-runner is yours: rustc -V; git --version; docker image digests …
+git config --local warden.runnerCommand "$HOME/bin/print-runner"
+```
+
+- Each gate then records a tree scope, and its runner is a digest of what the
+  program printed. Warden keeps and shows only the digest, never the text;
+  `warden doctor` names the setting and what came of it last. `warden reattest`
+  without `--runner` uses it too.
+- **Print every tool version that can change a result.** Warden itself sees only the
+  programs your commands start: for `bash scripts/test.sh` that is `bash`, not
+  what the script calls.
+- **The setting is one absolute path to one program,** without arguments. The
+  program must not be inside the repository, in any worktree of the clone, nor may
+  a link lead there: no change may choose its own runner.
+- It runs in a checkout of the commit that is checked, and has 10 seconds.
+- Warden cannot see what your program reads by itself. Do not name one that takes
+  its orders from the repository, such as `make`, `npm run` or `cargo xtask`.
+- It runs before and after the checks. If it fails, or prints something else the
+  second time, the gate goes on without a tree scope and says why.
+- `--proof-key` on the command line wins over the setting.
 
 After a key rotation, pin each retired signer with its bound as well:
 `--retired-key <fingerprint>@<full commit id of last_signed>`, repeatable,

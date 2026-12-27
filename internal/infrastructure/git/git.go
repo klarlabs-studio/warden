@@ -319,6 +319,21 @@ func (r *Repo) ConfigValue(key string) string {
 	return v
 }
 
+// LocalConfigValue is ConfigValue read from the clone's own config file alone,
+// not from the user's or the machine's, nor from a file it includes.
+func (r *Repo) LocalConfigValue(key string) string {
+	v, err := r.run("config", "--local", "--no-includes", "--get", key)
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
+// CommonDir is the git directory all worktrees of the clone share.
+func (r *Repo) CommonDir() (string, error) {
+	return r.run("rev-parse", "--path-format=absolute", "--git-common-dir")
+}
+
 // RemoteURL returns the configured URL for remote, or "" when that remote does
 // not exist. A repo with no remote is an ordinary state — a local-only checkout
 // — not an error, so a caller that only wants to NAME the repository can treat

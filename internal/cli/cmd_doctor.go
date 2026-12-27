@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 	"go.klarlabs.de/warden/internal/service"
@@ -37,6 +38,7 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	printDoctor(stdout, report)
+	printRunnerSetting(stdout, svc)
 
 	// Gate on Unverified alone. It excludes commits a gated push span published,
 	// and commits on a branch the pre-push gate never had a chance to run on —
@@ -65,6 +67,25 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 // It lives behind --ci rather than replacing the default, because gating on
 // `warden doctor` exiting 1 is an existing contract.
 const exitDoctorDrift = 3
+
+// printRunnerSetting shows the clone's runner setting, when it has one, and
+// what came of it last. The program's own words are not kept: they can hold a
+// secret, and this output lands in CI logs.
+func printRunnerSetting(w io.Writer, svc *service.Service) {
+	program, last, on, asked := svc.RunnerSetting()
+	if !on {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "runner setting: %q (warden.runnerCommand in this clone's git config)\n", program)
+	switch {
+	case !asked:
+		_, _ = fmt.Fprintln(w, "  no gate has asked it yet")
+	case last.Error != "":
+		_, _ = fmt.Fprintf(w, "  %s: that run recorded no tree scope: %s\n", last.At.Format(time.RFC3339), last.Error)
+	default:
+		_, _ = fmt.Fprintf(w, "  %s: %s, a digest of what the program printed; run it yourself to see that\n", last.At.Format(time.RFC3339), last.Identity)
+	}
+}
 
 func printDoctor(w io.Writer, r domain.AuditReport) {
 	_, _ = fmt.Fprintf(w, "branch %s since adoption %s:\n", r.Branch, adoptionLabel(r.Adoption))

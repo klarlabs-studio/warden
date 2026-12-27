@@ -161,6 +161,9 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 	svc := &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}
 	runner.Reuse = reuseJudge{svc}
 	runner.ConfigAt = svc.configAt
+	if c, ok := svc.runnerCommand(); ok {
+		runner.RunnerIdentity = c
+	}
 	repo.Yields, repo.Yielded = svc.noteYields, svc.noteYielded
 	return svc, nil
 }
@@ -441,6 +444,12 @@ func (s *Service) SetDryRun(v bool) { s.runner.Settings.DryRun = v }
 func (s *Service) SetProofKey(key domain.ProofKey, runner string) {
 	s.runner.Settings.ProofKey = key
 	s.runner.Settings.RunnerID = runner
+}
+
+// IgnoreRunnerSetting makes the next run record what SetProofKey says and no
+// more: the caller chose the proof key itself.
+func (s *Service) IgnoreRunnerSetting() {
+	s.runner.RunnerIdentity = nil
 }
 
 // StepsList returns the configured (or default) step subset for each hook.
