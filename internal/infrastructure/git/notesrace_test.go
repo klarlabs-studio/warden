@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -277,7 +278,7 @@ func TestPushNotes_ANoteOnlyWeChangedDoesNotYield(t *testing.T) {
 // gateNoteDuring makes b's git write another gate's note for sha, in the same
 // clone, just before the git command whose arguments contain at runs. It is
 // the other process of a race, at the worst moment.
-func gateNoteDuring(t *testing.T, b *Repo, at, sha string) (note func() string) {
+func gateNoteDuring(t *testing.T, b *Repo, ref, at, sha string) (note func() string) {
 	t.Helper()
 	gitPath, err := exec.LookPath("git")
 	if err != nil {
@@ -289,7 +290,7 @@ func gateNoteDuring(t *testing.T, b *Repo, at, sha string) (note func() string) 
 		t.Fatal(err)
 	}
 	script := "#!/bin/sh\ncase \" $* \" in *'" + at + "'*) if [ ! -e '" + done + "' ]; then\n" +
-		"  '" + gitPath + "' -C '" + b.Dir + "' notes --ref=warden add -f -m '" + string(body) + "' " + sha + " >'" + done + "' 2>&1\n" +
+		"  '" + gitPath + "' -C '" + b.Dir + "' notes --ref=" + ref + " add -f -m '" + string(body) + "' " + sha + " >'" + done + "' 2>&1\n" +
 		"fi;; esac\nexec '" + gitPath + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // a program
 		t.Fatal(err)
@@ -300,11 +301,11 @@ func gateNoteDuring(t *testing.T, b *Repo, at, sha string) (note func() string) 
 		if _, err := os.Stat(done); err != nil {
 			t.Fatalf("no git command with %q ran, so there was no race", at)
 		}
-		rec, err := b.ReadNote(sha)
-		if err != nil || rec == nil {
+		obj, _, err := b.readNoteIn(ref, sha)
+		if err != nil || obj == nil {
 			return ""
 		}
-		return rec.RunID
+		return obj.Record.RunID
 	}
 }
 
@@ -319,7 +320,7 @@ func TestPushNotes_ANoteWrittenMeanwhileIsKept(t *testing.T) {
 		"for the commit in conflict, before it is replaced": {at: " add -f -C ", same: true},
 		"for the commit in conflict, before the merge":      {at: " merge ", same: true},
 		"for another commit, before the merge":              {at: " merge "},
-		"for another commit, before the notes are put back": {at: "warden: notes refs/notes/warden "},
+		"for another commit, before the notes are put back": {at: "warden: notes"},
 		"for another commit, when nothing can be merged":    {at: "merge-base", stays: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -334,7 +335,7 @@ func TestPushNotes_ANoteWrittenMeanwhileIsKept(t *testing.T) {
 			if tc.same {
 				sha = shaA
 			}
-			other := gateNoteDuring(t, b, tc.at, sha)
+			other := gateNoteDuring(t, b, NotesRef, tc.at, sha)
 			err := b.PushNotes("origin")
 			if got := other(); got != "run-other-gate" {
 				t.Errorf("the other gate's note is now %q (push: %v)", got, err)
@@ -374,7 +375,7 @@ func TestWriteNote_TwoAtOnceKeepBoth(t *testing.T) {
 	if err := b.WriteNote(first, noteFor(first, "run-before")); err != nil {
 		t.Fatal(err)
 	}
-	other := gateNoteDuring(t, b, "warden: notes refs/notes/warden ", first)
+	other := gateNoteDuring(t, b, NotesRef, "warden: notes", first)
 	if err := b.WriteNote(shaB, noteFor(shaB, "run-b")); err != nil {
 		t.Fatal(err)
 	}
@@ -424,5 +425,97 @@ func TestPushNotes_LeavesAMergeByHandAlone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(b.Dir, ".git", "NOTES_MERGE_WORKTREE", shaA)); err != nil {
 		t.Errorf("the merge by hand is gone: %v", err)
+	}
+}
+
+// Another gate of the commit keeps its note in this clone while the one before
+// is made the commit's note. The new one is not what was promoted, so it stays.
+func TestPromoteLocalNote_KeepsANewerLocalNote(t *testing.T) {
+	for name, at := range map[string]string{"before the promotion": " add -C ", "before the local one goes": " remove "} {
+		t.Run(name, func(t *testing.T) {
+			_, _, b, _, sha := twoWriters(t)
+			if err := b.WriteLocalNote(sha, noteFor(sha, "run-b")); err != nil {
+				t.Fatal(err)
+			}
+			_, blob, err := b.ReadLocalNoteOf(sha)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := gateNoteDuring(t, b, LocalNotesRef, at, sha)
+			if err := b.PromoteLocalNote(sha, blob); err != nil {
+				t.Fatal(err)
+			}
+			if rec, err := b.ReadNote(sha); err != nil || rec == nil || rec.RunID != "run-b" {
+				t.Errorf("the promoted note is %+v (%v)", rec, err)
+			}
+			if got := other(); got != "run-other-gate" {
+				t.Errorf("the newer local note is now %q", got)
+			}
+			if got := gitRev(t, b.Dir, LocalAnchorRefPrefix+sha); got != sha {
+				t.Errorf("its commit is anchored at %q", got)
+			}
+		})
+	}
+}
+
+// Nothing of the local note stays when nobody wrote meanwhile.
+func TestPromoteLocalNote_RemovesTheLocalOne(t *testing.T) {
+	_, _, b, _, sha := twoWriters(t)
+	if err := b.WriteLocalNote(sha, noteFor(sha, "run-b")); err != nil {
+		t.Fatal(err)
+	}
+	_, blob, err := b.ReadLocalNoteOf(sha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PromoteLocalNote(sha, blob); err != nil {
+		t.Fatal(err)
+	}
+	if obj, _, err := b.ReadLocalNoteOf(sha); err != nil || obj != nil {
+		t.Errorf("the local note is still there: %+v (%v)", obj, err)
+	}
+	if at, err := b.refValue(LocalAnchorRefPrefix + sha); err != nil || at != "" {
+		t.Errorf("its anchor is still there: %q (%v)", at, err)
+	}
+}
+
+// A killed gate leaves its scratch ref behind. The commit it points at can be
+// years old, so only the ref's own name says when it was made.
+func TestPruneScratchNotes(t *testing.T) {
+	_, _, b, _, sha := twoWriters(t)
+	if err := b.WriteNote(sha, noteFor(sha, "run-b")); err != nil {
+		t.Fatal(err)
+	}
+	old := fmt.Sprint(scratchNotesPrefix, time.Now().Add(-25*time.Hour).Unix(), "-ab")
+	live, err := scratchNotesRef()
+	if err != nil {
+		t.Fatal(err)
+	}
+	notOurs := scratchNotesPrefix + "mine"
+	for _, ref := range []string{old, live, notOurs} {
+		gitRun(t, b.Dir, "update-ref", ref, NotesRef)
+	}
+	wt, err := b.addDetachedWorktree("HEAD", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wt.Remove() }()
+	for ref, stays := range map[string]bool{old: false, live: true, notOurs: true, NotesRef: true} {
+		if at, err := b.refValue(ref); err != nil || (at != "") != stays {
+			t.Errorf("%s is at %q (%v), want it kept: %v", ref, at, err, stays)
+		}
+	}
+}
+
+func TestRunAtMost(t *testing.T) {
+	_, _, b, _, sha := twoWriters(t)
+	if out, err := b.runAtMost(41, "rev-parse", "HEAD"); err != nil || out != sha {
+		t.Errorf("41 bytes: %q, %v", out, err)
+	}
+	if out, err := b.runAtMost(40, "rev-parse", "HEAD"); err == nil || out != "" || !strings.Contains(err.Error(), "more than 40 bytes") {
+		t.Errorf("one byte too many: %q, %v", out, err)
+	}
+	if _, err := b.runAtMost(40, "rev-parse", "--verify", "nothing"); err == nil {
+		t.Error("git's own failure is lost")
 	}
 }

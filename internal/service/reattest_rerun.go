@@ -177,12 +177,12 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 		}
 		return refuse(reason), nil
 	}
-	wrote := ReattestResult{Target: target, Source: source, Wrote: true, Rechecked: plan.steps, Yielded: s.yielded[target]}
+	wrote := ReattestResult{Target: target, Source: source, Wrote: true, Rechecked: plan.steps}
 	if opts.Push && res.Provenance != "published" {
 		return wrote, fmt.Errorf("the re-run passed, but its note is not published: %s", strings.Join(res.Warnings, "; "))
 	}
-	if wrote.Yielded != "" {
-		return wrote, nil // the remote's note was judged when it replaced this one
+	if wrote.Yielded, err = s.whatYielded(target); err != nil || wrote.Yielded != "" {
+		return wrote, err
 	}
 	note, err := s.repo.ReadNote(target)
 	if err != nil || note == nil {

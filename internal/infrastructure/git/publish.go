@@ -354,7 +354,8 @@ func (r *Repo) WriteNote(sha string, rec domain.RunRecord) error {
 	return r.writeNoteIn(NotesRef, sha, rec)
 }
 
-func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord) error {
+// writeNoteIn writes rec into ref. with is as for updateNotes.
+func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord, with ...string) error {
 	if rec.Statement != nil {
 		return errors.New("git: a format 2 note is not written as a run record")
 	}
@@ -368,16 +369,12 @@ func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord) error {
 		}
 		_, err := r.run("notes", "--ref="+scratch, "add", "-f", "-m", string(payload), sha)
 		return err
-	})
+	}, with...)
 }
 
 // WriteLocalNote keeps rec and the commit it is on in this clone only.
 func (r *Repo) WriteLocalNote(sha string, rec domain.RunRecord) error {
-	if err := r.writeNoteIn(LocalNotesRef, sha, rec); err != nil {
-		return err
-	}
-	_, _ = r.run("update-ref", LocalAnchorRefPrefix+sha, sha) // durability only
-	return nil
+	return r.writeNoteIn(LocalNotesRef, sha, rec, "update "+LocalAnchorRefPrefix+sha+" "+sha)
 }
 
 // ReadLocalNoteOf is ReadNoteOf for a note WriteLocalNote wrote.
@@ -386,7 +383,9 @@ func (r *Repo) ReadLocalNoteOf(sha string) (obj *NoteObject, blob string, err er
 }
 
 // PromoteLocalNote makes the local note blob the commit's note, byte for byte,
-// so that it can be published. It never replaces a note that is there.
+// so that it can be published. It never replaces a note that is there. The local
+// note goes, with its anchor, only while it still is blob: another gate can have
+// put a new one there.
 func (r *Repo) PromoteLocalNote(sha, blob string) error {
 	if err := r.updateNotes(NotesRef, func(scratch string) error {
 		_, err := r.run("notes", "--ref="+scratch, "add", "-C", blob, sha)
@@ -401,11 +400,14 @@ func (r *Repo) PromoteLocalNote(sha, blob string) error {
 	if now != blob {
 		return fmt.Errorf("git: the note of %s is %s, not the local note %s", sha, now, blob)
 	}
+	// The promotion is done: what fails to be tidied up stays.
 	_ = r.updateNotes(LocalNotesRef, func(scratch string) error {
-		_, err := r.run("notes", "--ref="+scratch, "remove", "--ignore-missing", sha)
+		if _, left, _, _, err := r.noteContentIn(scratch, sha); err != nil || left != blob {
+			return err
+		}
+		_, err := r.run("notes", "--ref="+scratch, "remove", sha)
 		return err
-	})
-	_, _ = r.run("update-ref", "-d", LocalAnchorRefPrefix+sha)
+	}, "delete "+LocalAnchorRefPrefix+sha)
 	return nil
 }
 
@@ -732,9 +734,13 @@ func (r *Repo) noteConflicts(oursRef, incoming string) ([]NoteConflict, error) {
 	return out, nil
 }
 
+// noteListLimit bounds the list of a notes commit, which can be the remote's.
+// It is enough for about half a million notes.
+const noteListLimit = 64 << 20
+
 // noteIDs maps each commit noted in the notes commit at to its note's id.
 func (r *Repo) noteIDs(at string) (map[string]string, error) {
-	out, err := r.run("ls-tree", "-r", at)
+	out, err := r.runAtMost(noteListLimit, "ls-tree", "-r", at)
 	if err != nil {
 		return nil, err
 	}

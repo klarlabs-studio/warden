@@ -92,7 +92,10 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 			if err := s.repo.PushNotes(s.remote, target, rec.ReattestedFrom); err != nil {
 				return had, fmt.Errorf("note not published: %w", err)
 			}
-			if had.Yielded = s.yielded[target]; had.Yielded != "" {
+			if had.Yielded, err = s.whatYielded(target); err != nil {
+				return had, err
+			}
+			if had.Yielded != "" {
 				// What was found out about the old note says nothing about this one.
 				return ReattestResult{Target: target, AlreadyHad: true, Yielded: had.Yielded}, nil
 			}
@@ -207,7 +210,9 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 		if err := s.repo.PushNotes(s.remote, target, source); err != nil {
 			return wrote, fmt.Errorf("note written locally but not published: %w", err)
 		}
-		wrote.Yielded = s.yielded[target]
+		if wrote.Yielded, err = s.whatYielded(target); err != nil {
+			return wrote, err
+		}
 	}
 	return wrote, nil
 }
@@ -282,7 +287,9 @@ func (s *Service) ReattestAllWith(branch string, opts ReattestOptions, onProgres
 			return out, fmt.Errorf("notes not published: %w", err)
 		}
 		for i := range out {
-			out[i].Yielded = s.yielded[out[i].Target]
+			if out[i].Yielded, err = s.whatYielded(out[i].Target); err != nil {
+				return out, err
+			}
 		}
 	}
 	return out, nil
