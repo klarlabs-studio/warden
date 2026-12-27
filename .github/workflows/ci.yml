@@ -386,6 +386,24 @@ jobs:
           CGO_ENABLED: "0"
         run: go build ./...
 
+  # File locks, renames and open files work differently on Windows, and a
+  # compile does not show it. Not a required check.
+  windows-test:
+    needs: [shadow-plan]
+    if: ${{ !cancelled() }}
+    name: Windows tests
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Test the build cache
+        run: go test -count=1 -v ./internal/infrastructure/buildcache
+
   # warden-specific end-to-end: build the binary and drive the real gate
   # (pre-commit, pre-push self-push + provenance notes, doctor bypass audit)
   # against throwaway git repos. Gated behind the shared CI so it runs only once

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/infrastructure/filelock"
 )
 
@@ -102,63 +103,49 @@ func TestBoundFrom(t *testing.T) {
 	}
 }
 
-// TestTrim is the bound itself: over it the whole cache goes, at or under it
-// nothing does, and a cache another run holds is never removed whatever its
-// size.
+// TestTrim is the bound with a single checkout: over it the whole cache goes,
+// at or under it nothing does, and a cache another run holds is never removed
+// whatever its size.
 func TestTrim(t *testing.T) {
 	tests := []struct {
 		name        string
 		size        int
 		bound       int64
 		busy        bool
+		released    bool
 		wantRemoved bool
-		wantBusy    bool
 	}{
 		{name: "over the bound evicts", size: 2048, bound: 1024, wantRemoved: true},
 		{name: "under the bound keeps", size: 512, bound: 1024},
 		{name: "exactly the bound keeps", size: 1024, bound: 1024},
-		{name: "unbounded keeps", size: 1 << 20, bound: 0},
-		{name: "busy over the bound keeps", size: 2048, bound: 1024, busy: true, wantBusy: true},
+		{name: "busy over the bound keeps", size: 2048, bound: 1024, busy: true},
+		{name: "released over the bound evicts", size: 2048, bound: 1024, released: true, wantRemoved: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), tt.size)
-			if tt.busy {
+			dir := fill(t, application.BuildCacheDir(t.TempDir()), tt.size)
+			if tt.busy || tt.released {
 				held, _, err := Hold(dir)
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer held.Release()
+				if tt.busy {
+					defer held.Release()
+				} else {
+					held.Release()
+				}
 			}
-			ev, err := Trim(dir, tt.bound)
-			if err != nil {
+			var said []string
+			if err := trim(dir, tt.bound, func(line string) { said = append(said, line) }); err != nil {
 				t.Fatal(err)
 			}
-			if ev.Removed != tt.wantRemoved || ev.Busy != tt.wantBusy {
-				t.Errorf("eviction = %+v, want removed=%v busy=%v", ev, tt.wantRemoved, tt.wantBusy)
+			if exists(t, dir) == tt.wantRemoved || (len(said) == 1) != tt.wantRemoved {
+				t.Errorf("removed = %v, said %q; want removed = %v and said", !exists(t, dir), said, tt.wantRemoved)
 			}
-			if exists(t, dir) == tt.wantRemoved {
-				t.Errorf("cache present = %v after an eviction that reported removed = %v", !tt.wantRemoved, tt.wantRemoved)
-			}
-			if !exists(t, LockPath(dir)) && tt.bound > 0 && tt.size > int(tt.bound) {
+			if tt.wantRemoved && !exists(t, LockPath(dir)) {
 				t.Error("the lock must sit beside the cache and survive its removal")
 			}
 		})
-	}
-}
-
-// TestTrim_AfterReleaseEvicts pins that a hold, once released, no
-// longer protects the cache: a hold that leaked would leave it unbounded.
-func TestTrim_AfterReleaseEvicts(t *testing.T) {
-	dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), 2048)
-	held, _, err := Hold(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	held.Release()
-	ev, err := Trim(dir, 1024)
-	if err != nil || !ev.Removed {
-		t.Fatalf("Trim after release = %+v, %v; want removed", ev, err)
 	}
 }
 
@@ -266,7 +253,7 @@ func TestManagerTrim(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), 4096)
+			dir := fill(t, application.BuildCacheDir(t.TempDir()), 4096)
 			m := Manager{Getenv: func(k string) string {
 				if k == EnvMax {
 					return tt.max
@@ -313,7 +300,7 @@ func TestFormatSize(t *testing.T) {
 // TrimInterval. Within it even an over-bound cache is left alone; after it the
 // next trim evicts.
 func TestManagerTrimThrottled(t *testing.T) {
-	dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), 4096)
+	dir := fill(t, application.BuildCacheDir(t.TempDir()), 4096)
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	m := Manager{
 		Getenv: func(k string) string {

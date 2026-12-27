@@ -79,7 +79,8 @@ func (f *contextFactory) New(_ domain.ResolvedPolicy, sc StepContext, _ *[]domai
 // depends on: the hold is taken before the run's worktree exists, so nothing
 // in the cache can be newer than the files the steps build. It is released
 // after the last step, and the trim happens only once the hold is gone:
-// otherwise a run would find its own cache busy and never bound it.
+// otherwise a run would find its own cache busy and never bound it. The hook of
+// a commit does not trim: that can take a minute, and the commit would wait.
 func TestRunner_BuildCacheHeldFromBeforeTheWorktree(t *testing.T) {
 	cfg := prePushCfg()
 	cfg.Steps[domain.PreCommit.ConfigKey()] = cfg.Steps[domain.PrePush.ConfigKey()]
@@ -98,7 +99,10 @@ func TestRunner_BuildCacheHeldFromBeforeTheWorktree(t *testing.T) {
 			if _, err := r.Run(context.Background(), hook); err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"hold:" + cacheDir, "worktree", "step", "step", "release", "trim:" + cacheDir}
+			want := []string{"hold:" + cacheDir, "worktree", "step", "step", "release"}
+			if hook != domain.PreCommit {
+				want = append(want, "trim:"+cacheDir)
+			}
 			if !reflect.DeepEqual(bc.events, want) {
 				t.Errorf("events = %v, want %v", bc.events, want)
 			}

@@ -113,8 +113,12 @@ func buildCacheLine(dir string, getenv func(string) string) string {
 	case bound == 0:
 		return fmt.Sprintf("%s, unbounded (%s=0) — %s\n  `warden clean` removes it", used, buildcache.EnvMax, dir)
 	default:
-		return fmt.Sprintf("%s of a %s bound (%s overrides) — %s\n  removed after a run that finds it over the bound; `warden clean` removes it now",
-			used, buildcache.FormatSize(bound), buildcache.EnvMax, dir)
+		shared := ""
+		if n := buildcache.Others(dir); n > 0 {
+			shared = fmt.Sprintf(", which %d other build cache(s) of this repository share", n)
+		}
+		return fmt.Sprintf("%s of a %s bound%s (%s overrides) — %s\n  over the bound, a gate removes the least recently used; `warden clean` removes this one now",
+			used, buildcache.FormatSize(bound), shared, buildcache.EnvMax, dir)
 	}
 }
 

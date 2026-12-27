@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/infrastructure/buildcache"
 	"go.klarlabs.de/warden/internal/infrastructure/steplogs"
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
@@ -209,6 +210,20 @@ func TestCmdStatus_ShowsBuildCache(t *testing.T) {
 	code, out, errb := run("status")
 	if code != 0 || !strings.Contains(out, "build cache: 100 B of a 5.0 GiB bound") {
 		t.Errorf("status: code=%d out=%q err=%q", code, out, errb)
+	}
+}
+
+// #584: the bound is not this worktree's alone.
+func TestBuildCacheLine_SharedBound(t *testing.T) {
+	gitDir := t.TempDir()
+	for _, dir := range []string{gitDir, filepath.Join(gitDir, "worktrees", "a")} {
+		if err := os.MkdirAll(application.BuildCacheDir(dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := buildCacheLine(application.BuildCacheDir(gitDir), func(string) string { return "" })
+	if !strings.Contains(line, "5.0 GiB bound, which 1 other build cache(s) of this repository share") {
+		t.Errorf("line %q does not say that the bound is shared", line)
 	}
 }
 

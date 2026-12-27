@@ -1,15 +1,16 @@
-// Package buildcache bounds and removes warden's per-clone build cache: the
-// directory steps redirect a compiled toolchain's cache into (see
-// steps/buildcache.go), so a fresh worktree does not force a cold rebuild.
+// Package buildcache bounds and removes warden's build caches: the directory
+// steps redirect a compiled toolchain's cache into (see steps/buildcache.go),
+// so a fresh worktree does not force a cold rebuild. Every checkout of a
+// repository has its own; one bound covers them together (repository.go).
 //
 // Nothing else ever shrinks that directory. A Rust target dir grows with every
 // toolchain, profile and dependency bump, and left alone it reaches tens of
 // gigabytes in a clone nobody thinks of as large (#363). The bound is coarse
-// on purpose: over it, the whole cache goes. A partial eviction would need to
+// on purpose: over it, whole caches go. A partial eviction would need to
 // know which of a toolchain's files belong together, and losing the cache
 // costs one cold build and nothing else.
 //
-// Runs of one clone take turns on the cache through a lock file beside it. A
+// Runs of one checkout take turns on the cache through a lock file beside it. A
 // run holds the lock EXCLUSIVE from before its worktree exists until its steps
 // are over, and removal takes it the same way. Neither waits: a run that finds
 // the cache busy builds without it, and removal skips it.
@@ -36,7 +37,8 @@ import (
 // would block every commit on a machine that has not upgraded yet.
 const EnvMax = "WARDEN_BUILD_CACHE_MAX"
 
-// DefaultBound is the cache size above which a finished run removes it.
+// DefaultBound is what all build caches of a repository may take together
+// before a finished run removes some.
 const DefaultBound int64 = 5 << 30
 
 // ErrBusy means another warden run is using the cache, so it was not removed.
@@ -143,35 +145,14 @@ func sizeUpTo(dir string, limit int64) (int64, error) {
 	return total, err
 }
 
-// Eviction reports what a Trim or Clean found and did.
+// Eviction reports what a Clean found and did.
 type Eviction struct {
-	// Size is the cache's measured size before anything was removed. For a
-	// cache over its bound, Trim stops counting once past it, so Size is then a
-	// lower bound.
+	// Size is the cache's measured size before anything was removed.
 	Size int64
 	// Removed is true when the cache was deleted.
 	Removed bool
 	// Busy is true when another run held the cache, so it was left alone.
 	Busy bool
-}
-
-// Trim removes the cache at dir when it is larger than bound, unless another
-// run holds it. A bound of zero or less is unbounded and measures nothing.
-//
-// The size is measured before the lock is tried, so a run starting meanwhile
-// is not kept waiting on the walk; the removal itself happens only under the
-// exclusive lock, which is what makes it safe.
-func Trim(dir string, bound int64) (Eviction, error) {
-	if bound <= 0 {
-		return Eviction{}, nil
-	}
-	size, err := sizeUpTo(dir, bound)
-	if err != nil || size <= bound {
-		return Eviction{Size: size}, err
-	}
-	ev, err := removeExclusive(dir)
-	ev.Size = size
-	return ev, err
 }
 
 // Clean removes the cache at dir whatever its size. It returns ErrBusy, and
@@ -181,7 +162,7 @@ func Clean(dir string) (Eviction, error) {
 	if err != nil {
 		return Eviction{}, err
 	}
-	ev, err := removeExclusive(dir)
+	ev, err := removeExclusive(dir, nil)
 	ev.Size = size
 	if err == nil && ev.Busy {
 		err = ErrBusy
@@ -191,9 +172,20 @@ func Clean(dir string) (Eviction, error) {
 
 // removeExclusive deletes dir while holding the cache lock exclusively, and
 // only then. A lock it cannot take — held by a run, or unavailable on this
-// platform — removes nothing.
-func removeExclusive(dir string) (Eviction, error) {
-	f, err := openLock(dir)
+// platform — removes nothing. A non-nil still is asked once the lock is held,
+// and its no keeps the cache.
+//
+// It makes no directory for the lock: the cache may belong to a worktree that
+// git is pruning, whose entry must not come back.
+//
+// The cache is renamed before it is deleted. Deleting takes a while and can be
+// interrupted, and a run must never find half a cache under the name it uses.
+// What an interrupted deletion left is deleted first.
+func removeExclusive(dir string, still func() bool) (Eviction, error) {
+	f, err := os.OpenFile(LockPath(dir), os.O_RDWR|os.O_CREATE, 0o600)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Eviction{}, nil
+	}
 	if err != nil {
 		return Eviction{}, err
 	}
@@ -206,14 +198,26 @@ func removeExclusive(dir string) (Eviction, error) {
 		return Eviction{Busy: true}, nil
 	}
 	defer func() { _ = filelock.Unlock(f) }()
+	if err := os.RemoveAll(removingPath(dir)); err != nil {
+		return Eviction{}, err
+	}
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return Eviction{}, nil
 	}
-	if err := os.RemoveAll(dir); err != nil {
+	if still != nil && !still() {
+		return Eviction{}, nil
+	}
+	if err := os.Rename(dir, removingPath(dir)); err != nil {
+		return Eviction{}, err
+	}
+	if err := os.RemoveAll(removingPath(dir)); err != nil {
 		return Eviction{}, err
 	}
 	return Eviction{Removed: true}, nil
 }
+
+// removingPath is what the cache at dir is called while it is being deleted.
+func removingPath(dir string) string { return filepath.Clean(dir) + ".removing" }
 
 // Exclusive runs fn while holding the lock of the cache at dir exclusively,
 // so no run is using it (#531: `warden clean` removes step logs under it).
@@ -236,11 +240,15 @@ func Exclusive(dir string, fn func() error) (busy bool, err error) {
 }
 
 // Held is a hold on the cache, taken with Hold.
-type Held struct{ lock *os.File }
+type Held struct {
+	dir  string
+	lock *os.File
+}
 
 // Release ends the hold at once, even while a process that inherited Lock is
 // still there: a step may leave a helper running that no longer builds.
 func (h *Held) Release() {
+	stampUse(h.dir)
 	_ = filelock.Unlock(h.lock)
 	_ = h.lock.Close()
 }
@@ -263,7 +271,8 @@ func Hold(dir string) (held *Held, busy bool, err error) {
 		_ = f.Close()
 		return nil, err == nil, err
 	}
-	return &Held{lock: f}, false, nil
+	stampUse(dir)
+	return &Held{dir: dir, lock: f}, false, nil
 }
 
 // LockPath is the lock file guarding the cache at dir. It sits BESIDE the
@@ -278,19 +287,23 @@ func openLock(dir string) (*os.File, error) {
 	return os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 }
 
-// TrimInterval is how often a clone's cache is measured at most. A trim runs
-// at the end of every hook, and walking a large cache takes seconds, so a run
-// within TrimInterval of the last check skips it. The bound is therefore soft
-// by up to an interval's growth, which costs disk space only.
+// TrimInterval is how often a repository's caches are measured at most. A trim
+// runs at the end of every gate, and walking a large cache takes seconds, so a
+// run within TrimInterval of the last check, in whichever worktree, skips it.
+// The bound is therefore soft by up to an interval's growth, which costs disk
+// space only.
 const TrimInterval = time.Hour
 
-// CheckedPath is the file whose modification time records the last trim
-// check of the cache at dir. Like the lock, it sits beside the cache, so
-// removing the cache does not reset the interval.
-func CheckedPath(dir string) string { return filepath.Clean(dir) + ".checked" }
+// CheckedPath is the file whose modification time records the last trim check
+// of the repository that the cache at dir belongs to. All its worktrees share
+// it. It is not build-cache.checked, which older versions keep per cache.
+func CheckedPath(dir string) string {
+	return filepath.Join(commonDir(dir), "warden", "build-caches.checked")
+}
 
-// due reports whether the cache at dir is due a trim check, and if so marks
-// it checked first, so that runs finishing together do not all walk it.
+// due reports whether the repository of the cache at dir is due a trim check,
+// and if so marks it checked first, so that runs finishing together do not all
+// walk its caches.
 func due(dir string, now time.Time) bool {
 	path := CheckedPath(dir)
 	if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) < TrimInterval {
@@ -313,6 +326,9 @@ type Manager struct {
 	Getenv func(string) string
 	// Now is the clock for TrimInterval; nil means time.Now.
 	Now func() time.Time
+	// Report gets one line for each cache a trim removed or failed to remove;
+	// nil means nobody is told.
+	Report func(line string)
 }
 
 // Hold implements application.BuildCache.
@@ -338,8 +354,11 @@ func (m Manager) Trim(dir string) error {
 	if !due(dir, now()) {
 		return nil
 	}
-	_, err = Trim(dir, bound)
-	return err
+	report := m.Report
+	if report == nil {
+		report = func(string) {}
+	}
+	return trim(dir, bound, report)
 }
 
 // FormatSize renders n bytes in binary units, as the bound is usually written.

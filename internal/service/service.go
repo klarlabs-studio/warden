@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -132,7 +133,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 		Forge:      gh,
 		SBOM:       sbom.New(),
 		Workspaces: workspace.NewRunSource(repo),
-		BuildCache: buildcache.Manager{},
+		BuildCache: buildcache.Manager{Report: func(line string) { _, _ = fmt.Fprintln(os.Stderr, "warden: "+line) }},
 		StepLogs:   steplogs.Store{},
 		GateQueue:  gateQueue(),
 		Toolchain:  toolchain.Prober{},
