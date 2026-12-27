@@ -6,11 +6,27 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
-**Upgrade note.** If you use `pre_push_prefix`, check your `config.yaml` before you
-upgrade: a push that until now ran its gate without the queue, with one line of
-notice, now stops. Two cases may surprise you: the file is a symlink, as dotfile
-managers make it, or its directory is writable by your group. The message says how
-to repair each.
+## [0.57.0] - 2026-12-27
+
+v0.57.0 lets a clone carry the result of a pull request over to its merge commit,
+stops a push whose queue cannot be used, recognises a dry run on Windows, and keeps
+every note when several gates end together.
+
+**Upgrade notes.**
+
+1. **If you use `pre_push_prefix`, check your `config.yaml` before you upgrade.** A
+   push that until now ran its gate without the queue, with one line of notice, now
+   stops. Two cases may surprise you: the file is a symlink, as dotfile managers
+   make it, or the file or its directory is writable by group or others. The
+   message says how to repair each.
+2. **Rust, with several worktrees of one repository:** the build cache limit of
+   5 GiB now covers all worktrees together. To keep all their caches, raise
+   `WARDEN_BUILD_CACHE_MAX`.
+3. **Rust, with only the pre-commit hook installed:** a commit no longer cleans up
+   the build cache. Run `warden clean` now and then.
+
+Everybody else: upgrade as usual. No `.warden.yaml` needs a change, and notes stay
+as they are.
 
 ### Added
 
