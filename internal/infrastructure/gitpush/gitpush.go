@@ -120,7 +120,11 @@ func program(argv []string) string {
 	if len(argv) == 0 {
 		return ""
 	}
-	return strings.TrimSuffix(filepath.Base(argv[0]), ".exe")
+	name := filepath.Base(argv[0])
+	if lower := strings.ToLower(name); strings.HasSuffix(lower, ".exe") { // Windows does not mind the case
+		return strings.TrimSuffix(lower, ".exe")
+	}
+	return name
 }
 
 func isGate(argv []string) bool {

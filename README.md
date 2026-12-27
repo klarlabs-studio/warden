@@ -2227,16 +2227,16 @@ commit you have not pushed is checked out.
 **A dry run publishes nothing.** For `git push --dry-run` warden runs the gate,
 keeps the pass for the real push, and says "dry run: nothing was published". A
 hook kept with `--keep-existing` does not run then. git does not tell a hook
-about a dry run, so warden reads git's own command line. **On Windows it cannot
-yet:** there a dry run publishes the note and the commit, and pushes a branch
-you force. Use `git push --dry-run --no-verify`, which starts no hook. Where the
-command line cannot be read on Linux or macOS, warden says so at the push.
+about a dry run, so warden reads git's own command line. Where it cannot, it says
+so at the push, and a dry run then publishes. That can happen on Windows when a
+hook manager starts warden through a process that has already ended. `git push
+--dry-run --no-verify` starts no hook anywhere.
 
 **A push that is gone publishes nothing.** If the `git push` that started the
 gate is killed or withdrawn, warden notices within about a second, also while it
 waits for a queue, stops the steps and exits with "the git push that started
-this gate is gone". It looks once more right before it publishes. On Windows it
-cannot see this yet: end the `warden run pre-push` process there too.
+this gate is gone". It looks once more right before it publishes. On Windows,
+what a step's command had started can run on to its end; nothing is published.
 
 When a step rewrites the commit, the branch stays where it is and no note is
 written; `git push` applies the rewrite. Agents that start the gate through

@@ -29,6 +29,13 @@ to repair each.
   With a single checkout the limit is as before, except that a commit's hook no
   longer cleans up, so a commit never waits for it.
 
+### Fixed
+
+- **Windows: a dry run publishes nothing, and neither does a push that is gone**
+  (#576). `git push --dry-run` published the commit and its note there, and a gate
+  went on after its `git push` was killed. Warden now finds that `git push` on
+  Windows too. Where it cannot, it says so at the push.
+
 ## [0.56.1] - 2026-12-27
 
 v0.56.1 changes how warden's build cache for Rust is used: by one run at a

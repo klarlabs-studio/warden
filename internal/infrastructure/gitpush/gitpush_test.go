@@ -53,6 +53,7 @@ func TestParse(t *testing.T) {
 		"git":                                         {false, false},
 		"sh -c git push -n":                           {false, false},
 		"C:/Program_Files/Git/git.exe push --dry-run": {true, true},
+		"C:/Program_Files/Git/GIT.EXE push --dry-run": {true, true},
 	} {
 		if push, dry := parse(strings.Fields(line)); push != want.push || dry != want.dry {
 			t.Errorf("%s: push %v, dry %v; want %v, %v", line, push, dry, want.push, want.dry)
