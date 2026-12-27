@@ -1913,15 +1913,24 @@ build cache already lives outside the repo, so a fresh worktree is already warm
 and redirecting it would only make things worse.
 
 **Where it lives and how big it gets.** The cache is `.git/warden/build-cache/`,
-one per clone. It is never committed and goes away when the clone does. A Rust target dir
-grows with every toolchain, profile and dependency bump, so warden bounds it.
-After each run it measures the cache, and if the cache is over the bound it
-removes **the whole cache**. The next build is cold. Nothing else changes.
+in a linked worktree `.git/worktrees/<name>/warden/build-cache/`. It is never
+committed and goes away when the clone or the worktree does. A Rust target dir
+grows with every toolchain, profile and dependency bump, so warden bounds **all
+build caches of a repository together**. After a pre-push gate, and after a check of
+`warden watch`, it removes, always as a whole:
+
+1. the cache of a worktree whose folder is gone. Git's entry of that worktree stays,
+   and a worktree under `git worktree lock` counts as there;
+2. a cache that is over the bound alone;
+3. the least recently used ones, until the rest is within the bound.
+
+A commit never waits for this: its hook removes nothing. Warden never removes a
+cache that a run is using, and it prints each removal with its size. The next build in that worktree is cold. Nothing else changes.
 
 | Setting | Default | Override |
 |---|---|---|
-| Bound | 5 GiB | `WARDEN_BUILD_CACHE_MAX=500MiB` (also `2G`, `1.5GiB`, plain bytes); `0` = unbounded |
-| Checked | at most once an hour per clone | Measuring a large cache takes seconds, so the bound is soft by up to an hour's growth |
+| Bound for the repository | 5 GiB | `WARDEN_BUILD_CACHE_MAX=500MiB` (also `2G`, `1.5GiB`, plain bytes); `0` = remove nothing |
+| Checked | at most once an hour per repository | Measuring a large cache takes seconds, so the bound is soft by up to an hour's growth |
 
 The bound is an environment variable, not a `.warden.yaml` key, because an older
 warden rejects a config key it does not know. An unreadable value turns eviction
@@ -1932,15 +1941,15 @@ One run uses the cache at a time. It holds it (an OS file lock on
 before it creates its worktree until its steps are over. That includes the time a
 gate waits for `pre_push_prefix`. A second run in the same checkout, such as a commit
 while a gate runs, does not wait: it builds without the cache, so it is slower.
-Linked worktrees have a cache each and don't affect one another. Eviction takes the
+Runs in different worktrees use different caches. Eviction takes the
 same lock and skips a busy cache. It is best-effort, and it never fails a run or
 changes its verdict. `warden status`
-shows the current size against the bound.
+shows the size of this worktree's cache and how many others share the bound.
 
 To remove it now:
 
 ```sh
-warden clean                       # remove the build cache (exits 75 if a run is using it)
+warden clean                       # remove this worktree's build cache (exits 75 if a run is using it)
 warden clean --legacy-containers   # also remove stopped warden-<nonce> containers left by releases before v0.38.0
 ```
 

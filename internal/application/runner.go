@@ -350,7 +350,9 @@ var ErrRecheckNeedsNamedCommit = errors.New("a re-run of selected steps needs an
 
 // Run executes the pipeline for hook against the repository.
 func (r *Runner) Run(ctx context.Context, hook domain.Hook) (RunResult, error) {
-	defer r.boundBuildCache()
+	if hook != domain.PreCommit { // a commit must not wait for a cleanup
+		defer r.boundBuildCache()
+	}
 	return r.run(ctx, hook, false)
 }
 

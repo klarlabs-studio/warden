@@ -310,9 +310,10 @@ type BuildCacheHold interface {
 	Lock() *os.File
 }
 
-// BuildCache guards and bounds the per-clone build cache (see BuildCacheDir).
+// BuildCache guards a checkout's build cache (see BuildCacheDir) and bounds the
+// caches of all checkouts of its repository together.
 //
-// Runs of one clone use the cache one after the other, never at once: they
+// Runs of one checkout use the cache one after the other, never at once: they
 // check different content, and a toolchain's output directory holds one build.
 // A run, and the removal that bounds the cache, each take it alone and never
 // wait: a run that finds it busy builds cold, a removal leaves it for later.
@@ -325,8 +326,9 @@ type BuildCache interface {
 	// reports that another run or a removal has it; hold is nil unless the
 	// cache was taken.
 	Hold(dir string) (hold BuildCacheHold, busy bool, err error)
-	// Trim measures the cache at dir and removes it when it exceeds the bound,
-	// unless another run holds it. The error is informational only.
+	// Trim bounds the caches of the repository that the cache at dir belongs
+	// to, and never removes one that a run holds. The error is informational
+	// only.
 	Trim(dir string) error
 }
 

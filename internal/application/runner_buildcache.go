@@ -137,7 +137,7 @@ func onlyContainerChecks(resolved domain.ResolvedPolicy) bool {
 	return len(resolved.Steps) > 0
 }
 
-// boundBuildCache trims the build cache once a run is over — after its steps,
+// boundBuildCache bounds the repository's build caches once a run is over — after its steps,
 // its push and its note, so the measurement is never in a step's critical
 // path. It is deferred by the public entry points and reads nothing of the
 // run: the verdict is already decided and cannot depend on whether eviction
