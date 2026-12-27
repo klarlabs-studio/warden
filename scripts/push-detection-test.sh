@@ -8,7 +8,7 @@
 # warden settings.
 set -u
 warden=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
-work=$(mktemp -d)
+work=$(mktemp -d) && [ -d "$work" ] || { echo "cannot create a temporary folder" >&2; exit 1; }
 trap 'rm -rf "$work"' EXIT
 export WARDEN_CONFIG_DIR=$work/config GIT_CONFIG_GLOBAL=$work/gitconfig GIT_CONFIG_NOSYSTEM=1
 unset WARDEN_HOOK
@@ -73,8 +73,9 @@ for _ in $(seq $wait_for); do [ "$(published)" = "$before" ] || break; sleep 0.1
 check "a killed push publishes nothing" $?
 
 git push origin topic > "$work/out" 2>&1
+pushed=$?
 head=$(git rev-parse HEAD)
-[ "$(git -C "$work/remote.git" rev-parse refs/heads/topic)" = "$head" ] &&
+[ $pushed = 0 ] && [ "$(git -C "$work/remote.git" rev-parse refs/heads/topic)" = "$head" ] &&
   git -C "$work/remote.git" notes --ref=warden show "$head" > "$work/note" 2>&1
 check "a plain push publishes the commit and its note" $?
 
