@@ -87,8 +87,8 @@ func cleanBuildCache(dir string, stdout, stderr io.Writer) int {
 }
 
 // cleanStepLogs removes the kept output of failed steps (#531), holding the
-// build cache's lock exclusively: a run holds it shared while its steps run
-// and may be writing a log, so a held lock leaves the logs alone.
+// build cache's lock: a run that has the cache may be writing a log, so a held
+// lock leaves the logs alone.
 func cleanStepLogs(gitDir, cacheDir string, stdout, stderr io.Writer) int {
 	var removed bool
 	busy, err := buildcache.Exclusive(cacheDir, func() error {

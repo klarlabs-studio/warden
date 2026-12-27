@@ -1,6 +1,7 @@
 package application
 
 import (
+	"os"
 	"path/filepath"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -50,21 +51,90 @@ func BuildCacheDir(gitDir string) string {
 	return filepath.Join(gitDir, "warden", "build-cache")
 }
 
-// holdBuildCache takes the run's shared hold on the build cache, for as long
-// as its steps run. A cache that cannot be held is not used: sc loses its
-// BuildCacheDir, so the steps build cold rather than in a directory a
-// concurrent eviction could remove underneath them. That costs speed, never
-// the run.
-func (r *Runner) holdBuildCache(sc *StepContext) (release func()) {
-	if r.BuildCache == nil || sc.BuildCacheDir == "" {
-		return func() {}
+// heldBuildCache is a run's hold on the build cache. Its zero value is a run
+// that builds without one.
+type heldBuildCache struct {
+	// dir is what the steps get as StepContext.BuildCacheDir. Empty means the
+	// run does not have the cache, and its steps build cold.
+	dir string
+	// notice says why the run builds cold; empty when there is nothing to say.
+	notice string
+	// lock is what the steps get as StepContext.BuildCacheLock.
+	lock *os.File
+	// end lets the cache go; nil when nothing is held.
+	end func()
+}
+
+// release ends the hold. Calling it again does nothing.
+func (h *heldBuildCache) release() {
+	if h.end != nil {
+		h.end()
+		h.end = nil
 	}
-	release, err := r.BuildCache.Share(sc.BuildCacheDir)
+}
+
+// warn passes the notice on to the run.
+func (h *heldBuildCache) warn(run *domain.Run) {
+	if h.notice != "" {
+		run.Warn(h.notice)
+	}
+}
+
+// holdBuildCache takes the build cache for this run alone. A run must call it
+// BEFORE it creates its worktree, and release it only when its steps are over.
+//
+// Alone, because two runs check different content while a toolchain keeps one
+// output per name: the second build replaces what the first one's checks are
+// about to judge.
+//
+// Before the worktree, because cargo decides by file time what is up to date.
+// A worktree older than another run's output looks already built, and the
+// checks then judge that output. Held from before the worktree exists,
+// everything in the cache is older than every file in it. That covers the
+// wait for the gate queue too, which comes after the worktree.
+//
+// A cache that cannot be had is not waited for: the run builds cold. That
+// costs speed, never the run or its verdict.
+func (r *Runner) holdBuildCache(resolved domain.ResolvedPolicy) *heldBuildCache {
+	if onlyContainerChecks(resolved) {
+		return &heldBuildCache{}
+	}
+	dir := r.buildCacheDir()
+	if r.BuildCache == nil || dir == "" {
+		return &heldBuildCache{dir: dir}
+	}
+	hold, busy, err := r.BuildCache.Hold(dir)
+	if busy {
+		return &heldBuildCache{notice: missedCacheNotice(dir)}
+	}
 	if err != nil {
-		sc.BuildCacheDir = ""
-		return func() {}
+		return &heldBuildCache{}
 	}
-	return release
+	return &heldBuildCache{dir: dir, lock: hold.Lock(), end: hold.Release}
+}
+
+// buildCacheBusy is what a run says when another one has the build cache.
+const buildCacheBusy = "another warden run is using this checkout's build cache, so this run builds without it and takes longer"
+
+// missedCacheNotice is buildCacheBusy where there is a cache to miss. A
+// repository whose toolchain warden does not redirect never has one.
+func missedCacheNotice(dir string) string {
+	if _, err := os.Stat(dir); err != nil {
+		return ""
+	}
+	return buildCacheBusy
+}
+
+// onlyContainerChecks reports whether every step is a check in a container.
+// Those never see the build cache, so a watcher that runs only them must not
+// keep it from a hook.
+func onlyContainerChecks(resolved domain.ResolvedPolicy) bool {
+	for _, step := range resolved.Steps {
+		if !resolved.ContainerShellCheck(step) {
+			return false
+		}
+	}
+	return len(resolved.Steps) > 0
 }
 
 // boundBuildCache trims the build cache once a run is over — after its steps,

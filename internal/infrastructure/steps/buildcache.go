@@ -2,8 +2,12 @@ package steps
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"go.klarlabs.de/warden/internal/application"
 )
 
 // Build-cache reuse across runs.
@@ -27,8 +31,9 @@ import (
 // cache, and hardlinks share inodes — so a gated build could corrupt the
 // developer's live cache. Instead the cache is redirected, by pointing each
 // toolchain's own cache-location variable at a warden-owned directory that
-// persists across runs. The toolchain's own locking then handles concurrency,
-// which is exactly what those variables exist for.
+// persists across runs. The toolchain's own locking orders the steps of one run,
+// which all check the same content. It does not keep two runs apart: see
+// holdBuildCache in the application package.
 //
 // The cache lives under .git, so it is per-clone, never committed, and removed
 // with the clone.
@@ -93,6 +98,23 @@ func buildCacheEnv(cacheRoot, worktreeDir string, existing []string) []string {
 		out = append(out, c.env+"="+dir)
 	}
 	return out
+}
+
+// inheritCacheHold gives a command that warden points at its build cache the
+// open lock that reserves the cache (#486 otherwise keeps every descriptor of
+// warden's from a step). warden ends the hold itself once the steps are over.
+// Killed before that, it cannot stop the build, which goes on writing: the
+// lock then stays taken for as long as the build runs, and the next run
+// builds without the cache.
+//
+// Not on Windows, where a lock belongs to the process that took it.
+func inheritCacheHold(cmd *exec.Cmd, sc application.StepContext) {
+	if runtime.GOOS == "windows" || sc.BuildCacheLock == nil {
+		return
+	}
+	if len(buildCacheEnv(sc.BuildCacheDir, sc.WorktreeDir, scrubbedEnv())) > 0 {
+		cmd.ExtraFiles = append(cmd.ExtraFiles, sc.BuildCacheLock)
+	}
 }
 
 // alreadySet reports whether env contains an assignment to key.

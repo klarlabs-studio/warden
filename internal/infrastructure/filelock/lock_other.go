@@ -11,9 +11,8 @@ import (
 // what needs one is never safe and is skipped.
 var errUnsupported = errors.New("file locking is not supported on this platform")
 
-// A platform without a file lock warden knows how to take can share the build
-// cache but never remove it: without the lock nothing can tell a busy cache
-// from an idle one. Such a cache stays unbounded.
+// On a platform without a file lock warden knows how to take, nothing can tell
+// a busy build cache from an idle one, so runs build without it.
 
 // Shared takes a shared lock on f and waits for it.
 func Shared(*os.File) error { return nil }

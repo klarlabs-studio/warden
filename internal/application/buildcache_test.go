@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -13,21 +14,44 @@ import (
 
 // fakeBuildCache records how the runner holds and bounds the build cache.
 type fakeBuildCache struct {
-	shareErr error
+	holdErr error
+	// busy scripts a cache another run has.
+	busy bool
 	// trim, when set, runs as the eviction — the stand-in for removing the
 	// cache — and its error is returned.
 	trim func(dir string) error
-	// events records the calls in order: "share:<dir>", "release",
+	// events records the calls in order: "hold:<dir>", "release",
 	// "trim:<dir>", and "step" for each validation step executed.
 	events []string
 }
 
-func (c *fakeBuildCache) Share(dir string) (func(), error) {
-	if c.shareErr != nil {
-		return nil, c.shareErr
+func (c *fakeBuildCache) Hold(dir string) (BuildCacheHold, bool, error) {
+	if c.holdErr != nil || c.busy {
+		return nil, c.busy, c.holdErr
 	}
-	c.events = append(c.events, "share:"+dir)
-	return func() { c.events = append(c.events, "release") }, nil
+	c.events = append(c.events, "hold:"+dir)
+	return fakeHold{c}, false, nil
+}
+
+type fakeHold struct{ cache *fakeBuildCache }
+
+func (h fakeHold) Release()       { h.cache.events = append(h.cache.events, "release") }
+func (h fakeHold) Lock() *os.File { return nil }
+
+// seedingGit records in the cache's events when the run makes its worktree.
+type seedingGit struct {
+	*fakeGit
+	cache *fakeBuildCache
+}
+
+func (g *seedingGit) SeedWorktreeFromHead(deps bool) (Worktree, error) {
+	g.cache.events = append(g.cache.events, "worktree")
+	return g.fakeGit.SeedWorktreeFromHead(deps)
+}
+
+func (g *seedingGit) SeedWorktreeFromBranch(ref string, deps bool) (Worktree, error) {
+	g.cache.events = append(g.cache.events, "worktree")
+	return g.fakeGit.SeedWorktreeFromBranch(ref, deps)
 }
 
 func (c *fakeBuildCache) Trim(dir string) error {
@@ -51,32 +75,92 @@ func (f *contextFactory) New(_ domain.ResolvedPolicy, sc StepContext, _ *[]domai
 	return f.kernel, nil
 }
 
-// TestRunner_BuildCacheHeldWhileStepsRun pins the ordering the eviction's
-// safety depends on: the shared hold is taken before the first step and
-// released after the last, and the trim happens only once the hold is gone —
+// TestRunner_BuildCacheHeldFromBeforeTheWorktree pins the ordering a verdict
+// depends on: the hold is taken before the run's worktree exists, so nothing
+// in the cache can be newer than the files the steps build. It is released
+// after the last step, and the trim happens only once the hold is gone:
 // otherwise a run would find its own cache busy and never bound it.
-func TestRunner_BuildCacheHeldWhileStepsRun(t *testing.T) {
-	gitDir := t.TempDir()
-	cacheDir := BuildCacheDir(gitDir)
-	bc := &fakeBuildCache{}
-	git := &fakeGit{gitDir: gitDir, root: t.TempDir(), branch: "main", head: "sha1", wt: &fakeWorktree{dir: "/wt", headSHA: "sha1"}}
-	kernel := &fakeKernel{outcomes: map[domain.StepName]domain.StepStatus{}}
-	kernel.during = func(domain.StepName) { bc.events = append(bc.events, "step") }
-	r := newRunner(t, git, kernel, fakeApprover{approve: true}, prePushCfg())
-	r.BuildCache = bc
+func TestRunner_BuildCacheHeldFromBeforeTheWorktree(t *testing.T) {
+	cfg := prePushCfg()
+	cfg.Steps[domain.PreCommit.ConfigKey()] = cfg.Steps[domain.PrePush.ConfigKey()]
+	for _, hook := range []domain.Hook{domain.PreCommit, domain.PrePush} {
+		t.Run(string(hook), func(t *testing.T) {
+			gitDir := t.TempDir()
+			cacheDir := BuildCacheDir(gitDir)
+			bc := &fakeBuildCache{}
+			git := &fakeGit{gitDir: gitDir, root: t.TempDir(), branch: "main", head: "sha1", wt: &fakeWorktree{dir: "/wt", headSHA: "sha1"}}
+			kernel := &fakeKernel{outcomes: map[domain.StepName]domain.StepStatus{}}
+			kernel.during = func(domain.StepName) { bc.events = append(bc.events, "step") }
+			r := newRunner(t, git, kernel, fakeApprover{approve: true}, cfg)
+			r.Git = &seedingGit{fakeGit: git, cache: bc}
+			r.BuildCache = bc
 
-	if _, err := r.Run(context.Background(), domain.PrePush); err != nil {
-		t.Fatal(err)
+			if _, err := r.Run(context.Background(), hook); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"hold:" + cacheDir, "worktree", "step", "step", "release", "trim:" + cacheDir}
+			if !reflect.DeepEqual(bc.events, want) {
+				t.Errorf("events = %v, want %v", bc.events, want)
+			}
+		})
 	}
-	want := []string{"share:" + cacheDir, "step", "step", "release", "trim:" + cacheDir}
-	if !reflect.DeepEqual(bc.events, want) {
-		t.Errorf("events = %v, want %v", bc.events, want)
+}
+
+// TestRunner_SaysWhyItBuildsCold: a run kept out of the cache is slower, and
+// says so where there is a cache to miss. A repository whose toolchain warden
+// does not redirect has none, and hears nothing.
+func TestRunner_SaysWhyItBuildsCold(t *testing.T) {
+	for _, exists := range []bool{true, false} {
+		gitDir := t.TempDir()
+		if exists {
+			if err := os.MkdirAll(BuildCacheDir(gitDir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git := &fakeGit{gitDir: gitDir, root: t.TempDir(), branch: "main", head: "sha1", wt: &fakeWorktree{dir: "/wt", headSHA: "sha1"}}
+		r := newRunner(t, git, &fakeKernel{outcomes: map[domain.StepName]domain.StepStatus{}}, fakeApprover{approve: true}, prePushCfg())
+		r.BuildCache = &fakeBuildCache{busy: true}
+		res, err := r.Run(context.Background(), domain.PrePush)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if said := slices.Contains(res.Warnings, buildCacheBusy); said != exists {
+			t.Errorf("cache exists = %v, warnings = %q", exists, res.Warnings)
+		}
+	}
+}
+
+// TestOnlyContainerChecks: a run whose steps never see the cache leaves it to
+// the runs that do.
+func TestOnlyContainerChecks(t *testing.T) {
+	inContainer := domain.ResolvedPolicy{
+		Hook:      domain.PreCommit,
+		Execution: domain.ExecutionConfig{Mode: "container", Image: "checks:dev"},
+		Commands:  map[string]string{"lint": "true"},
+		Steps:     []domain.StepName{domain.StepLint},
+	}
+	mixed := inContainer
+	mixed.Steps = []domain.StepName{domain.StepLint, domain.StepSecurityScan}
+	onHost := inContainer
+	onHost.Execution = domain.ExecutionConfig{}
+	for name, tt := range map[string]struct {
+		policy domain.ResolvedPolicy
+		want   bool
+	}{
+		"container checks alone": {inContainer, true},
+		"with a scanner step":    {mixed, false},
+		"on the host":            {onHost, false},
+		"no steps":               {domain.ResolvedPolicy{}, false},
+	} {
+		if got := onlyContainerChecks(tt.policy); got != tt.want {
+			t.Errorf("%s: onlyContainerChecks = %v, want %v", name, got, tt.want)
+		}
 	}
 }
 
 // TestRunner_BuildCacheUnheldIsNotUsed pins the fallback: a cache the run
 // cannot hold is not handed to the steps, so they build cold rather than in a
-// directory a concurrent eviction could remove underneath them.
+// directory another run writes or a removal deletes underneath them.
 func TestRunner_BuildCacheUnheldIsNotUsed(t *testing.T) {
 	gitDir := t.TempDir()
 	tests := []struct {
@@ -85,7 +169,8 @@ func TestRunner_BuildCacheUnheldIsNotUsed(t *testing.T) {
 		want string
 	}{
 		{name: "held", bc: &fakeBuildCache{}, want: BuildCacheDir(gitDir)},
-		{name: "hold refused", bc: &fakeBuildCache{shareErr: errors.New("no locks here")}, want: ""},
+		{name: "hold refused", bc: &fakeBuildCache{holdErr: errors.New("no locks here")}, want: ""},
+		{name: "another run has it", bc: &fakeBuildCache{busy: true}, want: ""},
 		{name: "no guard wired", bc: nil, want: BuildCacheDir(gitDir)},
 	}
 	for _, tt := range tests {

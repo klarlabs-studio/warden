@@ -195,8 +195,9 @@ type Runner struct {
 	// A run whose steps include one fails when it is nil rather than run the
 	// step over nothing.
 	Workspaces WorkspaceSource
-	// BuildCache is optional: when set, a run's steps hold the build cache
-	// shared while they use it, and the cache is bounded once the run is over.
+	// BuildCache is optional: when set, a run holds the build cache alone from
+	// before its worktree exists until its steps are over, and the cache is
+	// bounded once the run is over.
 	// Nil leaves the cache unguarded and unbounded.
 	BuildCache BuildCache
 	// StepLogs is optional: when set, a failed step's complete output is kept
@@ -414,7 +415,8 @@ func (r *Runner) CheckWorkingTree(ctx context.Context, base, tree string) (RunRe
 		return RunResult{}, fmt.Errorf("seed snapshot worktree: %w", err)
 	}
 	defer func() { _ = wt.Remove() }()
-	sc := r.withStream(StepContext{Hook: domain.PreCommit, BuildCacheDir: r.buildCacheDir(), WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, Remote: r.Settings.Remote})
+	// No BuildCacheDir: these checks run in containers, which never see it.
+	sc := r.withStream(StepContext{Hook: domain.PreCommit, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, Remote: r.Settings.Remote})
 	run := r.newRun(domain.PreCommit, resolved, branch)
 	if _, err := r.runValidation(ctx, run, resolved, sc, nil, wt, nil); err != nil {
 		return RunResult{}, err
@@ -580,16 +582,21 @@ func (r *Runner) firstPushBase(prBase string) (string, error) {
 func (r *Runner) runPreCommit(ctx context.Context, resolved domain.ResolvedPolicy, branch string, diff domain.DiffStats) (res RunResult, runErr error) {
 	var run *domain.Run
 	defer func() { withRunIdentity(&res, run) }()
+	cache := r.holdBuildCache(resolved) // before the worktree exists
+	defer cache.release()
 	wt, err := r.seedWorktree(domain.PreCommit, branch, resolved)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("seed worktree: %w", err)
 	}
 	defer func() { _ = wt.Remove() }()
 
-	sc := r.withStream(StepContext{Hook: domain.PreCommit, BuildCacheDir: r.buildCacheDir(), WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote})
+	sc := r.withStream(StepContext{Hook: domain.PreCommit, BuildCacheDir: cache.dir, BuildCacheLock: cache.lock, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote})
 	run = r.newRun(domain.PreCommit, resolved, branch)
+	cache.warn(run)
 
-	if _, err := r.runValidation(ctx, run, resolved, sc, nil, wt, nil); err != nil {
+	_, err = r.runValidation(ctx, run, resolved, sc, nil, wt, nil)
+	cache.release()
+	if err != nil {
 		return RunResult{}, err
 	}
 	if run.IsTerminal() {
@@ -655,14 +662,17 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 		}
 		return reused, nil
 	}
+	cache := r.holdBuildCache(resolved) // before the worktree exists
+	defer cache.release()
 	wt, err := r.seedWorktree(domain.PrePush, branch, resolved)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("seed worktree: %w", err)
 	}
 	defer func() { _ = wt.Remove() }()
 
-	sc := r.withStream(StepContext{Hook: domain.PrePush, BuildCacheDir: r.buildCacheDir(), WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote, PRBase: cfg.PR.Base, AttestOnly: r.Settings.AttestOnly})
+	sc := r.withStream(StepContext{Hook: domain.PrePush, BuildCacheDir: cache.dir, BuildCacheLock: cache.lock, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote, PRBase: cfg.PR.Base, AttestOnly: r.Settings.AttestOnly})
 	run = r.newRun(domain.PrePush, resolved, branch)
+	cache.warn(run)
 	if err := r.preflightAuthorship(resolved, branch, seedTip, cfg, wt.Dir()); err != nil {
 		return RunResult{}, err
 	}
@@ -775,6 +785,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	defer release()
 	kernel, err := r.runValidation(ctx, run, resolved, sc, push, wt, sels)
 	release()
+	cache.release()
 	if err != nil {
 		return RunResult{}, err
 	}

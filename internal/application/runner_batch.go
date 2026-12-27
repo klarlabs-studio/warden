@@ -23,10 +23,9 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 		sels = newWorkspaceSelections()
 	}
 	sc.Selection = sels.get
-	release := r.holdBuildCache(&sc)
-	defer release()
-	// After the cache hold, which `warden clean` waits on before it removes
-	// logs; before the first step, so no step can swap what the logs use.
+	// Before the first step, so no step can swap what the logs use. `warden
+	// clean` leaves the logs alone while a run holds the build cache; a run
+	// without it can lose a log to a clean, never its verdict.
 	sc.FailureLogs = r.openFailureLogs(run, sc.AttestOnly)
 	if sc.FailureLogs != nil {
 		defer func() { _ = sc.FailureLogs.Close() }()
