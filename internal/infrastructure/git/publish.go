@@ -86,6 +86,40 @@ func (r *Repo) checkedOutElsewhere(ref string) (string, error) {
 	return "", nil
 }
 
+// WorktreeTops are the top levels of the clone's worktrees, those whose folder
+// is gone included.
+func (r *Repo) WorktreeTops() ([]string, error) {
+	list, err := r.run("worktree", "list", "--porcelain", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var tops []string
+	for line := range strings.SplitSeq(list, "\x00") {
+		if top, ok := strings.CutPrefix(line, "worktree "); ok {
+			tops = append(tops, top)
+		}
+	}
+	return tops, nil
+}
+
+// ConfiguredWorktree is the main worktree of the git directory common when it is
+// set there, as git does for a submodule, or "". WorktreeTops lists such a
+// worktree by its git directory. bare means that there is no main worktree.
+func (r *Repo) ConfiguredWorktree(common string) (top string, bare bool, err error) {
+	top, err = r.run("--git-dir="+common, "config", "--get", "core.worktree")
+	if exitedWithOne(err) {
+		is, err := r.run("--git-dir="+common, "config", "--type=bool", "--default=false", "--get", "core.bare")
+		return "", is == "true", err
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !filepath.IsAbs(top) {
+		top = filepath.Join(common, top)
+	}
+	return top, false, nil
+}
+
 func samePath(a, b string) bool {
 	ea, errA := filepath.EvalSymlinks(a)
 	eb, errB := filepath.EvalSymlinks(b)

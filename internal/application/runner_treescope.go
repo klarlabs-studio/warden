@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -85,16 +86,20 @@ func ComputeFingerprint(resolved domain.ResolvedPolicy, version, runner string, 
 }
 
 // attachTreeScope records and signs the run's tree scope when the caller
-// asked for the tree proof key (ADR 0010). It returns a notice for the run's
+// asked for the tree proof key (ADR 0010), or the user's runner setting did,
+// which is what was asked before the steps. It returns a notice for the run's
 // output: why no scope was written, or why the one written is not reusable.
 // It never changes the verdict or the record's own signature: a scope that
 // cannot be written costs reuse, never the proof.
-func (r *Runner) attachTreeScope(record *domain.RunRecord, resolved domain.ResolvedPolicy, sha, branch string) (notice string) {
-	if r.Settings.ProofKey != domain.ProofKeyTree {
+func (r *Runner) attachTreeScope(ctx context.Context, record *domain.RunRecord, resolved domain.ResolvedPolicy, sha, branch string, asked runnerSetting) (notice string) {
+	runner, why, wanted := r.scopeRunner(ctx, asked, sha)
+	if !wanted {
 		return ""
 	}
 	const prefix = "tree-scoped proof not recorded: "
 	switch {
+	case why != "":
+		return prefix + why
 	case !record.Signed() || r.Signer == nil:
 		return prefix + "the record is unsigned, and an unsigned scope proves nothing"
 	case r.Signer.Algorithm() != domain.AlgorithmEd25519:
@@ -103,7 +108,7 @@ func (r *Runner) attachTreeScope(record *domain.RunRecord, resolved domain.Resol
 		return prefix + "this run checked only the affected workspaces"
 	case r.Toolchain == nil:
 		return prefix + "this warden cannot observe the toolchain"
-	case strings.TrimSpace(r.Settings.RunnerID) == "":
+	case strings.TrimSpace(runner) == "":
 		// The runner identity is the only cover for what the tool probe cannot
 		// see (ADR 0010 §4); an empty one would match any other empty one.
 		return prefix + "no runner identity (--runner) was given"
@@ -112,7 +117,7 @@ func (r *Runner) attachTreeScope(record *domain.RunRecord, resolved domain.Resol
 	if err != nil || tree == "" {
 		return prefix + "cannot read the tree of " + sha
 	}
-	fp, err := ComputeFingerprint(resolved, r.Settings.Version, r.Settings.RunnerID, r.Toolchain)
+	fp, err := ComputeFingerprint(resolved, r.Settings.Version, runner, r.Toolchain)
 	if err != nil {
 		return prefix + err.Error()
 	}

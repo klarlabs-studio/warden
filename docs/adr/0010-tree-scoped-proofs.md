@@ -354,3 +354,11 @@ Two facts make a tree-identical proof unsafe to reuse without more checks:
 - `reattest` did not consult commit-scoped steps when this was written.
   ADR 0011 (#436) closes that: a re-attestation carries only tree-scoped
   verdicts.
+- 2026-12-27: The caller can also be the clone's own git config,
+  `warden.runnerCommand`. It is read with `git config --local`, never from the
+  repository's files. It is one absolute path to a program, without arguments, and
+  the program may be in no worktree of the clone: the change a proof is for must
+  not choose the runner it was proven on. No link on the way to it may be there
+  either. What the program reads by itself is not seen, and a step that can write
+  `.git/config` is not kept out: it can make git itself start programs. The runner id is a digest of the program's output, asked before and after
+  the steps, each time in a checkout of the commit made for that alone. The output itself is not kept or shown.

@@ -264,7 +264,7 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	// reach the output.
 	// Nor does a run that starts the existing hook: it needs the terminal.
 	if hook == domain.PrePush && isInteractive() && existing == nil && !attestOnly && !opts.publish && opts.timingsPath == "" && opts.proofKey != domain.ProofKeyTree {
-		return runWithTUI(ctx, hook, opts.local, push, stdout, stderr)
+		return runWithTUI(ctx, hook, opts, push, stdout, stderr)
 	}
 
 	svc, err := newService(newTerminalApprover(os.Stdin, stdout))
@@ -277,6 +277,9 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	svc.SetDryRun(dry)
 	svc.SetStillWanted(push.Check)
 	svc.SetProofKey(opts.proofKey, opts.runner)
+	if opts.proofKeyGiven {
+		svc.IgnoreRunnerSetting()
+	}
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
 	if existing != nil && hook == domain.PrePush {
 		existing.repo = svc.Repo()
@@ -495,7 +498,7 @@ func failRun(stderr io.Writer, err error) int {
 }
 
 // runWithTUI drives a pre-push run under the live TUI.
-func runWithTUI(ctx context.Context, hook domain.Hook, local bool, push *gitpush.Push, stdout, stderr io.Writer) int {
+func runWithTUI(ctx context.Context, hook domain.Hook, opts runOptions, push *gitpush.Push, stdout, stderr io.Writer) int {
 	br := tui.NewApprover()
 	svc, err := newService(br)
 	if err != nil {
@@ -505,6 +508,9 @@ func runWithTUI(ctx context.Context, hook domain.Hook, local bool, push *gitpush
 	dry := push != nil && push.DryRun
 	svc.SetDryRun(dry)
 	svc.SetStillWanted(push.Check)
+	if opts.proofKeyGiven {
+		svc.IgnoreRunnerSetting()
+	}
 	head, _ := svc.Repo().HeadSHA()
 	resolved, err := svc.Explain(hook, "", nil)
 	if err != nil {
@@ -544,7 +550,7 @@ func runWithTUI(ctx context.Context, hook domain.Hook, local bool, push *gitpush
 	if dry && res.Outcome == domain.OutcomePassed {
 		return 0 // git pushes nothing after it
 	}
-	return localExit(ctx, svc.Repo(), head, res, local, prePushExitCode(res), stdout)
+	return localExit(ctx, svc.Repo(), head, res, opts.local, prePushExitCode(res), stdout)
 }
 
 // reportAfterTUI prints what must outlive the TUI's final frame: a failed

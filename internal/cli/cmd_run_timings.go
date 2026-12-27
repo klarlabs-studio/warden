@@ -27,7 +27,9 @@ type runOptions struct {
 	// signed tree scope to a passing pre-push note. runner is the runner
 	// identity that scope binds, and means nothing without it.
 	proofKey domain.ProofKey
-	runner   string
+	// proofKeyGiven: --proof-key was given, so the runner setting is not used.
+	proofKeyGiven bool
+	runner        string
 	// mergeResult, "<remote>/<base>", makes a pre-push run gate the merge
 	// result a forge's update-branch would make of HEAD and that base, in
 	// place of HEAD (ADR 0012). A caller's flag, never a .warden.yaml key.
@@ -78,6 +80,7 @@ func parseRunArgs(args []string) (runOptions, error) {
 			if opts.proofKey, err = domain.ParseProofKey(v); err != nil {
 				return opts, err
 			}
+			opts.proofKeyGiven = true
 			continue
 		}
 		if v, ok, err := flagValue(args, &i, "--merge-result"); ok {
