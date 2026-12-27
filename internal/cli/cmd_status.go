@@ -102,8 +102,8 @@ func cmdStatus(stdout, stderr io.Writer) int {
 // measuring .git by hand. Pure apart from reading dir, so the wording is
 // testable.
 func buildCacheLine(dir string, getenv func(string) string) string {
-	caches := buildcache.List(dir)
-	var own, total int64
+	caches, listErr := buildcache.List(dir)
+	var own int64
 	for _, c := range caches {
 		mine := c.Dir == filepath.Clean(dir)
 		if mine && c.Err != nil {
@@ -112,12 +112,11 @@ func buildCacheLine(dir string, getenv func(string) string) string {
 		if mine {
 			own = c.Size
 		}
-		total += c.Size
 	}
 	used, others := buildcache.FormatSize(own), ""
-	if len(caches) > 1 || total > own {
+	if len(caches) > 1 || listErr != nil || len(caches) == 1 && caches[0].Dir != filepath.Clean(dir) {
 		others = fmt.Sprintf("\n  all build caches of this repository: %s in %d; `warden clean --all` removes them, with --dry-run it lists them",
-			buildcache.FormatSize(total), len(caches))
+			totalSize(caches, listErr), len(caches))
 	}
 	bound, err := buildcache.BoundFrom(getenv)
 	switch {

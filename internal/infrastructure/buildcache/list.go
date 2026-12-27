@@ -1,11 +1,12 @@
 package buildcache
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"go.klarlabs.de/warden/internal/infrastructure/rootfile"
 )
 
 // Cache is one build cache of a repository.
@@ -24,19 +25,21 @@ type Cache struct {
 }
 
 // All lists the caches List measures, by their directories alone.
-func All(own string) []string {
-	var dirs []string
-	for _, c := range repositoryCaches(own) {
+func All(own string) ([]string, error) {
+	caches, err := repositoryCaches(own)
+	dirs := make([]string, 0, len(caches))
+	for _, c := range caches {
 		dirs = append(dirs, c.dir)
 	}
-	return dirs
+	return dirs, err
 }
 
 // List measures all build caches of the repository that the cache at own
 // belongs to, the most recently used first. It takes no lock: even to try one
-// would make a run that starts at that moment build without its cache.
-func List(own string) []Cache {
-	all := repositoryCaches(own)
+// would make a run that starts at that moment build without its cache. An error
+// means that there can be more caches than the listed ones.
+func List(own string) ([]Cache, error) {
+	all, err := repositoryCaches(own)
 	caches := make([]Cache, len(all))
 	var measured sync.WaitGroup
 	slots := make(chan struct{}, 4) // walking many files waits for the disk
@@ -47,16 +50,20 @@ func List(own string) []Cache {
 			defer func() { <-slots }()
 			for _, dir := range []string{c.dir, removingPath(c.dir)} {
 				size, err := Size(dir)
-				caches[i].Size += size
 				if err != nil {
 					caches[i].Err = err
+					continue
 				}
+				caches[i].Size += size
 			}
 		})
 	}
 	measured.Wait()
-	return caches
+	return caches, err
 }
+
+// gitdirLimit bounds git's file with the path of a worktree.
+const gitdirLimit = 8 << 10
 
 // folderOf is the folder of the checkout with the cache at dir, "" when git's
 // files do not tell.
@@ -74,9 +81,10 @@ func folderOf(dir string) string {
 	return ""
 }
 
-// dotGitOf is the .git file of the linked worktree with git's entry gitDir.
+// dotGitOf is the .git file of the linked worktree with git's entry gitDir, ""
+// when that is not a plain file with a path in it.
 func dotGitOf(gitDir string) string {
-	content, err := os.ReadFile(filepath.Join(gitDir, "gitdir"))
+	content, err := rootfile.Read(filepath.Dir(gitDir), filepath.Base(gitDir), "gitdir", gitdirLimit)
 	dotGit := strings.TrimSpace(string(content))
 	if err != nil || dotGit == "" {
 		return ""

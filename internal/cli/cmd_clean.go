@@ -58,8 +58,7 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	if *dryRun {
-		listBuildCaches(dir, stdout)
-		return 0
+		return listBuildCaches(dir, stdout)
 	}
 	var code int
 	if *all {

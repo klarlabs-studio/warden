@@ -44,8 +44,9 @@ func commonDir(own string) string {
 }
 
 // repositoryCaches lists the caches of the repository that the cache at own
-// belongs to, the most recently used first.
-func repositoryCaches(own string) []found {
+// belongs to, the most recently used first. An error means that there can be
+// more: the list of linked worktrees could not be read.
+func repositoryCaches(own string) ([]found, error) {
 	own = filepath.Clean(own)
 	var all []found
 	add := func(dir string, gone bool) {
@@ -66,12 +67,28 @@ func repositoryCaches(own string) []found {
 	}
 	addOther(common, func(string) bool { return false })
 	worktrees := filepath.Join(common, "worktrees")
-	entries, _ := os.ReadDir(worktrees) // absent without linked worktrees
+	entries, err := linkedWorktrees(worktrees)
 	for _, e := range entries {
 		addOther(filepath.Join(worktrees, e.Name()), folderGone)
 	}
 	slices.SortStableFunc(all, func(a, b found) int { return b.used.Compare(a.used) })
-	return all
+	return all, err
+}
+
+// linkedWorktrees reads git's folder of linked worktrees, which is absent
+// without any. A link in its place is not followed.
+func linkedWorktrees(dir string) ([]fs.DirEntry, error) {
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil && !info.IsDir() {
+		err = fmt.Errorf("%s is not a folder", dir)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadDir(dir)
 }
 
 // isDir reports whether path is a directory itself, not a link to one.
@@ -176,8 +193,12 @@ func trim(own string, bound int64, report func(string)) error {
 		}
 	}
 	overBound := "over the limit of " + FormatSize(bound) + " for all build caches of this repository"
+	caches, err := repositoryCaches(own)
+	if err != nil {
+		return nil // which ones are the least recently used is not known
+	}
 	left, full := bound, false
-	for _, c := range repositoryCaches(own) {
+	for _, c := range caches {
 		if c.rest {
 			finish(c)
 		}

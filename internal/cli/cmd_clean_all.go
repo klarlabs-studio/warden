@@ -4,20 +4,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/infrastructure/buildcache"
 )
 
 // cleanAllBuildCaches removes the build caches of every worktree of the
 // repository that the cache at own belongs to. One that cannot be removed, or
-// that a run is using, stays, and the rest goes on.
+// that a run is using, stays, and the rest goes on. So it does when the list of
+// worktrees cannot be read, for the caches that are known.
 func cleanAllBuildCaches(own string, stdout, stderr io.Writer) int {
-	dirs := buildcache.All(own)
-	if len(dirs) == 0 {
+	dirs, listErr := buildcache.All(own)
+	if len(dirs) == 0 && listErr == nil {
 		_, _ = fmt.Fprintln(stdout, "this repository has no build cache")
 		return 0
 	}
 	code, removed, freed := 0, 0, int64(0)
+	if listErr != nil {
+		code = fail(stderr, fmt.Errorf("the list of build caches is incomplete: the list of worktrees cannot be read: %w", listErr))
+	}
 	for _, dir := range dirs {
 		ev, err := buildcache.Clean(dir)
 		switch {
@@ -39,15 +44,13 @@ func cleanAllBuildCaches(own string, stdout, stderr io.Writer) int {
 }
 
 // listBuildCaches is cleanAllBuildCaches' dry run.
-func listBuildCaches(own string, stdout io.Writer) {
-	caches := buildcache.List(own)
-	if len(caches) == 0 {
+func listBuildCaches(own string, stdout io.Writer) int {
+	caches, listErr := buildcache.List(own)
+	if len(caches) == 0 && listErr == nil {
 		_, _ = fmt.Fprintln(stdout, "this repository has no build cache")
-		return
+		return 0
 	}
-	var total int64
 	for _, c := range caches {
-		total += c.Size
 		used := "last use unknown"
 		if !c.Used.IsZero() {
 			used = "last used " + c.Used.Local().Format("2006-01-02 15:04")
@@ -61,7 +64,36 @@ func listBuildCaches(own string, stdout io.Writer) {
 		}
 		_, _ = fmt.Fprintf(stdout, "%10s  %s  %s\n", sizeOf(c), used, where)
 	}
-	_, _ = fmt.Fprintf(stdout, "`warden clean --all` would remove %d build cache(s), %s; nothing was removed now\n", len(caches), buildcache.FormatSize(total))
+	_, _ = fmt.Fprintf(stdout, "`warden clean --all` would remove up to %d build cache(s), %s; one that a run is using stays. Nothing was removed now\n",
+		len(caches), totalSize(caches, listErr))
+	if listErr != nil {
+		return 1
+	}
+	return 0
+}
+
+// totalSize is what caches take together, and what is not in that number.
+// listErr is List's.
+func totalSize(caches []buildcache.Cache, listErr error) string {
+	var total int64
+	unmeasured := 0
+	for _, c := range caches {
+		total += c.Size
+		if c.Err != nil {
+			unmeasured++
+		}
+	}
+	var missing []string
+	if unmeasured > 0 {
+		missing = append(missing, fmt.Sprintf("%d could not be measured", unmeasured))
+	}
+	if listErr != nil {
+		missing = append(missing, "the list of worktrees cannot be read: "+listErr.Error())
+	}
+	if len(missing) == 0 {
+		return buildcache.FormatSize(total)
+	}
+	return "at least " + buildcache.FormatSize(total) + " (" + strings.Join(missing, "; ") + ")"
 }
 
 func sizeOf(c buildcache.Cache) string {

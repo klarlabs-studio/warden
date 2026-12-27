@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -272,7 +273,7 @@ func TestCmdClean_All(t *testing.T) {
 		if code != 0 || errb != "" {
 			t.Fatalf("code=%d err=%q", code, errb)
 		}
-		for _, want := range []string{"1.0 KiB", "2.0 KiB", "4.0 KiB", "gone (this folder is gone)", "last use unknown", "would remove 3 build cache(s), 7.0 KiB"} {
+		for _, want := range []string{"1.0 KiB", "2.0 KiB", "4.0 KiB", "gone (this folder is gone)", "last use unknown", "would remove up to 3 build cache(s), 7.0 KiB", "one that a run is using stays"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("no %q in\n%s", want, out)
 			}
@@ -310,6 +311,36 @@ func TestCmdClean_All(t *testing.T) {
 		}
 		if there(own) || !there(linked[0]) || there(linked[1]) {
 			t.Error("the wrong caches are left")
+		}
+	})
+	t.Run("a cache that cannot be measured, and a list that cannot be read", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a folder that cannot be read")
+		}
+		own, linked := setup(t)
+		lock := func(dir string) {
+			if err := os.Chmod(dir, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		}
+		lock(linked[0])
+		_, out, _ := run("clean", "--all", "--dry-run")
+		_, status, _ := run("status")
+		for name, text := range map[string]string{"dry run": out, "status": status} {
+			if !strings.Contains(text, "at least 5.0 KiB (1 could not be measured)") {
+				t.Errorf("%s: no word that the total is incomplete:\n%s", name, text)
+			}
+		}
+		lock(filepath.Join(filepath.Dir(filepath.Dir(own)), "worktrees"))
+		code, out, _ := run("clean", "--all", "--dry-run")
+		_, status, _ = run("status")
+		if code == 0 || !strings.Contains(out, "at least 1.0 KiB") || !strings.Contains(out, "list of worktrees") || !strings.Contains(status, "list of worktrees") {
+			t.Errorf("dry run: code=%d\n%s\nstatus:\n%s", code, out, status)
+		}
+		code, out, errb := run("clean", "--all")
+		if code == 0 || code == exitContention || there(own) || !strings.Contains(out, "removed 1") || !strings.Contains(errb, "incomplete") {
+			t.Errorf("clean: code=%d out=%q err=%q", code, out, errb)
 		}
 	})
 	t.Run("without --all only this one goes", func(t *testing.T) {
