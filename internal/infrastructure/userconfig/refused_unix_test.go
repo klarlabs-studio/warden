@@ -80,3 +80,46 @@ func TestFix_QuotesThePath(t *testing.T) {
 		t.Errorf("after the advised command: %v", err)
 	}
 }
+
+// A config.yaml that is there but cannot be read, or cannot be ruled out, may
+// name a queue. Beside it: TestLoad_ADirectoryThatCannotExistHasNoSettings,
+// where there is none for certain.
+func TestLoad_WhatCannotBeReadMayNameAQueue(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	locked := func(t *testing.T, path string) {
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
+	}
+	for name, prepare := range map[string]func(t *testing.T, dir, path string){
+		"no permission for the folder": func(t *testing.T, dir, _ string) {
+			write(t, dir, "history: false\n")
+			locked(t, dir)
+		},
+		"no permission for the file": func(t *testing.T, dir, path string) {
+			write(t, dir, "history: false\n")
+			locked(t, path)
+		},
+		"a dangling link": func(t *testing.T, dir, path string) {
+			if err := os.Symlink(filepath.Join(dir, "nothing"), path); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a link to itself": func(t *testing.T, _, path string) {
+			if err := os.Symlink(path, path); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := userDir(t)
+			prepare(t, dir, filepath.Join(dir, FileName))
+			if _, err := Load(dir); err == nil || !MayNameQueue(err) {
+				t.Errorf("err %v, may name a queue %v; want refused, and yes", err, MayNameQueue(err))
+			}
+		})
+	}
+}
