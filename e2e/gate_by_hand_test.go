@@ -74,6 +74,7 @@ func (b byHand) unchanged(what string, f func()) {
 // A gate git did not start checks, publishes nothing and says so. The next
 // push reuses it and publishes then.
 func TestE2E_GateByHandPublishesNothing(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	head := b.commitFile("work.txt", "not ready\n")
 	b.unchanged("a gate by hand", func() {
@@ -121,6 +122,7 @@ func TestE2E_GateByHandPublishesNothing(t *testing.T) {
 // A rewritten branch, and every way warden pushes by itself: a gate by hand
 // touches no remote branch and moves no local one.
 func TestE2E_GateByHandNeverTouchesABranch(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		config string
 		args   []string
@@ -173,6 +175,7 @@ func TestE2E_GateByHandNeverTouchesABranch(t *testing.T) {
 // A step that rewrites the commit: the branch stays, and no note claims that
 // the commit on it was checked.
 func TestE2E_GateByHandWithARewritingStep(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	b.write(".warden.yaml", "commands: { unit: \"git commit --amend --no-verify -qm rewritten\" }\nsteps: { pre_push: [unit] }\n")
 	b.git("add", ".warden.yaml")
@@ -193,6 +196,7 @@ func TestE2E_GateByHandWithARewritingStep(t *testing.T) {
 
 // What another publication sends later: neither the local note nor the commit.
 func TestE2E_GateByHandStaysLocalWhenOthersPublish(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	b.git("switch", "-q", "-c", "private")
 	secret := b.commitFile("private.txt", "stays here\n")
@@ -214,6 +218,7 @@ func TestE2E_GateByHandStaysLocalWhenOthersPublish(t *testing.T) {
 // git asks the hook also when there is nothing to push. Nothing is published
 // then either, and such a push succeeds as before.
 func TestE2E_PushOfNothingStillSucceeds(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	if out, code := b.run(nil, "git", "push", "origin", "main"); code != 0 {
 		t.Fatalf("push: %d\n%s", code, out)
@@ -227,6 +232,7 @@ func TestE2E_PushOfNothingStillSucceeds(t *testing.T) {
 
 // --attest-only publishes the note: that is what it is for. Kiln relies on it.
 func TestE2E_AttestOnlyStillPublishes(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	head := b.commitFile("one.txt", "1\n")
 	if out, code := b.gate("--attest-only"); code != 0 {

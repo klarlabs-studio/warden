@@ -40,6 +40,7 @@ func timingFor(t *testing.T, rep domain.TimingsReport, step domain.StepName) dom
 // in, and the same figures in the note, signed by the note's key — and the
 // note still verifies.
 func TestGoldenFleet_StepTimingsOnAPassingGate(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.commitConfig("hooks: { pre_push: true }\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"sleep 0.3\", test: \"true\" }\nrules: []\n")
 	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {
@@ -99,6 +100,7 @@ func TestGoldenFleet_StepTimingsOnAPassingGate(t *testing.T) {
 // where its time went: the failed step with its duration, and the step it
 // pre-empted as not run.
 func TestGoldenFleet_StepTimingsOnAFailingGate(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.commitConfig("hooks: { pre_push: true }\nparallel: false\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"false\", test: \"true\" }\nrules: []\n")
 	if out, code := g.warden("init", "--pin", e2ePin); code != 0 {

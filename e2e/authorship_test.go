@@ -19,6 +19,7 @@ const agentCoAuthor = "Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 // published; and editing the declarations out of the note breaks the
 // signature, so a verifier cannot be shown a note without them.
 func TestGoldenFleet_AuthorshipSignalsAreBound(t *testing.T) {
+	t.Parallel()
 	t.Run("the note lists the declaration", func(t *testing.T) {
 		g := newGoldenRepo(t)
 		g.writeFile(".warden.yaml", "hooks: { pre_push: true }\nprofile: permissive\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n")

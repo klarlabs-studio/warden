@@ -6,16 +6,49 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+**Upgrade note.** If you use `pre_push_prefix`, check your `config.yaml` before you
+upgrade: a push that until now ran its gate without the queue, with one line of
+notice, now stops. Two cases may surprise you: the file is a symlink, as dotfile
+managers make it, or its directory is writable by your group. The message says how
+to repair each.
+
 ### Changed
 
+- **A queue that cannot be used stops the push** (#577). If warden cannot use your
+  `config.yaml` and the file may name a `pre_push_prefix`, no gate runs, and the
+  push stops with exit code `78`, the reason and the repair. A queue program that
+  is not installed is still only a notice.
+- **An unknown key in `config.yaml` no longer switches the queue off.** Warden
+  ignores the key and says so.
 - **The build cache limit covers all worktrees of a repository together** (#584).
   Until now each worktree's cache had the 5 GiB limit for itself. After a
-  pre-push gate, warden now removes the caches of worktrees whose folder is gone, then the least
-  recently used ones until the rest fits. It never removes a cache in use, and it
-  prints what it removed and how much. If you use several worktrees of a Rust
-  repository and want to keep all their caches, raise `WARDEN_BUILD_CACHE_MAX`.
-  With a single checkout the limit is as before, except that a commit's hook no
-  longer cleans up, so a commit never waits for it.
+  pre-push gate, warden now removes the caches of worktrees whose folder is gone,
+  then the least recently used ones until the rest fits. It never removes a cache
+  in use, and it prints what it removed and how much. If you use several worktrees
+  of a Rust repository and want to keep all their caches, raise
+  `WARDEN_BUILD_CACHE_MAX`.
+- **A commit's hook no longer cleans up the build cache,** so a commit never waits
+  for it. If you installed only the pre-commit hook, nothing limits the cache any
+  more: run `warden clean` now and then.
+
+### Fixed
+
+- **Windows: a dry run publishes nothing, and neither does a push that is gone**
+  (#576). `git push --dry-run` published the commit and its note there, and a gate
+  went on after its `git push` was killed. Warden now finds that `git push` on
+  Windows too. Where it cannot, it says so at the push.
+
+- **Gates that end at the same moment keep all their notes** (#588). If two gates
+  of one clone, its linked worktrees included, wrote their notes at the same time,
+  one of them could be lost without an error, and its commit had to be gated again.
+- **A re-attestation gives way to the remote's proof.** If a build machine gated a
+  merge while your machine re-attested it, the two notes for that commit
+  conflicted, and every later gate in your clone ended with exit code `4`. Your
+  clone now takes the remote's note, if a trusted key signed it and it proves the
+  commit, and names the note it replaced. Two gates of the same commit are still
+  reported as a conflict.
+- `warden reattest --push` said "and pushed" also when its note had not reached the
+  remote. It now says so and exits with `1`.
 
 ## [0.56.1] - 2026-12-27
 

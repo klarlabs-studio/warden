@@ -12,6 +12,7 @@ import (
 // once, after the pre-push hook ran. warden's output must say the gate
 // passed and to push again, and pushing again must land the commit.
 func TestGoldenFleet_AFailedPushAfterAPassSaysToPushAgain(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	h.write("b.txt", "change\n")
 	h.git("add", "b.txt")

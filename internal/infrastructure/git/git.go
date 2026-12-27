@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -53,6 +54,12 @@ type Repo struct {
 	// session, while a VerifiedSession is open, is the verified view every
 	// verified walk shares (#459).
 	session *viewSession
+	// Yields decides whether this clone's note gives way to the remote's when
+	// both hold a different one for the same commit. Nil: it never does, and
+	// the conflict is reported. Yielded is told about each that did, once the
+	// notes are published.
+	Yields  func(NoteConflict) bool
+	Yielded func(NoteConflict)
 }
 
 // Open finds the repository root containing path and returns a Repo. Resolving
@@ -179,6 +186,36 @@ func runCmd(cmd *exec.Cmd, args []string) (string, error) {
 		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return stdout.String(), nil
+}
+
+// runAtMost is run for a command whose output somebody else decides: more than
+// limit bytes is an error, and git is stopped.
+func (r *Repo) runAtMost(limit int64, args ...string) (string, error) {
+	cmd := gitCmd(r.Dir, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	out, readErr := io.ReadAll(io.LimitReader(stdout, limit+1))
+	tooMuch := int64(len(out)) > limit
+	if tooMuch || readErr != nil {
+		_ = cmd.Process.Kill()
+	}
+	err = cmd.Wait()
+	switch {
+	case tooMuch:
+		return "", fmt.Errorf("git %s: more than %d bytes of output", strings.Join(args, " "), limit)
+	case readErr != nil:
+		return "", readErr
+	case err != nil:
+		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // ResolveSHA resolves a ref (branch, tag, HEAD, short sha) to a full commit SHA.

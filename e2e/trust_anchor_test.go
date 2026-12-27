@@ -20,6 +20,7 @@ const goldenConfig = "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\nco
 // nothing the roster names vouches for either commit. Before ADR 0014 doctor
 // called the tip verified and the other commit covered.
 func TestGoldenFleet_ARosterJudgesTheSigner(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	env := []string{"WARDEN_CONFIG_DIR=" + t.TempDir()}
@@ -89,6 +90,7 @@ func TestGoldenFleet_ARosterJudgesTheSigner(t *testing.T) {
 // read, are both "could not run" (exit 1), never a report with signers
 // unjudged.
 func TestGoldenFleet_DoctorFailsClosedOnTheAnchor(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("gated")

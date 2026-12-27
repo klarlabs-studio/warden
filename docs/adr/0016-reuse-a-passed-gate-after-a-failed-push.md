@@ -161,7 +161,12 @@ stops there: the push further up is that gate's.
 - **The command line cannot be read, or no `git push` is found:** the push goes
   on as before, and a line says that warden cannot see whether it is a dry
   run. Stopping it instead would stop every push on such a machine.
-- **Windows, and systems other than Linux and macOS:** not recognised, and only
+- **Windows** (since 0.57): the same. A program that Git's shell runs by `exec` gets
+  a new process there and the old one ends, so the walk to git meets processes
+  that have ended. One that somebody still holds a handle to names its parent, and
+  the walk goes on. If nothing is left of one, the walk breaks. That is the case
+  above: the push goes on, and a line says so.
+- **Systems other than Linux, macOS and Windows:** not recognised, and only
   documented. `git push --dry-run --no-verify` starts no hook anywhere.
 
 ### 1.6 A push that is gone
@@ -179,7 +184,9 @@ the git process (§1.5), with its start time, because process ids are reused.
   gate on a guess.
 - **Not for `--attest-only`**, which is no part of a push. A gate by hand has no
   git to look at.
-- **Windows, and systems other than Linux and macOS:** not recognised, and only
+- **Windows** (since 0.57): the same, but only the step's own command is ended.
+  What that had started can run on.
+- **Systems other than Linux, macOS and Windows:** not recognised, and only
   documented.
 
 What remains: git can end in the moment between the last look and the

@@ -54,6 +54,7 @@ func workspacesOutput(t *testing.T, raw string) []string {
 }
 
 func TestGoldenFleet_ScopeVerifyActionOutputs(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX action")
 	}

@@ -17,6 +17,7 @@ import (
 // covered, none of them a bypass. `verify` has always refused such a note;
 // doctor and fleet must now say the same.
 func TestGoldenFleet_AnEditedSignedNoteIsDefectiveAndCoversNothing(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("first of three")

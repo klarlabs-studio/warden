@@ -53,6 +53,10 @@ func TestParse(t *testing.T) {
 		"git":                                         {false, false},
 		"sh -c git push -n":                           {false, false},
 		"C:/Program_Files/Git/git.exe push --dry-run": {true, true},
+		"C:/Program_Files/Git/GIT.EXE push --dry-run": {true, true},
+		"GIT push --dry-run":                          {true, true},
+		"/usr/bin/Git push -n":                        {true, true},
+		"Git-Push -n":                                 {true, true},
 	} {
 		if push, dry := parse(strings.Fields(line)); push != want.push || dry != want.dry {
 			t.Errorf("%s: push %v, dry %v; want %v, %v", line, push, dry, want.push, want.dry)
@@ -107,7 +111,7 @@ func TestWalk(t *testing.T) {
 
 // The real process table: exact arguments, with spaces and empty ones.
 func TestReadProcess(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		if _, err := Find(); !errors.Is(err, errors.ErrUnsupported) {
 			t.Fatalf("err = %v, want unsupported", err)
 		}
@@ -138,7 +142,7 @@ func TestReadProcess(t *testing.T) {
 // Gone: running, killed but not waited for, waited for, and another process
 // under the same id.
 func TestGone(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		if (&Push{pid: os.Getpid()}).Gone() {
 			t.Error("a process that cannot be read must not count as gone")
 		}

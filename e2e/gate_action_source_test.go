@@ -15,6 +15,7 @@ import (
 // branch, in the fresh clone a CI job has: refused with the notes alone,
 // accepted once the action's own step fetched the source commit.
 func TestGoldenFleet_GateActionFetchesTheSourceOfAReattestedSquash(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX action")
 	}

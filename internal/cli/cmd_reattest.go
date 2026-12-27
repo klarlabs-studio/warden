@@ -63,6 +63,9 @@ func reportReattest(stdout io.Writer, res service.ReattestResult, push bool) int
 		pushed = " and pushed"
 	}
 	switch {
+	case res.Yielded != "":
+		_, _ = fmt.Fprintf(stdout, "warden: %s was already proven on the remote by the time of the push; that note stands.\n", short(res.Target))
+		return 0
 	case res.Refused:
 		_, _ = fmt.Fprintf(stdout, "warden: not re-attesting %s from %s: its run's commit-scoped steps (%s) must be re-run on %s, and were not: %s. Nothing was written; run the gate on %s.\n",
 			short(res.Target), short(res.Source), stepList(res.NotRechecked), short(res.Target), strings.Join(res.RecheckWhy, "; "), short(res.Target))

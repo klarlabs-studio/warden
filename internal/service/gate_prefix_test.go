@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/infrastructure/gateprefix"
 )
 
@@ -59,9 +61,9 @@ func TestGateQueueFor_ThePrefixWithWardenAsItsHelper(t *testing.T) {
 	}
 }
 
-// A setting that cannot be read, or a warden that cannot be the helper, never
-// stops the gate: it runs without the prefix and says why.
-func TestGateQueueFor_UnusableSaysWhy(t *testing.T) {
+// A queue setting that cannot be read, or a warden that cannot be the helper,
+// admits no gate and says why (#577).
+func TestGateQueueFor_UnusableStopsTheGate(t *testing.T) {
 	for name, tc := range map[string]struct{ body, exe, want string }{
 		"bad setting":   {"pre_push_prefix: \"queue-tool --\"\n", "/usr/local/bin/warden", "config.yaml"},
 		"no executable": {"pre_push_prefix: [queue-tool, --]\n", "", "own executable"},
@@ -71,14 +73,38 @@ func TestGateQueueFor_UnusableSaysWhy(t *testing.T) {
 			if q == nil {
 				t.Fatal("no queue: the problem would go unsaid")
 			}
-			s, err := q.Enter(context.Background(), "shop")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if n := s.Notice(); !strings.Contains(n, tc.want) || !strings.HasSuffix(n, "running the gate without it") {
-				t.Errorf("notice %q, want it to name %q", n, tc.want)
+			if _, err := q.Enter(context.Background(), "shop"); !errors.Is(err, application.ErrGateQueueUnusable) || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err %v, want ErrGateQueueUnusable that names %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A file without a queue has none to lose: the gate runs, and what was ignored
+// is said.
+func TestGateQueueFor_NoQueueToLose(t *testing.T) {
+	q := gateQueueFor(userConfig(t, "history: maybe\n"), "/usr/local/bin/warden", false, nil)
+	if q == nil {
+		t.Fatal("the problem would go unsaid")
+	}
+	s, err := q.Enter(context.Background(), "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := s.Notice(); !strings.Contains(n, "history") || !strings.Contains(n, "ignored") {
+		t.Errorf("notice %q", n)
+	}
+}
+
+// An unknown key leaves the queue in place, and is said.
+func TestGateQueueFor_KeepsTheQueueBesideAnUnknownKey(t *testing.T) {
+	q := gateQueueFor(userConfig(t, "pre_push_prefix: [queue-tool, --]\nfuture: 1\n"), "/usr/local/bin/warden", false, nil)
+	n, ok := q.(gateprefix.Noted)
+	if !ok {
+		t.Fatalf("queue is %T", q)
+	}
+	if p, ok := n.Queue.(*gateprefix.Prefix); !ok || !slices.Equal(p.Args, []string{"queue-tool", "--"}) || !strings.Contains(n.Text, "future") {
+		t.Errorf("queue %#v, notice %q", n.Queue, n.Text)
 	}
 }
 

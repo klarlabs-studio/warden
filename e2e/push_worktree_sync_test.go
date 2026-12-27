@@ -35,6 +35,7 @@ func behindNewBranch(t *testing.T) (*harness, string) {
 // git (exit 0, not warden's exit 3), and the local branch, index and worktree
 // are left where they were.
 func TestE2E_PushOfABranchBehindItsBaseIsNotRebased(t *testing.T) {
+	t.Parallel()
 	h, remote := behindNewBranch(t)
 	h.write("a.txt", "edited, not committed\n")
 	before := h.git("rev-parse", "HEAD")
@@ -60,6 +61,7 @@ func TestE2E_PushOfABranchBehindItsBaseIsNotRebased(t *testing.T) {
 // A branch that conflicts with its base is refused with the commands to bring
 // it up to date; nothing is pushed and nothing local moves.
 func TestE2E_PushOfABranchThatConflictsWithItsBaseIsRefusedWithTheCommand(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	h.git("switch", "-c", "feature")
 	h.write("a.txt", "feature\n")

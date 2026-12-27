@@ -70,7 +70,7 @@ func feedbackProblems(t *testing.T, dir string) string {
 	t.Helper()
 	cmd := exec.Command(wardenBin, "feedback", "status", "--format", "problems")
 	cmd.Dir = dir
-	cmd.Env = hookEnv()
+	cmd.Env = append(hookEnv(), "WARDEN_CONFIG_DIR="+settingsOf(t))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("feedback status --format problems: %v\n%s", err, out)

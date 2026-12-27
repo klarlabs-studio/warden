@@ -93,6 +93,7 @@ func mergeResultOf(t *testing.T, remote string) (sha, key string) {
 }
 
 func TestGoldenFleet_MergeResultCoversTheForgesUpdateBranch(t *testing.T) {
+	t.Parallel()
 	g, h, b := updateBranchShape(t, mergeCfg)
 
 	out, code := g.warden("run", "pre-push", "--merge-result", "origin/main")
@@ -130,6 +131,7 @@ func TestGoldenFleet_MergeResultCoversTheForgesUpdateBranch(t *testing.T) {
 // main moves again after the merge result was proven: the forge's merge has
 // another base parent and another tree, so nothing stands for it.
 func TestGoldenFleet_MergeResultGoesStaleWhenMainMovesAgain(t *testing.T) {
+	t.Parallel()
 	g, _, _ := updateBranchShape(t, mergeCfg)
 	if out, code := g.warden("run", "pre-push", "--merge-result", "origin/main"); code != 0 {
 		t.Fatalf("merge result: exit %d\n%s", code, out)
@@ -151,6 +153,7 @@ func TestGoldenFleet_MergeResultGoesStaleWhenMainMovesAgain(t *testing.T) {
 // A step declared commit_scoped: reads the commit's own metadata, which is
 // what differs between M and M': the equivalence is refused, by name.
 func TestGoldenFleet_MergeResultRefusesACommitScopedStep(t *testing.T) {
+	t.Parallel()
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, stamp] }\ncommands: { lint: \"true\", stamp: \"true\" }\ncommit_scoped: [stamp]\nrules: []\n"
 	g, _, _ := updateBranchShape(t, cfg)
 	if out, code := g.warden("run", "pre-push", "--merge-result", "origin/main"); code != 0 {

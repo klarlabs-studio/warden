@@ -83,6 +83,7 @@ func remoteRef(t *testing.T, remote, ref string) string {
 
 // git's own push: warden first, then the hook with git's arguments and refs.
 func TestE2E_ExistingPrePushHookRunsAfterTheGate(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	log := filepath.Join(t.TempDir(), "hook.log")
 	existingHook(t, h, "pre-push", recorder(log))
@@ -151,6 +152,7 @@ func TestE2E_ExistingPrePushHookRunsAfterTheGate(t *testing.T) {
 // warden's own push, which git runs no hook for: the kept hook runs before
 // it, with the commit that is really pushed.
 func TestE2E_ExistingPrePushHookRunsBeforeWardensOwnPush(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	log := filepath.Join(t.TempDir(), "hook.log")
 	existingHook(t, h, "pre-push", recorder(log))
@@ -182,6 +184,7 @@ func TestE2E_ExistingPrePushHookRunsBeforeWardensOwnPush(t *testing.T) {
 
 // The existing pre-commit hook runs first: what it stages is what is checked.
 func TestE2E_ExistingPreCommitHookRunsFirst(t *testing.T) {
+	t.Parallel()
 	h, _ := pushRepo(t)
 	h.write(".warden.yaml", "commands: { lint: \"! grep -q dirty f.txt\" }\nsteps: { pre_commit: [lint], pre_push: [lint] }\n")
 	h.write("f.txt", "clean\n")
@@ -210,6 +213,7 @@ func TestE2E_ExistingPreCommitHookRunsFirst(t *testing.T) {
 // Linked worktrees share one hooks directory: arming and disabling from one
 // of them restores the very file, and a push from it runs both.
 func TestE2E_ExistingHookFromALinkedWorktree(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	log := filepath.Join(t.TempDir(), "hook.log")
 	body := recorder(log)
@@ -252,6 +256,7 @@ func TestE2E_ExistingHookFromALinkedWorktree(t *testing.T) {
 
 // Interrupting ends the hook and everything it started, and pushes nothing.
 func TestE2E_InterruptEndsTheExistingHook(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	dir := t.TempDir()
 	started, late := filepath.Join(dir, "started"), filepath.Join(dir, "late")
@@ -294,6 +299,7 @@ func TestE2E_InterruptEndsTheExistingHook(t *testing.T) {
 // push, and does not leave when the gate fails. git-lfs is required, not
 // optional: a skip here would read as a pass.
 func TestE2E_GitLFSNextToWarden(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git-lfs"); err != nil {
 		t.Fatal("git-lfs is not on PATH; this scenario proves that warden works next to it")
 	}

@@ -92,10 +92,12 @@ func TestHistoryResult(t *testing.T) {
 // It is the user's setting, in the user's own file.
 func TestHistoryEnabled(t *testing.T) {
 	for body, want := range map[string]bool{
-		"":                   historyByDefault,
-		"history: true\n":    true,
-		"history: false\n":   false,
-		"history: perhaps\n": false,
+		"":                           historyByDefault,
+		"history: true\n":            true,
+		"history: false\n":           false,
+		"history: perhaps\n":         false,
+		"histroy: false\n":           false, // meant to switch it off, so it stays off
+		"history: true\nfuture: 1\n": true,
 	} {
 		dir := t.TempDir()
 		if err := os.Chmod(dir, 0o700); err != nil {

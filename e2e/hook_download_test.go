@@ -100,6 +100,7 @@ func releaseServer(t *testing.T, home, version, bin string) (stop func(), served
 // and run it: a commit and a push are gated by it, and the next ones use the
 // copy kept in the cache.
 func TestE2E_HooksWorkWithoutWardenOnPath(t *testing.T) {
+	t.Parallel()
 	const systemPath = "/usr/bin:/bin"
 	for _, dir := range strings.Split(systemPath, ":") {
 		if _, err := os.Stat(filepath.Join(dir, "warden")); err == nil {

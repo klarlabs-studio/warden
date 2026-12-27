@@ -355,7 +355,8 @@ jobs:
       pull-requests: write
     secrets: inherit
     with:
-      # Runtime tests run on Unix; Windows compilation is checked below.
+      # Runtime tests run on Unix. Windows compilation, and what behaves differently
+      # there, are checked below.
       cross-platform: false
       # Only the protected verifier may supply an exact candidate reuse SHA.
       # A skipped/failed verifier emits nothing and leaves the container running.
@@ -386,8 +387,9 @@ jobs:
           CGO_ENABLED: "0"
         run: go build ./...
 
-  # File locks, renames and open files work differently on Windows, and a
-  # compile does not show it. Not a required check.
+  # File locks, renames, open files and processes work differently on Windows,
+  # and a compile does not show it. The shell that Git for Windows starts for a
+  # hook exists only there (#576). Not a required check.
   windows-test:
     needs: [shadow-plan]
     if: ${{ !cancelled() }}
@@ -403,6 +405,40 @@ jobs:
           go-version-file: go.mod
       - name: Test the build cache
         run: go test -count=1 -v ./internal/infrastructure/buildcache
+      - name: Test how the git push that started a hook is found
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v ./internal/infrastructure/gitpush
+      # The control: warden 0.56.1 cannot see its git push on Windows. If the
+      # script did not catch that, a green step after it would prove nothing.
+      - name: The script fails with a warden that has the bug
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SHA256: 1eb1bd323625b983668c5fd6150a917be90c6dfb9b34b04c0d1c50884c6156ff
+        run: |
+          mkdir "$RUNNER_TEMP/old" && cd "$RUNNER_TEMP/old"
+          curl -fsSL --retry 3 -o warden.zip https://github.com/klarlabs-studio/warden/releases/download/v0.56.1/warden_0.56.1_windows_amd64.zip
+          echo "$SHA256  warden.zip" | sha256sum -c -
+          /c/Windows/System32/tar.exe -xf warden.zip warden.exe # Git's bash has no unzip
+          cd "$GITHUB_WORKSPACE"
+          bash scripts/push-detection-test.sh "$(cygpath -u "$RUNNER_TEMP")/old/warden.exe" > "$RUNNER_TEMP/control" 2>&1 || true
+          cat "$RUNNER_TEMP/control"
+          diff - <(grep -E '^(ok|FAIL) ' "$RUNNER_TEMP/control") <<'EXPECTED'
+          ok    warden init
+          ok    a dry run whose checks pass succeeds
+          FAIL  warden says that it is a dry run
+          FAIL  a dry run publishes nothing
+          FAIL  a gate whose git push was killed stops and says why
+          FAIL  a killed push publishes nothing
+          ok    a plain push publishes the commit and its note
+          EXPECTED
+      - name: Try a dry run, a killed push and a push with the real binary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/bin"
+          go build -o "$RUNNER_TEMP/bin/warden.exe" .
+          bash scripts/push-detection-test.sh "$(cygpath -u "$RUNNER_TEMP")/bin/warden.exe"
 
   # warden-specific end-to-end: build the binary and drive the real gate
   # (pre-commit, pre-push self-push + provenance notes, doctor bypass audit)
@@ -475,7 +511,7 @@ jobs:
       # does — Go replays a cached PASS and the suite silently stops running.
       # See the note in e2e/e2e_test.go.
       - name: Run e2e tests
-        run: WARDEN_E2E=1 WARDEN_REQUIRE_HOOK_TOOLS=1 go test ./e2e/ -v -count=1
+        run: WARDEN_E2E=1 WARDEN_REQUIRE_HOOK_TOOLS=1 go test ./e2e/ -v -count=1 -parallel 4
 
   # The same live boundary checks as the Docker run above, against the other
   # two Docker-compatible engines warden supports. Both run ROOTLESS, as the

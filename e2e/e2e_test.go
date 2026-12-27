@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -65,12 +66,25 @@ func TestMain(m *testing.M) {
 		panic("build warden: " + err.Error() + "\n" + string(out))
 	}
 	// Never the developer's own settings: with a pre_push_prefix in them, a
-	// test's push waits in that machine's real queue.
-	if err := os.Setenv("WARDEN_CONFIG_DIR", filepath.Join(dir, "config")); err != nil {
+	// test's push waits in that machine's real queue. Not a folder for all tests
+	// either, since they run side by side: each brings its own (settingsOf), and
+	// this one stays empty.
+	shared := filepath.Join(dir, "shared-config")
+	if err := os.Setenv("WARDEN_CONFIG_DIR", shared); err != nil {
+		panic(err)
+	}
+	// In a gate's step this is set, and warden then takes itself for a run
+	// inside a gate: no queue, no user settings. CI runs the suite without it,
+	// and so does the gate now, or it passes what CI refuses.
+	if err := os.Unsetenv("WARDEN_HOOK"); err != nil {
 		panic(err)
 	}
 	testenv.NameDefaultBranch()
 	code := m.Run()
+	if _, err := os.Stat(shared); err == nil {
+		fmt.Fprintln(os.Stderr, "e2e: a test ran warden without a settings folder of its own; give the command the environment of harness.env")
+		code = 1
+	}
 	_ = os.RemoveAll(dir) // os.Exit skips defers, so clean up explicitly
 	os.Exit(code)
 }
@@ -79,6 +93,29 @@ func TestMain(m *testing.M) {
 type harness struct {
 	t   *testing.T
 	dir string
+}
+
+// settings holds the settings folder of each test, by the test's name.
+var settings sync.Map
+
+// settingsOf is the settings folder of the test t, the same for every harness
+// in it: a second clone in a test signs with the same key.
+func settingsOf(t *testing.T) string {
+	t.Helper()
+	if dir, ok := settings.Load(t.Name()); ok {
+		return dir.(string)
+	}
+	dir := t.TempDir()
+	settings.Store(t.Name(), dir)
+	t.Cleanup(func() { settings.Delete(t.Name()) })
+	return dir
+}
+
+// env is this process's environment with the test's own settings folder, and
+// extra on top.
+func (h *harness) env(extra ...string) []string {
+	h.t.Helper()
+	return append(append(os.Environ(), "WARDEN_CONFIG_DIR="+settingsOf(h.t)), extra...)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -94,6 +131,7 @@ func (h *harness) git(args ...string) string {
 	h.t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = h.dir
+	cmd.Env = h.env()
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		h.t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -112,6 +150,7 @@ func (h *harness) wardenIn(stdin string, args ...string) (string, int) {
 	h.t.Helper()
 	cmd := exec.Command(wardenBin, args...)
 	cmd.Dir = h.dir
+	cmd.Env = h.env()
 	if stdin == "" {
 		stdin = pushedRefs(h.t, h.dir, args)
 	}
@@ -186,7 +225,7 @@ func (h *harness) gitTry(args ...string) (string, int) {
 	h.t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = h.dir
-	cmd.Env = hookEnv()
+	cmd.Env = append(hookEnv(), "WARDEN_CONFIG_DIR="+settingsOf(h.t))
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -212,6 +251,7 @@ rules: []
 `
 
 func TestE2E_PreCommitGate(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.write("a.txt", "hello\n")
 	h.git("add", "a.txt")
@@ -240,6 +280,7 @@ func TestE2E_PreCommitGate(t *testing.T) {
 }
 
 func TestE2E_ConfigCommandCustomStep(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.write("a.txt", "hello\n")
 	h.git("add", "a.txt")
@@ -267,6 +308,7 @@ rules: []
 }
 
 func TestE2E_PrePushPushesWithProvenance(t *testing.T) {
+	t.Parallel()
 	// Bare remote + work repo.
 	remote := t.TempDir()
 	if out, err := exec.Command("git", "init", "--bare", remote).CombinedOutput(); err != nil {
@@ -336,6 +378,7 @@ func TestE2E_PrePushPushesWithProvenance(t *testing.T) {
 // substitutes its own 1); this one calls the hook entry point directly and
 // asserts what WARDEN returns, which is the code wrappers and agents read.
 func TestE2E_WardenPerformedPushExitsThree(t *testing.T) {
+	t.Parallel()
 	remote := t.TempDir()
 	if out, err := exec.Command("git", "init", "--bare", remote).CombinedOutput(); err != nil {
 		t.Fatalf("init bare: %v %s", err, out)
@@ -407,6 +450,7 @@ rules: []
 // refs/notes/warden push), warden exits 0 without running the pipeline, letting
 // git complete the push itself.
 func TestE2E_PrePushSkipsNonBranchPush(t *testing.T) {
+	t.Parallel()
 	remote := t.TempDir()
 	if out, err := exec.Command("git", "init", "--bare", remote).CombinedOutput(); err != nil {
 		t.Fatalf("init bare: %v %s", err, out)
@@ -434,6 +478,7 @@ func TestE2E_PrePushSkipsNonBranchPush(t *testing.T) {
 }
 
 func TestE2E_DoctorDetectsBypass(t *testing.T) {
+	t.Parallel()
 	remote := t.TempDir()
 	_ = exec.Command("git", "init", "--bare", remote).Run()
 	h := newHarness(t)
@@ -478,6 +523,7 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 // pre-empt it. That exit MUST stay non-zero: it is the only thing stopping git
 // from racing a stale ref onto the remote.
 func TestE2E_PrePushSelfPushWhenStepRewrites(t *testing.T) {
+	t.Parallel()
 	remote := t.TempDir()
 	if out, err := exec.Command("git", "init", "--bare", remote).CombinedOutput(); err != nil {
 		t.Fatalf("init bare: %v %s", err, out)
@@ -531,7 +577,7 @@ func (h *harness) wardenWithGH(ghScript string, args ...string) (stdout, stderr 
 	}
 	cmd := exec.Command(wardenBin, args...)
 	cmd.Dir = h.dir
-	cmd.Env = append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = h.env("PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"))
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
@@ -575,6 +621,7 @@ func evidenceRepo(t *testing.T) *harness {
 // printed a partial document would leave somebody a file to paste into a
 // spreadsheet, which is how the wrong number gets used.
 func TestE2E_EvidenceRefusesToGuessWhenTheForgeCannotBeRead(t *testing.T) {
+	t.Parallel()
 	h := evidenceRepo(t)
 
 	// gh installed, but holding a credential the forge rejects.
@@ -600,6 +647,7 @@ func TestE2E_EvidenceRefusesToGuessWhenTheForgeCannotBeRead(t *testing.T) {
 // through a long run. That commit is UNDETERMINED — excluded from the approval
 // population and disclaimed — never folded into "nobody approved this".
 func TestE2E_EvidenceReportsAnUnreadableCommitAsUndetermined(t *testing.T) {
+	t.Parallel()
 	h := evidenceRepo(t)
 
 	// The repository probe succeeds; every per-commit lookup is rate-limited.

@@ -27,6 +27,7 @@ func waitFor(t *testing.T, what, file string) {
 // A push that was withdrawn publishes nothing: git is killed, and the gate it
 // started must end with it, wherever it is.
 func TestE2E_GateEndsWithItsGit(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		wait, step bool   // where the gate is when git goes
 		args       string // of git push

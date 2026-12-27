@@ -196,6 +196,7 @@ func assertGLVerdict(t *testing.T, out string, code int, v map[string]string, wa
 }
 
 func TestGitLabCI_ValidNotePassesFromAShallowCheckout(t *testing.T) {
+	t.Parallel()
 	p := newGLProducer(t)
 	p.commit("change")
 	p.gate(p.cfgDir)
@@ -232,6 +233,7 @@ func TestGitLabCI_ValidNotePassesFromAShallowCheckout(t *testing.T) {
 }
 
 func TestGitLabCI_WrongKeyFails(t *testing.T) {
+	t.Parallel()
 	p := newGLProducer(t)
 	p.commit("change")
 	p.gate(p.cfgDir)
@@ -244,6 +246,7 @@ func TestGitLabCI_WrongKeyFails(t *testing.T) {
 }
 
 func TestGitLabCI_UnsignedNoteFails(t *testing.T) {
+	t.Parallel()
 	p := newGLProducer(t)
 	p.commit("change")
 	// A config dir that cannot exist: signing is best-effort, so the gate still
@@ -263,6 +266,7 @@ func TestGitLabCI_UnsignedNoteFails(t *testing.T) {
 }
 
 func TestGitLabCI_MissingNoteFails(t *testing.T) {
+	t.Parallel()
 	p := newGLProducer(t)
 	p.commit("gated")
 	p.gate(p.cfgDir)
@@ -281,6 +285,7 @@ func TestGitLabCI_MissingNoteFails(t *testing.T) {
 }
 
 func TestGitLabCI_RemoteWithoutNotesFails(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.commit("never gated")
 	g.git("push", "--no-verify", "origin", "main")
@@ -292,6 +297,7 @@ func TestGitLabCI_RemoteWithoutNotesFails(t *testing.T) {
 // A signed note copied onto another commit binds to the commit it was written
 // for. The signature is valid and the signer trusted; the commit is not.
 func TestGitLabCI_NoteForADifferentCommitFails(t *testing.T) {
+	t.Parallel()
 	p := newGLProducer(t)
 	p.commit("gated")
 	p.gate(p.cfgDir)
@@ -318,6 +324,7 @@ func TestGitLabCI_NoteForADifferentCommitFails(t *testing.T) {
 }
 
 func TestGitLabCI_NoKeyFailsClosed(t *testing.T) {
+	t.Parallel()
 	p := newGLProducer(t)
 	p.commit("change")
 	p.gate(p.cfgDir)
@@ -330,6 +337,7 @@ func TestGitLabCI_NoKeyFailsClosed(t *testing.T) {
 // the job from a runner's shallow checkout, also when a tag carries the name of
 // the target branch. The same branch with the step kept passes.
 func TestGitLabCI_RequireReferenceSteps(t *testing.T) {
+	t.Parallel()
 	const kept = refBase
 	for name, tc := range map[string]struct {
 		cfg, says string

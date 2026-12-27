@@ -72,6 +72,7 @@ func (g *goldenRepo) verifyTree(c, key string, extra ...string) (treeVerifyOut, 
 // The merge commit verifies through the PR head's proof under the tree key,
 // naming P, and only under the tree key.
 func TestGoldenFleet_TreeProofCoversAnUpToDateMerge(t *testing.T) {
+	t.Parallel()
 	g, p, c, key := upToDateMerge(t, "hooks: { pre_push: true }\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n", nil)
 
 	if v, code := g.verifyTree(c, key); code != 1 || v.Validated {
@@ -87,6 +88,7 @@ func TestGoldenFleet_TreeProofCoversAnUpToDateMerge(t *testing.T) {
 
 // Each of these keeps the merge commit unverified, and says why.
 func TestGoldenFleet_TreeProofRefusals(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		cfg    string
 		files  map[string]string

@@ -14,6 +14,7 @@ import (
 // or an agent harness can. A gate step, which runs repository code, lists
 // the descriptors above stderr it holds: none may be the parent's.
 func TestInheritedDescriptorsDoNotReachASteps(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("a Windows child inherits only the handles it is given")
 	}

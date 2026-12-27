@@ -54,6 +54,7 @@ const secretWord = "hunter2-in-the-output"
 // One line per run, whatever its result, and nothing in it but times, results
 // and step names.
 func TestE2E_RunHistoryAndReport(t *testing.T) {
+	t.Parallel()
 	g, env, file := historyRepo(t, "steps:\n  pre_commit: [unit]\n  pre_push: [unit]\ncommands:\n  unit: \"echo "+secretWord+"; test ! -e broken-file\"\n", "")
 	if out, code := g.wardenEnv(env, "run", "pre-commit"); code != 0 {
 		t.Fatalf("pass: %d\n%s", code, out)
@@ -139,6 +140,7 @@ func TestE2E_RunHistoryNeverWaitsForTheLock(t *testing.T) {
 // A history that cannot be written changes no result, and is one notice. A
 // pipe in its place must not hang the run either.
 func TestE2E_RunHistoryThatCannotBeWritten(t *testing.T) {
+	t.Parallel()
 	g, env, file := historyRepo(t, "steps:\n  pre_commit: [unit]\ncommands:\n  unit: \"true\"\n", "")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
@@ -186,6 +188,7 @@ func TestE2E_RunHistoryOfAnInterruptedRun(t *testing.T) {
 // It is on for a user who set nothing (the owner's decision D5), and `history:
 // false` in the user's own file switches it off.
 func TestE2E_RunHistoryIsOnUnlessSwitchedOff(t *testing.T) {
+	t.Parallel()
 	g, env, file := historyRepo(t, "steps:\n  pre_commit: [unit]\ncommands:\n  unit: \"true\"\n", "history: false\n")
 	if out, code := g.wardenEnv(env, "run", "pre-commit"); code != 0 {
 		t.Fatalf("run: %d\n%s", code, out)

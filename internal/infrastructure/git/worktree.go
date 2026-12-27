@@ -150,6 +150,7 @@ func (r *Repo) addDetachedWorktree(ref string, materializeDeps bool) (*Worktree,
 	// deferred Remove could run. Cheap, and this is the only moment warden is
 	// guaranteed to be looking at this repo's worktree list.
 	r.pruneStaleWardenWorktrees()
+	r.pruneScratchNotes()
 
 	dir, err := os.MkdirTemp("", "warden-wt-")
 	if err != nil {

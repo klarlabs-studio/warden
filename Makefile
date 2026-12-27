@@ -37,7 +37,7 @@ cover: ## Coverage policy check (coverctl)
 
 e2e: ## End-to-end tests (builds the binary, drives real git)
 	# -count=1 is REQUIRED, not hygiene: see the note in e2e/e2e_test.go.
-	WARDEN_E2E=1 go test ./e2e/ -v -count=1
+	WARDEN_E2E=1 go test ./e2e/ -v -count=1 -parallel 4
 
 build: ## Build the binary
 	go build -o warden .

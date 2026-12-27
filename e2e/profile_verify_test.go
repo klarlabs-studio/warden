@@ -40,6 +40,7 @@ func (g *goldenRepo) profiledNote(cfg string) domain.RunRecord {
 // conforms to standard when CI recomputes it from the signed observations —
 // and does not conform to strict, which it was never gated under.
 func TestGoldenFleet_MinProfileStandardPassesOnARealNote(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	rec := g.profiledNote(standardConfig("agent: claude\nagent_commands: { claude: \"true\" }\n"))
 
@@ -206,6 +207,7 @@ func (g *goldenRepo) gateHeadUnder(cfg, msg string) domain.RunRecord {
 // standard — the profile of the branch it would merge into — and with no base
 // profile at all it enforces none.
 func TestGoldenFleet_RangeGateUsesBaseProfile(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	root := g.revParse("HEAD")
 	baseRec := g.profiledNote(standardConfig("agent: claude\nagent_commands: { claude: \"true\" }\n"))

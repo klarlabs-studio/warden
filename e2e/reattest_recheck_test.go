@@ -119,6 +119,7 @@ func newSquashRepoWith(t *testing.T, config, squashMsg string, gateArgs []string
 }
 
 func TestGoldenFleet_SquashOfACommitScopedGateIsNotProven(t *testing.T) {
+	t.Parallel()
 	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, msg] }\n" +
 		"commands:\n  lint: \"true\"\n  msg: \"" + strings.ReplaceAll(recheckLint, `\`, `\\`) + "\"\nrules: []\n"
 	s, head, squash := newSquashRepo(t, config)
@@ -170,6 +171,7 @@ func TestGoldenFleet_SquashOfACommitScopedGateIsNotProven(t *testing.T) {
 }
 
 func TestGoldenFleet_SquashOfATreeOnlyGateIsUnchanged(t *testing.T) {
+	t.Parallel()
 	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	s, _, squash := newSquashRepo(t, config)
 	fp := s.fingerprint()
@@ -189,6 +191,7 @@ func TestGoldenFleet_SquashOfATreeOnlyGateIsUnchanged(t *testing.T) {
 // (adoption, squash] also holds every commit landed meanwhile. Here one of
 // them is a --no-verify push nobody gated, and it must stay a bypass.
 func TestGoldenFleet_ReattestationDoesNotCoverABypassOnMain(t *testing.T) {
+	t.Parallel()
 	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	var bypass string
 	s, head, squash := newSquashRepo(t, config, func(s *squashRepo) {
@@ -236,6 +239,7 @@ func TestGoldenFleet_ReattestationDoesNotCoverABypassOnMain(t *testing.T) {
 // proof; its squash on main is re-attested by re-running only the
 // commit-message lint on the squash, which the message passes.
 func TestGoldenFleet_RecheckedSquashIsProven(t *testing.T) {
+	t.Parallel()
 	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, msg] }\n" +
 		"commands:\n  lint: \"true\"\n  msg: \"" + strings.ReplaceAll(recheckLint, `\`, `\\`) + "\"\nrules: []\n"
 	// The roster names this machine's key, so fleet (which pins no key)
@@ -274,6 +278,7 @@ func TestGoldenFleet_RecheckedSquashIsProven(t *testing.T) {
 // The same squash with a message the lint rejects: the re-run fails, so
 // nothing is written, and the squash stays unproven.
 func TestGoldenFleet_RecheckedSquashWithAFailingMessageIsRefused(t *testing.T) {
+	t.Parallel()
 	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, msg] }\n" +
 		"commands:\n  lint: \"true\"\n  msg: \"" + strings.ReplaceAll(recheckLint, `\`, `\\`) + "\"\nrules: []\n"
 	s, _, squash := newSquashRepoWith(t, config, "squashed", []string{"--proof-key", "tree", "--runner", "golden"})

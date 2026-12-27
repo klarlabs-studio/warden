@@ -137,9 +137,10 @@ func onlyContainerChecks(resolved domain.ResolvedPolicy) bool {
 	return len(resolved.Steps) > 0
 }
 
-// boundBuildCache bounds the repository's build caches once a run is over — after its steps,
-// its push and its note, so the measurement is never in a step's critical
-// path. It is deferred by the public entry points and reads nothing of the
+// boundBuildCache bounds the repository's build caches once a run is over:
+// after its steps and its note, so the measurement is never in a step's critical
+// path. On a plain git push, git pushes after it. It is deferred by the public
+// entry points and reads nothing of the
 // run: the verdict is already decided and cannot depend on whether eviction
 // happened, was skipped because the cache was busy, or failed.
 func (r *Runner) boundBuildCache() {

@@ -144,6 +144,7 @@ var leafChange = map[string]string{"packages/ui/index.ts": "export const ui = 2;
 // A leaf's change runs it and its dependent, the note says exactly that, and
 // every verifier refuses it as the partial check it is.
 func TestGoldenFleet_ScopeAffectedLeafChange(t *testing.T) {
+	t.Parallel()
 	s := newAnchoredRepo(t)
 	s.change(leafChange, "leaf change")
 	ran, rec, out := s.gate()
@@ -196,6 +197,7 @@ func TestGoldenFleet_ScopeAffectedLeafChange(t *testing.T) {
 // Rules that force full run everything, the note says full and why, and a
 // full-scope note verifies as before.
 func TestGoldenFleet_ScopeForcedFull(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		change map[string]string
@@ -227,6 +229,7 @@ func TestGoldenFleet_ScopeForcedFull(t *testing.T) {
 // A rename is a delete plus an add: both workspaces, and the dependents of
 // the one it left, are selected.
 func TestGoldenFleet_ScopeRenameAcrossWorkspaces(t *testing.T) {
+	t.Parallel()
 	s := newAnchoredRepo(t)
 	s.git("mv", "packages/ui/index.ts", "apps/api/index.ts")
 	s.git("commit", "--no-verify", "-q", "-m", "move")
@@ -240,6 +243,7 @@ func TestGoldenFleet_ScopeRenameAcrossWorkspaces(t *testing.T) {
 // Deleting a workspace still reaches what depended on it, through the
 // anchor's graph.
 func TestGoldenFleet_ScopeDeletedWorkspaceReachesDependents(t *testing.T) {
+	t.Parallel()
 	s := newAnchoredRepo(t)
 	s.git("rm", "-q", "-r", "packages/utils")
 	s.git("commit", "--no-verify", "-q", "-m", "drop utils")
@@ -255,6 +259,7 @@ func TestGoldenFleet_ScopeDeletedWorkspaceReachesDependents(t *testing.T) {
 // it, so the pinned verify refuses the edit as tampering, and so does an
 // unpinned one.
 func TestGoldenFleet_ScopeCannotBeStripped(t *testing.T) {
+	t.Parallel()
 	s := newAnchoredRepo(t)
 	s.change(leafChange, "leaf change")
 	if _, rec, _ := s.gate(); rec.Scope == nil || rec.Scope.Kind != domain.SelectionAffected {
@@ -299,6 +304,7 @@ func TestGoldenFleet_ScopeCannotBeStripped(t *testing.T) {
 // A squash-merge's re-attestation carries the original record byte for
 // byte, scope included: the squash commit is as partial as what it squashed.
 func TestGoldenFleet_ScopeSquashReattestKeepsScope(t *testing.T) {
+	t.Parallel()
 	s := newAnchoredRepo(t)
 	s.change(leafChange, "leaf change")
 	if _, rec, _ := s.gate(); rec.Scope == nil || rec.Scope.Kind != domain.SelectionAffected {
@@ -328,6 +334,7 @@ func TestGoldenFleet_ScopeSquashReattestKeepsScope(t *testing.T) {
 // range gate, and counted as gated by a partial check — neither verified
 // nor bypassed — by doctor's bookkeeping.
 func TestGoldenFleet_ScopeSpanUnderAffectedTip(t *testing.T) {
+	t.Parallel()
 	s := newAnchoredRepo(t)
 	s.change(leafChange, "ui change")
 	mid := s.revParse("HEAD")
@@ -369,6 +376,7 @@ func TestGoldenFleet_ScopeSpanUnderAffectedTip(t *testing.T) {
 
 // Each of these runs full, whatever an anchor would allow, and says why.
 func TestGoldenFleet_ScopeRunsFull(t *testing.T) {
+	t.Parallel()
 	t.Run("NoAnchorRunsFull", func(t *testing.T) {
 		s := newScopeRepo(t)
 		s.change(leafChange, "leaf change")

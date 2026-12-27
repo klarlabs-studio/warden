@@ -18,6 +18,7 @@ import (
 // bound stops before P. Trust comes only from the pins: a roster in the
 // working tree that names the old key changes nothing.
 func TestGoldenFleet_TreeProofHonoursAPinnedRetiredKey(t *testing.T) {
+	t.Parallel()
 	g, p, c, oldKey := upToDateMerge(t, "hooks: { pre_push: true }\nsteps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n", nil)
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -87,6 +88,7 @@ func TestGoldenFleet_TreeProofHonoursAPinnedRetiredKey(t *testing.T) {
 // the old key outright changes nothing once anything is pinned, and a
 // retired key that signed nothing here vouches for nothing on its own.
 func TestGoldenFleet_CommitKeyHonoursAPinnedRetiredKey(t *testing.T) {
+	t.Parallel()
 	g, p, _, oldKey := upToDateMerge(t, "steps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n", nil)
 	pub, _, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -188,6 +190,7 @@ func TestGoldenFleet_CommitKeyHonoursAPinnedRetiredKey(t *testing.T) {
 // --require-signed. P's real note under the same pin passes, so each refusal
 // is about the signer, not the bound.
 func TestGoldenFleet_ARetiredOnlyPinTrustsNoOtherSigner(t *testing.T) {
+	t.Parallel()
 	g, p, _, oldKey := upToDateMerge(t, "steps: { pre_push: [lint, test] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n", nil)
 	g.git("checkout", "-q", p)
 	original := g.readNote()

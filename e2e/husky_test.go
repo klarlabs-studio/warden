@@ -8,6 +8,7 @@ import (
 )
 
 func TestE2E_HuskyImportRunsStagedHook(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepoNoRemote(t)
 	if err := os.Mkdir(filepath.Join(g.dir, ".husky"), 0o755); err != nil {
 		t.Fatal(err)

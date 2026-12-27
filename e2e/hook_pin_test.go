@@ -62,6 +62,7 @@ func releasedPins(t *testing.T) *harness {
 // A gate run by a non-release build leaves the released pins alone, and says
 // what it would take to change them.
 func TestE2E_ARunNeverRepinsTheHooks(t *testing.T) {
+	t.Parallel()
 	h := releasedPins(t)
 	out, code := h.warden("run", "pre-push", "--attest-only")
 	if code != 0 {
@@ -85,6 +86,7 @@ func TestE2E_ARunNeverRepinsTheHooks(t *testing.T) {
 // `warden hooks repin` from a non-release build refuses: it would pin a
 // version no shim can download and verify.
 func TestE2E_RepinRefusesANonReleaseBuild(t *testing.T) {
+	t.Parallel()
 	h := releasedPins(t)
 	out, code := h.warden("hooks", "repin")
 	if code != 2 {
@@ -101,6 +103,7 @@ func TestE2E_RepinRefusesANonReleaseBuild(t *testing.T) {
 // An explicit release is pinned exactly; anything that is not a plain
 // vMAJOR.MINOR.PATCH is refused and changes nothing.
 func TestE2E_RepinToANamedRelease(t *testing.T) {
+	t.Parallel()
 	h := releasedPins(t)
 	out, code := h.warden("hooks", "repin", "v0.48.2")
 	if code != 0 {
@@ -138,6 +141,7 @@ func freshRepo(t *testing.T) *harness {
 // #468: `warden init` from a non-release build installs no hook without an
 // explicit release to pin, and pins exactly the release named.
 func TestE2E_InitPinsOnlyARelease(t *testing.T) {
+	t.Parallel()
 	h := freshRepo(t)
 	out, code := h.warden("init")
 	if code != 2 || !strings.Contains(out, "--pin") {
@@ -161,6 +165,7 @@ func TestE2E_InitPinsOnlyARelease(t *testing.T) {
 
 // #468: `warden hooks enable` installs a shim too, under the same rule.
 func TestE2E_HooksEnablePinsOnlyARelease(t *testing.T) {
+	t.Parallel()
 	h := freshRepo(t)
 	if out, code := h.warden("init", "--pin", e2ePin, "--hooks=pre-commit"); code != 0 {
 		t.Fatalf("init: exit %d:\n%s", code, out)
@@ -204,6 +209,7 @@ func runAs(t *testing.T, h *harness, bin string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = h.dir
+	cmd.Env = h.env()
 	out, err := cmd.CombinedOutput()
 	if ee, ok := err.(*exec.ExitError); ok {
 		return string(out), ee.ExitCode()
@@ -216,6 +222,7 @@ func runAs(t *testing.T, h *harness, bin string, args ...string) (string, int) {
 // #468/#470: a stamped release newer than the pin re-pins the hooks on its
 // own and says what it changed; a newer pin is never downgraded.
 func TestE2E_ANewerReleaseRepinsAndSaysSo(t *testing.T) {
+	t.Parallel()
 	bin := releaseBinary(t, "v0.99.0")
 	h := releasedPins(t)
 	out, code := runAs(t, h, bin, "run", "pre-push", "--attest-only")

@@ -52,6 +52,7 @@ func refsOf(t *testing.T, dir string, pattern ...string) string {
 // name main configures; nothing is written to the remote and no private ref
 // stays behind. A signer the caller does not pin posts nothing and exits 1.
 func TestGoldenFleet_StatusPublishPostsFromTheRemoteNote(t *testing.T) {
+	t.Parallel()
 	s := newStatusRepo(t)
 	rec, out := s.gate(nil)
 	if !rec.FullScope() {
@@ -102,6 +103,7 @@ func TestGoldenFleet_StatusPublishPostsFromTheRemoteNote(t *testing.T) {
 
 // A bad invocation is exit 2, before anything is read.
 func TestGoldenFleet_StatusPublishBadInvocation(t *testing.T) {
+	t.Parallel()
 	s := newStatusRepo(t)
 	if out, code := s.wardenEnv(s.env(s.withGH...), "status", "publish", "--key", "x"); code != 2 {
 		t.Fatalf("no --commit: exit %d, want 2\n%s", code, out)
@@ -115,6 +117,7 @@ func TestGoldenFleet_StatusPublishBadInvocation(t *testing.T) {
 // on stdout or stderr, whichever network call fails: the first ls-remote,
 // a fetch, or the re-read after posting.
 func TestGoldenFleet_StatusPublishNeverPrintsTheRemotesToken(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		failFrom string
@@ -150,6 +153,7 @@ func credURL(scheme, userinfo, rest string) string {
 // #523 review: a URL given as --remote, user:token or a bare token, never
 // appears on stdout or stderr.
 func TestGoldenFleet_StatusPublishNeverPrintsATokenGivenAsTheRemote(t *testing.T) {
+	t.Parallel()
 	s := newStatusRepo(t)
 	s.gate(nil)
 	head := s.revParse("HEAD")

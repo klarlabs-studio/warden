@@ -481,11 +481,15 @@ func sayGone(ctx context.Context, res application.RunResult, stderr io.Writer) {
 }
 
 // failRun reports a run that reached no verdict. A queue that ended without
-// letting the gate run says "try again" (#572), not "your change failed".
+// letting the gate run says "try again" (#572), and one that cannot be used
+// says "repair this machine" (#577), not "your change failed".
 func failRun(stderr io.Writer, err error) int {
 	code := fail(stderr, err)
 	if errors.Is(err, application.ErrGateQueueEnded) {
 		return exitContention
+	}
+	if errors.Is(err, application.ErrGateQueueUnusable) {
+		return exitEnvironment
 	}
 	return code
 }

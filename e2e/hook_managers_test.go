@@ -69,6 +69,7 @@ func (g *goldenRepo) expect(name string, env []string, hook string, pass bool, s
 }
 
 func TestE2E_LefthookRunsInTheGate(t *testing.T) {
+	t.Parallel()
 	hookTool(t, "lefthook")
 	config := func(jobs string) map[string]string {
 		return map[string]string{"lefthook.yml": "output: false\npre-commit:\n  jobs:\n" + jobs}
@@ -120,6 +121,7 @@ func TestE2E_LefthookRunsInTheGate(t *testing.T) {
 }
 
 func TestE2E_PrekRunsInTheGate(t *testing.T) {
+	t.Parallel()
 	hookTool(t, "prek")
 	config := func(hooks string) map[string]string {
 		return map[string]string{"prek.toml": "[[repos]]\nrepo = \"local\"\nhooks = [" + hooks + "]\n"}
@@ -154,6 +156,7 @@ func TestE2E_PrekRunsInTheGate(t *testing.T) {
 // A configuration both tools can read runs with whichever is installed, and
 // fails when neither is.
 func TestE2E_PreCommitConfigurationRunsWithEitherTool(t *testing.T) {
+	t.Parallel()
 	g := managed(t, map[string]string{
 		"a.txt":                   "fine\n",
 		".pre-commit-config.yaml": "repos:\n- repo: local\n  hooks:\n  - {id: words, name: words, language: system, entry: cat, files: txt$}\n",
@@ -201,6 +204,7 @@ func TestE2E_PreCommitConfigurationRunsWithEitherTool(t *testing.T) {
 // #566: a passing gate says which hooks ran and which were skipped, in the
 // tool's words. The note says neither: a hook could have printed them.
 func TestE2E_APassSaysWhichHooksRan(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ tool, file, config, step string }{
 		{"lefthook", "lefthook.yml", "pre-commit: &h\n  jobs:\n    - {name: words, run: 'true'}\n    - {name: go-only, glob: '*.go', run: 'true {staged_files}'}\npre-push: *h\n", "lefthook-pre-push"},
 		{"prek", ".pre-commit-config.yaml", hooksYAML, "pre-push-hooks"},

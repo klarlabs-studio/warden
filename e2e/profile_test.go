@@ -49,6 +49,7 @@ func (g *goldenRepo) writeFile(rel, content string) {
 // quietly runs them there anyway: the config fails to load, so nothing runs,
 // nothing is noted and nothing is pushed.
 func TestGoldenFleet_ProfileFloorRefusesHostExecution(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.writeFile(".warden.yaml", strings.Replace(strictConfig, "mode: container", "mode: host", 1))
@@ -70,6 +71,7 @@ func TestGoldenFleet_ProfileFloorRefusesHostExecution(t *testing.T) {
 // error naming both files, not a silent keep-the-base, so the author learns the
 // line they wrote does nothing.
 func TestGoldenFleet_ChildCannotLowerInheritedProfile(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.writeFile("policy/base.yaml", strictConfig)
@@ -97,6 +99,7 @@ func TestGoldenFleet_ChildCannotLowerInheritedProfile(t *testing.T) {
 const unprofiledNoteGolden = "testdata/unprofiled_agent_note.golden"
 
 func TestGoldenFleet_UnprofiledRepoNoteIsUnchanged(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nagent: claude\nsteps: { pre_push: [lint, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	g.writeFile(".warden.yaml", cfg)

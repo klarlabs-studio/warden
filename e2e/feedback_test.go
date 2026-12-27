@@ -99,7 +99,7 @@ func feedbackStatus(t *testing.T, dir string) domain.FeedbackDocument {
 	t.Helper()
 	cmd := exec.Command(wardenBin, "feedback", "status", "--format", "json")
 	cmd.Dir = dir
-	cmd.Env = hookEnv()
+	cmd.Env = append(hookEnv(), "WARDEN_CONFIG_DIR="+settingsOf(t))
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("feedback status in %s: %v\n%s", dir, err, out)
@@ -282,7 +282,7 @@ func TestGoldenFleet_FeedbackFollowsACommitDuringACheck(t *testing.T) {
 		s, ok := testStep(d)
 		return ok && s.Status == domain.FeedbackStepRunning && d.Snapshot.Tree == stagedTree
 	})
-	if msg, code := gitTryAt(g.dir, "commit", "-m", "commit while the watcher checks"); code != 0 {
+	if msg, code := gitTryAt(t, g.dir, "commit", "-m", "commit while the watcher checks"); code != 0 {
 		t.Fatalf("commit during a background check: %d %s\nwatcher:\n%s", code, msg, out.String())
 	}
 	head := gitAt(t, g.dir, "rev-parse", "HEAD")
@@ -297,9 +297,11 @@ func TestGoldenFleet_FeedbackFollowsACommitDuringACheck(t *testing.T) {
 	}
 }
 
-func gitTryAt(dir string, args ...string) (string, int) {
+func gitTryAt(t *testing.T, dir string, args ...string) (string, int) {
+	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "WARDEN_CONFIG_DIR="+settingsOf(t)) // a commit can start warden's hook
 	out, err := cmd.CombinedOutput()
 	if ee, ok := err.(*exec.ExitError); ok {
 		return string(out), ee.ExitCode()

@@ -88,6 +88,7 @@ func (s *statusRepo) partialOnLeaf() string {
 // #520: a partial check must not satisfy a required warden/gate, and a full
 // run of the same commit completes it.
 func TestGoldenFleet_APartialGatePostsPendingAndAFullRunCompletesIt(t *testing.T) {
+	t.Parallel()
 	s := newStatusRepo(t)
 	head := s.partialOnLeaf()
 
@@ -119,6 +120,7 @@ func TestGoldenFleet_APartialGatePostsPendingAndAFullRunCompletesIt(t *testing.T
 // a full-scope note this run trusts, so the run checks every workspace again,
 // keeps a full note and posts success. Never pending, never a downgrade.
 func TestGoldenFleet_APartialRunAfterATrustedFullOneStaysFull(t *testing.T) {
+	t.Parallel()
 	s := newStatusRepo(t)
 	head := s.partialOnLeaf()
 
@@ -147,6 +149,7 @@ func TestGoldenFleet_APartialRunAfterATrustedFullOneStaysFull(t *testing.T) {
 // nothing here, so the second run is the partial check it was before, and
 // posts pending.
 func TestGoldenFleet_AFullNoteFromAnUntrustedSignerDoesNotKeepItFull(t *testing.T) {
+	t.Parallel()
 	s := newStatusRepo(t)
 	head := s.partialOnLeaf()
 

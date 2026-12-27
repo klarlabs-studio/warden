@@ -205,6 +205,7 @@ type fleetCounts struct {
 // This read as two bypasses until #160, which is what made a repo of ordinary
 // pushes look like systemic neglect.
 func TestGoldenFleet_MultiCommitPushIsNotABypass(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("first of three")
@@ -234,6 +235,7 @@ func TestGoldenFleet_MultiCommitPushIsNotABypass(t *testing.T) {
 // exited 1 anyway. Two classifications of one fact, and the test suite only ever
 // asked the one that was right.
 func TestGoldenFleet_DoctorExitsZeroOnAGatedMultiCommitPush(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("first of three")
@@ -252,6 +254,7 @@ func TestGoldenFleet_DoctorExitsZeroOnAGatedMultiCommitPush(t *testing.T) {
 // far has moved in the direction of counting fewer things — so this is the guard
 // that the corrections did not go one step too far.
 func TestGoldenFleet_ANoVerifyPushIsStillABypass(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("gated")
@@ -277,6 +280,7 @@ func TestGoldenFleet_ANoVerifyPushIsStillABypass(t *testing.T) {
 // A repo with no gated history at all: every commit since adoption bypassed the
 // gate, and warden must say so plainly rather than hedging.
 func TestGoldenFleet_NeverGatedIsAllBypassed(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	for _, m := range []string{"one", "two", "three"} {
@@ -298,6 +302,7 @@ func TestGoldenFleet_NeverGatedIsAllBypassed(t *testing.T) {
 // TestCommitStates_Partition pins at the type level, checked here against real
 // git history rather than constructed structs.
 func TestGoldenFleet_BucketsAccountForEveryCommit(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("gated one")
@@ -326,6 +331,7 @@ func TestGoldenFleet_BucketsAccountForEveryCommit(t *testing.T) {
 // Every other fixture here builds a bare remote in newGoldenRepo, so the suite
 // structurally could not catch this: the helper encoded "repos have remotes".
 func TestGoldenFleet_ARepoThatNeverPushedIsNotBypassed(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepoNoRemote(t)
 	g.adopt()
 	g.commit("local one")
@@ -361,6 +367,7 @@ func TestGoldenFleet_ARepoThatNeverPushedIsNotBypassed(t *testing.T) {
 // anything. `--attest-only` is what a post-merge CI job runs to attest the
 // merged commit: gate the tree, write the note, leave the branch alone.
 func TestGoldenFleet_AttestOnlyClosesTheForgeMergeGap(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 
@@ -399,6 +406,7 @@ func TestGoldenFleet_AttestOnlyClosesTheForgeMergeGap(t *testing.T) {
 //
 // Asserting the effect is not enough when a caller keys on the exit code.
 func TestGoldenFleet_AttestOnlyExitsZeroAndClaimsNoPush(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("merged by the forge")
@@ -432,6 +440,7 @@ func TestGoldenFleet_AttestOnlyExitsZeroAndClaimsNoPush(t *testing.T) {
 // Under --attest-only the note is the whole product of the run, so there is
 // nothing left to succeed at if it cannot be written.
 func TestGoldenFleet_AttestOnlyFailsWhenTheNoteCannotBeWritten(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("merged by the forge")
@@ -466,6 +475,7 @@ func TestGoldenFleet_AttestOnlyFailsWhenTheNoteCannotBeWritten(t *testing.T) {
 // that is what triggered the job — and pushing from CI would race the next human
 // push and fail on a stale ref.
 func TestGoldenFleet_AttestOnlyLeavesTheBranchAlone(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("merged by the forge")
@@ -490,6 +500,7 @@ func TestGoldenFleet_AttestOnlyLeavesTheBranchAlone(t *testing.T) {
 // must exist, the remote record must be absent, and the run must say which
 // artifact failed rather than treating passing checks as published provenance.
 func TestGoldenFleet_UnpublishedNoteIsDegradedSuccess(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("checks can pass while notes publication fails")
@@ -531,6 +542,7 @@ func TestGoldenFleet_UnpublishedNoteIsDegradedSuccess(t *testing.T) {
 // showed 124 of 131 commits. The printed line is what people actually read, so
 // it needs its own guard.
 func TestGoldenFleet_RenderedSummaryAccountsForEveryCommit(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("gated one")
@@ -573,6 +585,7 @@ func TestGoldenFleet_RenderedSummaryAccountsForEveryCommit(t *testing.T) {
 // happy path deserves a test too: a metric that reports problems on a healthy
 // repo is the failure mode that gets the whole thing switched off.
 func TestGoldenFleet_FullyGatedRepoIsClean(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("change")
@@ -590,6 +603,7 @@ func TestGoldenFleet_FullyGatedRepoIsClean(t *testing.T) {
 // A rewriting gate owns the branch push. Required signing must fail before
 // that publication, even when every validation step passed.
 func TestGoldenFleet_RequiredSigningFailureLeavesRemoteUntouched(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [amender] }\ncommands: { amender: \"git commit -q --allow-empty --no-verify -m checked-rewrite\" }\nsigning: { required: true }\nrules: []\n"
@@ -623,6 +637,7 @@ func TestGoldenFleet_RequiredSigningFailureLeavesRemoteUntouched(t *testing.T) {
 // the setting parsed, read correctly in the file, and changed nothing: the run
 // wrote an unsigned note and pushed.
 func TestGoldenFleet_ExtendsChildRequiredSigningIsEnforced(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	if err := os.MkdirAll(filepath.Join(g.dir, "policy"), 0o755); err != nil {
@@ -659,6 +674,7 @@ func TestGoldenFleet_ExtendsChildRequiredSigningIsEnforced(t *testing.T) {
 }
 
 func TestGoldenFleet_UncommittedValidationCannotAttest(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []bool{false, true} {
 		g := newGoldenRepo(t)
 		g.adopt()
@@ -692,6 +708,7 @@ func TestGoldenFleet_UncommittedValidationCannotAttest(t *testing.T) {
 }
 
 func TestGoldenFleet_OtherBranchPushIsRefused(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [test] }\ncommands: { test: \"grep -q good state.txt\" }\nrules: []\n"
@@ -957,6 +974,7 @@ func newGoldenEmptyRepo(t *testing.T) *goldenRepo {
 // been made to "work" is the one this pins against: recording the first commit
 // as the adoption point, which is exclusive, and so auditing nothing.
 func TestGoldenFleet_AdoptedWhileEmptyAuditsTheFirstCommit(t *testing.T) {
+	t.Parallel()
 	g := newGoldenEmptyRepo(t)
 	g.adopt()
 	g.commit("the first commit")
@@ -981,6 +999,7 @@ func TestGoldenFleet_AdoptedWhileEmptyAuditsTheFirstCommit(t *testing.T) {
 // is a bypass, and must be reported as one. An audit that starts AFTER the
 // first commit would report this repository as clean.
 func TestGoldenFleet_AdoptedWhileEmptyStillCatchesABypassedFirstCommit(t *testing.T) {
+	t.Parallel()
 	g := newGoldenEmptyRepo(t)
 	g.adopt()
 	g.commit("the first commit, never gated")
@@ -1005,6 +1024,7 @@ func TestGoldenFleet_AdoptedWhileEmptyStillCatchesABypassedFirstCommit(t *testin
 // repository whose root commit carries a note the derived range has to include
 // that commit too, or two clones of one history give two different audits.
 func TestGoldenFleet_AFreshCloneAuditsTheSameRangeAsTheAdopter(t *testing.T) {
+	t.Parallel()
 	g := newGoldenEmptyRepo(t)
 	g.adopt()
 	g.commit("the first commit")
@@ -1034,6 +1054,7 @@ func TestGoldenFleet_AFreshCloneAuditsTheSameRangeAsTheAdopter(t *testing.T) {
 // is listed first, every run, and the push still passes; a tracked write fails
 // naming the batch and the path.
 func TestGoldenFleet_ParallelWriterIsNamed(t *testing.T) {
+	t.Parallel()
 	const reader = "cat state.txt >/dev/null 2>&1; true"
 	const writer = "printf 'good\\\\n' > state.txt"
 	warnings := map[string]string{}
@@ -1102,6 +1123,7 @@ func TestGoldenFleet_ParallelWriterIsNamed(t *testing.T) {
 // never a pass, and none of their output; leaving a step out of advisory makes
 // the same command block.
 func TestGoldenFleet_AdvisoryStepsShowAndNeverBlock(t *testing.T) {
+	t.Parallel()
 	const marker, quiet = "REVIEWER-SAYS-a.go:3", "SMALLER-FINDING-b.go:7"
 	steps := "steps: { pre_push: [lint, review, audit, notes] }\ncommands:\n  lint: \"true\"\n" +
 		"  review: \"printf '" + marker + "\\\\n'; exit 1\"\n  audit: \"warden-e2e-no-such-program\"\n" +
@@ -1174,6 +1196,7 @@ func TestGoldenFleet_AdvisoryStepsShowAndNeverBlock(t *testing.T) {
 // log. The log is owner-only, holds what scrolled past, and none of it
 // reaches the note.
 func TestGoldenFleet_FailedStepSaysHowItEndedAndKeepsItsOutput(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, command, end, last string
 	}{
@@ -1231,6 +1254,7 @@ func TestGoldenFleet_FailedStepSaysHowItEndedAndKeepsItsOutput(t *testing.T) {
 // itself checks that the prefix is alive while it runs, the prefix records
 // its arguments and its end, and --attest-only never starts it.
 func TestGoldenFleet_GatePrefixWrapsThePrePushSteps(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	tmp := t.TempDir()
@@ -1282,6 +1306,7 @@ func TestGoldenFleet_GatePrefixWrapsThePrePushSteps(t *testing.T) {
 // the status named as a cancel (#546) only the message differs. A queue
 // program that is not installed is a notice, and the gate runs.
 func TestGoldenFleet_AGatePrefixThatEndsRunsNoGate(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	tmp := t.TempDir()
@@ -1329,6 +1354,18 @@ func TestGoldenFleet_AGatePrefixThatEndsRunsNoGate(t *testing.T) {
 		}
 		if hasNote() {
 			t.Fatal("a note was written for a gate that did not run")
+		}
+	}
+
+	// #577: a queue that is misspelled, or a file that cannot be read, stops
+	// the push too: nobody can say that no queue was meant.
+	for _, body := range []string{"pre_push_prefx: ['" + prefix + "', --]\n", "pre_push_prefix: '" + prefix + " --'\n", "pre_push_prefix: [\n"} {
+		out, code := g.wardenEnv(user(body), "run", "pre-push")
+		if code != 78 || !strings.Contains(out, "gate prefix cannot be used") || !strings.Contains(out, "no gate ran") || !strings.Contains(out, "To repair it: ") {
+			t.Errorf("%q: exit %d, want 78, the reason and the repair:\n%s", body, code, out)
+		}
+		if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) || hasNote() {
+			t.Fatalf("%q: the gate ran:\n%s", body, out)
 		}
 	}
 
