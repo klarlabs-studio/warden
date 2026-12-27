@@ -27,8 +27,9 @@ import (
 // cache, and hardlinks share inodes — so a gated build could corrupt the
 // developer's live cache. Instead the cache is redirected, by pointing each
 // toolchain's own cache-location variable at a warden-owned directory that
-// persists across runs. The toolchain's own locking then handles concurrency,
-// which is exactly what those variables exist for.
+// persists across runs. The toolchain's own locking orders the steps of one run,
+// which all check the same content. It does not keep two runs apart: see
+// holdBuildCache in the application package.
 //
 // The cache lives under .git, so it is per-clone, never committed, and removed
 // with the clone.

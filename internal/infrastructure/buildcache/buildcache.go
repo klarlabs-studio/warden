@@ -9,11 +9,10 @@
 // know which of a toolchain's files belong together, and losing the cache
 // costs one cold build and nothing else.
 //
-// The cache is shared by every warden in the clone — a watcher and a hook can
-// run at once — so removal is coordinated through a lock file beside the
-// cache: runs hold it SHARED while their steps use the cache, and removal
-// takes it EXCLUSIVE without waiting, skipping a busy cache rather than
-// deleting under a running build.
+// Runs of one clone take turns on the cache through a lock file beside it. A
+// run holds the lock EXCLUSIVE from before its worktree exists until its steps
+// are over, and removal takes it the same way. Neither waits: a run that finds
+// the cache busy builds without it, and removal skips it.
 package buildcache
 
 import (
@@ -235,21 +234,24 @@ func Exclusive(dir string, fn func() error) (busy bool, err error) {
 	return false, fn()
 }
 
-// Share takes a shared hold on the cache at dir, waiting for a removal in
-// progress to finish, and returns the function that ends it.
-func Share(dir string) (func(), error) {
+// Hold takes the cache at dir for one run alone, without waiting, and returns
+// the function that ends the hold. busy means that another run or a removal
+// has the cache. An older warden holds the same lock shared, which counts as
+// busy too.
+func Hold(dir string) (release func(), busy bool, err error) {
 	f, err := openLock(dir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if err := filelock.Shared(f); err != nil {
+	acquired, err := filelock.TryExclusive(f)
+	if err != nil || !acquired {
 		_ = f.Close()
-		return nil, err
+		return nil, err == nil, err
 	}
 	return func() {
 		_ = filelock.Unlock(f)
 		_ = f.Close()
-	}, nil
+	}, false, nil
 }
 
 // LockPath is the lock file guarding the cache at dir. It sits BESIDE the
@@ -301,8 +303,8 @@ type Manager struct {
 	Now func() time.Time
 }
 
-// Share implements application.BuildCache.
-func (Manager) Share(dir string) (func(), error) { return Share(dir) }
+// Hold implements application.BuildCache.
+func (Manager) Hold(dir string) (release func(), busy bool, err error) { return Hold(dir) }
 
 // Trim implements application.BuildCache. A bound that cannot be read
 // evicts nothing.

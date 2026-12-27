@@ -62,7 +62,7 @@ func TestCmdClean_BuildCache(t *testing.T) {
 	})
 	t.Run("a busy cache is kept and exits with the contention code", func(t *testing.T) {
 		dir := repoBuildCache(t, 2048)
-		release, err := buildcache.Share(dir)
+		release, _, err := buildcache.Hold(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +153,7 @@ func TestCmdClean_LegacyContainers(t *testing.T) {
 	}
 	t.Run("a busy cache keeps its exit code", func(t *testing.T) {
 		dir := repoBuildCache(t, 10)
-		release, err := buildcache.Share(dir)
+		release, _, err := buildcache.Hold(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +237,7 @@ func TestCmdClean_StepLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release, err := buildcache.Share(cacheDir)
+	release, _, err := buildcache.Hold(cacheDir)
 	if err != nil {
 		t.Fatal(err)
 	}

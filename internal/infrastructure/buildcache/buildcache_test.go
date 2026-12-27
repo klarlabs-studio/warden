@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"go.klarlabs.de/warden/internal/infrastructure/filelock"
 )
 
 // fill creates dir with one file of size bytes, standing in for a toolchain's
@@ -122,7 +124,7 @@ func TestTrim(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), tt.size)
 			if tt.busy {
-				release, err := Share(dir)
+				release, _, err := Hold(dir)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -145,11 +147,11 @@ func TestTrim(t *testing.T) {
 	}
 }
 
-// TestTrim_AfterReleaseEvicts pins that the shared hold, once released, no
+// TestTrim_AfterReleaseEvicts pins that a hold, once released, no
 // longer protects the cache: a hold that leaked would leave it unbounded.
 func TestTrim_AfterReleaseEvicts(t *testing.T) {
 	dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), 2048)
-	release, err := Share(dir)
+	release, _, err := Hold(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +160,37 @@ func TestTrim_AfterReleaseEvicts(t *testing.T) {
 	if err != nil || !ev.Removed {
 		t.Fatalf("Trim after release = %+v, %v; want removed", ev, err)
 	}
+}
+
+// TestHold: one run at a time, never waiting, and an older warden's shared
+// lock keeps a run out too.
+func TestHold(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "build-cache")
+	release, busy, err := Hold(dir)
+	if err != nil || busy {
+		t.Fatalf("first hold: busy=%v, %v", busy, err)
+	}
+	if second, busy, err := Hold(dir); err != nil || !busy || second != nil {
+		t.Fatalf("second hold: release given=%v busy=%v, %v; want busy", second != nil, busy, err)
+	}
+	release()
+
+	older, err := os.OpenFile(LockPath(dir), os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := filelock.Shared(older); err != nil {
+		t.Fatal(err)
+	}
+	if _, busy, err := Hold(dir); err != nil || !busy {
+		t.Fatalf("hold beside an older warden: busy=%v, %v; want busy", busy, err)
+	}
+	_ = older.Close()
+	release, busy, err = Hold(dir)
+	if err != nil || busy {
+		t.Fatalf("hold after everyone left: busy=%v, %v", busy, err)
+	}
+	release()
 }
 
 func TestClean(t *testing.T) {
@@ -179,7 +212,7 @@ func TestClean(t *testing.T) {
 	})
 	t.Run("a busy cache is refused and kept", func(t *testing.T) {
 		dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), 10)
-		release, err := Share(dir)
+		release, _, err := Hold(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +282,7 @@ func TestManagerTrim(t *testing.T) {
 			}
 		})
 	}
-	release, err := Manager{}.Share(t.TempDir())
+	release, _, err := Manager{}.Hold(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

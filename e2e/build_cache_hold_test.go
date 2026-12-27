@@ -1,0 +1,145 @@
+package e2e
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// incrementalBuild stands for a compiler with an incremental cache: it
+// rebuilds only when the source is newer than the output, by file time, which
+// is the rule cargo follows. The "tests" then judge the output, not the source.
+const incrementalBuild = `#!/bin/sh
+out="${CARGO_TARGET_DIR:-target}/answer"
+mkdir -p "$(dirname "$out")"
+if [ ! -f "$out" ] || [ answer.txt -nt "$out" ]; then cp answer.txt "$out"; fi
+echo "judged $(cat "$out") for source $(cat answer.txt)"
+[ "$(cat "$out")" = 42 ]
+`
+
+// waitForFile polls for path, so a test orders two processes by what they did
+// and not by how long they took.
+func waitForFile(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+	}
+	t.Fatalf("%s did not appear", path)
+}
+
+// buildCacheRepo is a repository whose HEAD answers 41, which its checks
+// refuse, with an answer of 42 staged on top, which they accept. The gate's
+// step runs gatePrelude before it builds.
+func buildCacheRepo(t *testing.T, gatePrelude string) *harness {
+	t.Helper()
+	h := newHarness(t)
+	h.write("Cargo.toml", "")
+	h.write("build.sh", incrementalBuild)
+	h.write("answer.txt", "42\n")
+	h.write(".warden.yaml", `
+commands: { test: "if [ $WARDEN_HOOK = pre_push ]; then `+gatePrelude+` fi; sh build.sh" }
+steps: { pre_commit: [test], pre_push: [test] }
+`)
+	h.git("add", ".")
+	h.git("commit", "-m", "good")
+	remote := t.TempDir()
+	h.git("init", "--bare", remote)
+	h.git("remote", "add", "origin", remote)
+	h.git("push", "origin", "HEAD:main")
+	h.write("answer.txt", "41\n")
+	h.git("commit", "-am", "bad")
+	h.write("answer.txt", "42\n")
+	h.git("add", "answer.txt")
+	return h
+}
+
+// gateOf starts the gate of HEAD and returns what waits for its end.
+func gateOf(t *testing.T, h *harness, env ...string) (wait func() (string, int)) {
+	t.Helper()
+	cmd := exec.Command(wardenBin, "run", "pre-push", "--local")
+	cmd.Dir = h.dir
+	cmd.Env = append(os.Environ(), env...)
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	return func() (string, int) {
+		_ = cmd.Wait()
+		return out.String(), cmd.ProcessState.ExitCode()
+	}
+}
+
+// TestE2E_GateJudgesItsOwnBuildWhileAHookRuns: a hook run in the same checkout
+// builds other content while a gate is under way. The gate's verdict must be
+// about the gate's commit.
+func TestE2E_GateJudgesItsOwnBuildWhileAHookRuns(t *testing.T) {
+	sync := t.TempDir()
+	started, proceed := filepath.Join(sync, "started"), filepath.Join(sync, "proceed")
+	h := buildCacheRepo(t, "touch '"+started+"'; until [ -f '"+proceed+"' ]; do sleep 0.05; done;")
+
+	wait := gateOf(t, h)
+	waitForFile(t, started)
+	if out, code := h.warden("run", "pre-commit"); code != 0 {
+		t.Fatalf("the staged content is good, its run exited %d:\n%s", code, out)
+	}
+	if err := os.WriteFile(proceed, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := wait(); code != 1 {
+		t.Fatalf("the gate of a commit that fails its checks exited %d, want 1:\n%s", code, out)
+	}
+}
+
+// TestE2E_GateJudgesItsOwnBuildAfterAWaitInTheQueue: the hook run comes and
+// goes while the gate waits for its prefix, so the two never build at once.
+func TestE2E_GateJudgesItsOwnBuildAfterAWaitInTheQueue(t *testing.T) {
+	sync := t.TempDir()
+	started, proceed := filepath.Join(sync, "started"), filepath.Join(sync, "proceed")
+	queue := filepath.Join(sync, "queue.sh")
+	script := "#!/bin/sh\ntouch '" + started + "'\nuntil [ -f '" + proceed + "' ]; do sleep 0.05; done\nexec \"$@\"\n"
+	if err := os.WriteFile(queue, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	conf := t.TempDir()
+	if err := os.WriteFile(filepath.Join(conf, "config.yaml"), []byte("pre_push_prefix: ['"+queue+"']\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := buildCacheRepo(t, "true;")
+
+	wait := gateOf(t, h, "WARDEN_CONFIG_DIR="+conf)
+	waitForFile(t, started)
+	if out, code := h.warden("run", "pre-commit"); code != 0 {
+		t.Fatalf("the staged content is good, its run exited %d:\n%s", code, out)
+	}
+	if err := os.WriteFile(proceed, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := wait(); code != 1 {
+		t.Fatalf("the gate of a commit that fails its checks exited %d, want 1:\n%s", code, out)
+	}
+}
+
+// TestE2E_BuildCacheStaysWarmBetweenRuns is the other side: runs that do not
+// overlap keep sharing the cache.
+func TestE2E_BuildCacheStaysWarmBetweenRuns(t *testing.T) {
+	h := buildCacheRepo(t, "true;")
+	for i := 0; i < 2; i++ {
+		if out, code := h.warden("run", "pre-commit"); code != 0 {
+			t.Fatalf("run %d exited %d:\n%s", i, code, out)
+		}
+		got, err := os.ReadFile(filepath.Join(h.dir, ".git", "warden", "build-cache", "cargo-target", "answer"))
+		if err != nil || string(got) != "42\n" {
+			t.Fatalf("run %d left %q, %v in the build cache, want its output", i, got, err)
+		}
+	}
+	if out, code := gateOf(t, h)(); code != 1 {
+		t.Fatalf("the gate after a finished hook run exited %d, want 1:\n%s", code, out)
+	}
+}

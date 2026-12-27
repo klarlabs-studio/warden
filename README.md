@@ -1904,11 +1904,11 @@ copied into the worktree with independent regular-file contents (see
 `symlink_deps`).
 A compiler **writes** to its cache constantly, and hardlinks share inodes, so
 copying one that way would corrupt your live cache. Pointing the toolchain at its
-own directory lets its own locking handle concurrency — which is what those
-variables exist for.
+own directory avoids that — which is what those variables exist for.
 
 Warden never overrides a variable you already set: if you or your CI has
-deliberately placed a cache somewhere, that wins. **Go is absent on purpose** — its
+deliberately placed a cache somewhere, that wins. Warden does not guard such a
+cache: don't let two runs with different content use it at once. **Go is absent on purpose** — its
 build cache already lives outside the repo, so a fresh worktree is already warm
 and redirecting it would only make things worse.
 
@@ -1927,11 +1927,14 @@ The bound is an environment variable, not a `.warden.yaml` key, because an older
 warden rejects a config key it does not know. An unreadable value turns eviction
 off; warden never deletes the cache on a misread bound.
 
-A watcher and a hook can share the cache at once. Runs hold it **shared** while their
-steps use it (an OS file lock on `.git/warden/build-cache.lock`; `flock` on Unix,
-`LockFileEx` on Windows). Eviction takes the lock **exclusively without waiting**
-and skips a busy cache, so it never deletes under a running build. Eviction is
-best-effort, and it never fails a run or changes its verdict. `warden status`
+One run uses the cache at a time. It holds it (an OS file lock on
+`.git/warden/build-cache.lock`; `flock` on Unix, `LockFileEx` on Windows) from
+before it creates its worktree until its steps are over. That includes the time a
+gate waits for `pre_push_prefix`. A second run in the same checkout, such as a commit
+while a gate runs, does not wait: it builds without the cache, so it is slower.
+Linked worktrees have a cache each and don't affect one another. Eviction takes the
+same lock and skips a busy cache. It is best-effort, and it never fails a run or
+changes its verdict. `warden status`
 shows the current size against the bound.
 
 To remove it now:
