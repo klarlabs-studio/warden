@@ -9,14 +9,19 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// errParentGone says that a process between git and warden has ended, so that
-// nobody can see who started it. Windows keeps the number of a parent that is
-// gone, and gives it to another process later.
+// errParentGone says that a process between git and warden has ended and nothing
+// is left of it, so that nobody can see who started it. Windows keeps the number
+// of a parent that is gone, and gives it to another process later.
 var errParentGone = errors.New("the process that started it has ended")
 
 // goneParent is no process id: Windows' are multiples of four.
 const goneParent = 1<<31 - 1
 
+// readProcess also reads a process that has ended, as long as somebody holds a
+// handle to it: it has no command line anymore, but still names its parent. Git
+// for Windows' shell leaves one behind for every program it starts by exec, and
+// for each shell between two others: the program gets a new process, the old one
+// ends, and a handle keeps its number from being given away.
 func readProcess(pid int) (process, error) {
 	if pid == goneParent {
 		return process{}, errParentGone
@@ -31,7 +36,7 @@ func readProcess(pid int) (process, error) {
 		return process{}, err
 	}
 	argv, err := commandLine(h)
-	if err != nil {
+	if err != nil && !errors.Is(err, windows.STATUS_PROCESS_IS_TERMINATING) {
 		return process{}, err
 	}
 	parent, err := parentOf(h, started)
@@ -67,8 +72,9 @@ func startOf(h windows.Handle) (int64, error) {
 	return created.Nanoseconds(), nil
 }
 
-// parentOf returns the process that started h, or goneParent. A process that
-// has the parent's number but started later is another one.
+// parentOf returns the process that started h, ended or not, or goneParent when
+// nothing is left of it. A process that has the parent's number but started
+// later is another one.
 func parentOf(h windows.Handle, started int64) (int, error) {
 	var info windows.PROCESS_BASIC_INFORMATION
 	err := windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&info), uint32(unsafe.Sizeof(info)), nil)
@@ -77,7 +83,7 @@ func parentOf(h windows.Handle, started int64) (int, error) {
 	}
 	parent := int(info.InheritedFromUniqueProcessId)
 	since, alive, err := readState(parent)
-	if err == nil && (!alive || since > started) {
+	if nothingLeft := !alive && since == 0; err == nil && (nothingLeft || since > started) {
 		return goneParent, nil
 	}
 	return parent, nil // one that cannot be read is an error when its turn comes

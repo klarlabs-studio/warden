@@ -124,6 +124,7 @@ func TestFind_FromARealHook(t *testing.T) {
 		"a dry run, short, last":       {"exec PROGRAM", []string{"origin", "main", "-n"}, true},
 		"a dry run, not by exec":       {"PROGRAM\nexit 0", []string{"-n", "origin", "main"}, true},
 		"a dry run, a shell between":   {"sh -c \"PROGRAM; exit 0\"", []string{"-n", "origin", "main"}, true},
+		"a dry run, two shells":        {"env sh -c \"sh -c \\\"PROGRAM; exit 0\\\"; exit 0\"", []string{"-n", "origin", "main"}, true},
 		"a branch with a dry-run name": {"exec PROGRAM", []string{"origin", "main:--dry-run-x"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
