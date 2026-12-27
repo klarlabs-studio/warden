@@ -51,6 +51,7 @@ var lostRefs = map[string]struct {
 // git pushes the branch when its hook exits 0. A gate that never learned what
 // git pushes keeps its note in the clone, so it must not let that push go on.
 func TestE2E_PushWhoseRefListIsLostIsStopped(t *testing.T) {
+	t.Parallel()
 	for name, tc := range lostRefs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -92,6 +93,7 @@ func TestE2E_PushWhoseRefListIsLostIsStopped(t *testing.T) {
 // git leaves a branch it would reject out of the list. Nobody asked for the
 // remote branch to be replaced, so warden does not do it, and names the way.
 func TestE2E_UnforcedPushOfARewrittenBranchIsStopped(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	b.commitFile("one.txt", "1\n")
 	b.git("push", "--no-verify", "origin", "main")
@@ -110,6 +112,7 @@ func TestE2E_UnforcedPushOfARewrittenBranchIsStopped(t *testing.T) {
 // A commit the remote's branch already holds: the push may go on, and warden
 // still says what it did not learn.
 func TestE2E_LostRefListOfAPushedCommit(t *testing.T) {
+	t.Parallel()
 	for name, tc := range lostRefs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -132,6 +135,7 @@ func TestE2E_LostRefListOfAPushedCommit(t *testing.T) {
 
 // The remote decides, not what this clone remembers of it.
 func TestE2E_LostRefListAsksTheRemote(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	b.commitFile("two.txt", "2\n")
 	b.git("push", "--no-verify", "origin", "main")
@@ -147,6 +151,7 @@ func TestE2E_LostRefListAsksTheRemote(t *testing.T) {
 // A hook that says --local asked for the check alone: the push goes on, and
 // warden says that no note went out.
 func TestE2E_LostRefListWithLocal(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	head := b.commitFile("two.txt", "2\n")
 	b.hook("cat > /dev/null\nwarden run pre-push --local")
@@ -161,6 +166,7 @@ func TestE2E_LostRefListWithLocal(t *testing.T) {
 
 // Lefthook passes the ref list on only when its configuration says so.
 func TestE2E_LefthookThatRunsWardenNeedsUseStdin(t *testing.T) {
+	t.Parallel()
 	hookTool(t, "lefthook")
 	b := newByHand(t, "")
 	config := "pre-push:\n  jobs:\n    - name: warden\n      run: warden run pre-push\n"

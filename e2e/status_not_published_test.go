@@ -40,6 +40,7 @@ func failingGH(t *testing.T, log string) []string {
 // machine-readable line, with a fixed reason and nothing the forge said, and
 // exits exactly as a passing gate whose status landed.
 func TestGoldenFleet_AFailedStatusPostIsReportedNotHidden(t *testing.T) {
+	t.Parallel()
 	s := newStatusRepo(t)
 
 	// A status that lands: no status line.
@@ -85,6 +86,7 @@ func TestGoldenFleet_AFailedStatusPostIsReportedNotHidden(t *testing.T) {
 
 // No status is meant to be posted: no status line, whatever the forge does.
 func TestGoldenFleet_NoStatusLineWhenStatusIsOff(t *testing.T) {
+	t.Parallel()
 	s := &scopeRepo{execRepo: newExecRepo(t, execConfig), cfgDir: t.TempDir()}
 	ghLog := filepath.Join(t.TempDir(), "gh.log")
 	out, code := s.wardenEnv(s.env(failingGH(t, ghLog)...), "run", "pre-push")

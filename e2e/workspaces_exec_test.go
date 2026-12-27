@@ -107,6 +107,7 @@ func (r *execRepo) run(hook string) (string, int, []string) {
 func (r *execRepo) stage(files map[string]string) { r.writeFiles(files) }
 
 func TestGoldenFleet_PerWorkspacePreCommit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		change map[string]string
@@ -145,6 +146,7 @@ func TestGoldenFleet_PerWorkspacePreCommit(t *testing.T) {
 // the parsed configuration equal, a comment, changes no digest and selects
 // as before.)
 func TestGoldenFleet_PerWorkspaceUnstagedConfigForcesFull(t *testing.T) {
+	t.Parallel()
 	r := newExecRepo(t, execConfig)
 	r.stage(map[string]string{"packages/ui/index.ts": "export const ui = 2;\n"})
 	if err := os.WriteFile(filepath.Join(r.dir, ".warden.yaml"), []byte(strings.Replace(execConfig, `ignore: ["docs/**"]`, `ignore: ["docs/**", "notes/**"]`, 1)), 0o644); err != nil {
@@ -160,6 +162,7 @@ func TestGoldenFleet_PerWorkspaceUnstagedConfigForcesFull(t *testing.T) {
 // for every workspace, and the signed note's evidence chain holds one record
 // per workspace.
 func TestGoldenFleet_PerWorkspacePrePushRunsAll(t *testing.T) {
+	t.Parallel()
 	r := newExecRepo(t, execConfig)
 	r.stage(map[string]string{"packages/ui/index.ts": "export const ui = 2;\n"})
 	r.git("commit", "--no-verify", "-q", "-m", "leaf change")
@@ -208,6 +211,7 @@ func TestGoldenFleet_PerWorkspacePrePushRunsAll(t *testing.T) {
 // A failing workspace fails the step, the output names it, and the other
 // selected workspaces still ran.
 func TestGoldenFleet_PerWorkspaceFailureNamesTheWorkspace(t *testing.T) {
+	t.Parallel()
 	cfg := strings.Replace(execConfig, `each: 'echo {workspace.path} >> "$LOG"'`,
 		`each: 'echo {workspace.path} >> "$LOG"; if [ {workspace.name} = web ]; then echo web-is-broken; exit 1; fi'`, 1)
 	r := newExecRepo(t, cfg)

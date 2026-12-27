@@ -22,6 +22,7 @@ func (b byHand) noForge() (env []string, called string) {
 // git starts the hook for a dry run like for any push and does not say so.
 // Whatever way it is written: the gate runs, and nothing leaves this clone.
 func TestE2E_DryRunPublishesNothing(t *testing.T) {
+	t.Parallel()
 	const everything = "pr: { enabled: true, base: main }\nstatus: { enabled: true }\n"
 	for name, tc := range map[string]struct {
 		push   string // the arguments of git
@@ -111,6 +112,7 @@ func TestE2E_DryRunPublishesNothing(t *testing.T) {
 
 // The pass of a dry run is kept: the push after it runs no step again.
 func TestE2E_DryRunPassIsReused(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "")
 	head := b.commitFile("one.txt", "1\n")
 	// The second one must not publish what the first one kept.
@@ -134,6 +136,7 @@ func TestE2E_DryRunPassIsReused(t *testing.T) {
 // A failing gate stops the dry run, as it would stop the push, and tells the
 // forge nothing.
 func TestE2E_DryRunOfAFailingGate(t *testing.T) {
+	t.Parallel()
 	b := newByHand(t, "status: { enabled: true }\npr: { enabled: true, base: main }\n")
 	b.write(".warden.yaml", strings.Replace(readFile(t, filepath.Join(b.dir, ".warden.yaml")), "echo x", "false; exit 1; echo x", 1))
 	b.git("commit", "--no-verify", "-am", "a failing gate")
@@ -150,6 +153,7 @@ func TestE2E_DryRunOfAFailingGate(t *testing.T) {
 
 // What only looks like a dry run is a push, and is published.
 func TestE2E_NotADryRun(t *testing.T) {
+	t.Parallel()
 	for name, push := range map[string]string{
 		"a value called -n":   "push -o -n origin main",
 		"taken back":          "push --dry-run --no-dry-run origin main",
@@ -171,6 +175,7 @@ func TestE2E_NotADryRun(t *testing.T) {
 // A hook that warden keeps, such as the one of Git LFS, uploads: not in a dry
 // run, neither behind the gate nor when there is nothing to gate.
 func TestE2E_DryRunLeavesTheKeptHookOut(t *testing.T) {
+	t.Parallel()
 	h, _ := pushRepo(t)
 	log := filepath.Join(t.TempDir(), "log")
 	existingHook(t, h, "pre-push", recorder(log))

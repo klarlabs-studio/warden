@@ -511,7 +511,7 @@ jobs:
       # does — Go replays a cached PASS and the suite silently stops running.
       # See the note in e2e/e2e_test.go.
       - name: Run e2e tests
-        run: WARDEN_E2E=1 WARDEN_REQUIRE_HOOK_TOOLS=1 go test ./e2e/ -v -count=1
+        run: WARDEN_E2E=1 WARDEN_REQUIRE_HOOK_TOOLS=1 go test ./e2e/ -v -count=1 -parallel 4
 
   # The same live boundary checks as the Docker run above, against the other
   # two Docker-compatible engines warden supports. Both run ROOTLESS, as the

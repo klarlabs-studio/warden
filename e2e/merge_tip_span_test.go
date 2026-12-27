@@ -13,6 +13,7 @@ import (
 // the merge tip's span. verify --range (merges skipped, the default) used to
 // ignore the merge's note and call the commit a bypass.
 func TestGoldenFleet_AMergeTipsSpanCoversUnderSkipMerges(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	g.commit("base")

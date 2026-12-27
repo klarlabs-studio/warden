@@ -88,6 +88,7 @@ func (g *goldenRepo) verifyAgainstJSON(rev string) (referenceJSON, int) {
 // `unit`, so a push-base reference would go silent. The target tip still
 // requires `unit`: both notes name it.
 func TestGoldenFleet_AStepDroppedInAnEarlierPushIsStillNamed(t *testing.T) {
+	t.Parallel()
 	g := refRepo(t, refBase)
 	g.git("checkout", "-b", "feature")
 	g.writeFile(".warden.yaml", strings.Replace(refBase, "[lint, unit]", "[lint]", 1))
@@ -152,6 +153,7 @@ func TestGoldenFleet_AStepDroppedInAnEarlierPushIsStillNamed(t *testing.T) {
 // it merges into a target that requires `unit`: the target tip is the
 // reference, so it is named. A merge-base reference would miss it.
 func TestGoldenFleet_AStaleForkIsJudgedByTheTargetTip(t *testing.T) {
+	t.Parallel()
 	g := refRepo(t, strings.Replace(refBase, "[lint, unit]", "[lint]", 1))
 	g.git("checkout", "-b", "feature")
 	g.commit("work on an old fork point")
@@ -171,6 +173,7 @@ func TestGoldenFleet_AStaleForkIsJudgedByTheTargetTip(t *testing.T) {
 // A step renamed on the branch: `unit` is missing and `unit-tests` is extra.
 // It is a report until a caller asks for the failure.
 func TestGoldenFleet_ARenamedStepIsMissingAndExtra(t *testing.T) {
+	t.Parallel()
 	g := refRepo(t, refBase)
 	g.git("checkout", "-b", "feature")
 	g.writeFile(".warden.yaml", "steps: { pre_push: [lint, unit-tests] }\ncommands: { lint: \"true\", unit-tests: \"true\" }\nrules: []\n")
@@ -191,6 +194,7 @@ func TestGoldenFleet_ARenamedStepIsMissingAndExtra(t *testing.T) {
 // gate that claimed more than it ran. Verifying the dropping commit against
 // the target compares it with its own policy, and verify says so.
 func TestGoldenFleet_AStepDroppedOnTheTargetIsItsOwnPolicy(t *testing.T) {
+	t.Parallel()
 	g := refRepo(t, refBase)
 	g.writeFile(".warden.yaml", strings.Replace(refBase, "[lint, unit]", "[lint]", 1))
 	g.git("add", ".warden.yaml")
@@ -207,6 +211,7 @@ func TestGoldenFleet_AStepDroppedOnTheTargetIsItsOwnPolicy(t *testing.T) {
 // The reference's own rules decide what this change needed: a docs-only
 // change that the target's rule lets skip `unit` is not named.
 func TestGoldenFleet_TheReferencesRulesApplyToTheChange(t *testing.T) {
+	t.Parallel()
 	cfg := strings.Replace(refBase, "rules: []\n",
 		"rules:\n  - match: { paths: [\"docs/**\"] }\n    then: { steps: { pre_push: { skip: [unit] } } }\n", 1)
 	g := refRepo(t, cfg)
@@ -232,6 +237,7 @@ func TestGoldenFleet_TheReferencesRulesApplyToTheChange(t *testing.T) {
 // listed but skipped, because the target has a command for it. `review` is
 // listed with no agent in the target too, so its skip is not named.
 func TestGoldenFleet_AStepEmptiedOnTheBranchIsListedButSkipped(t *testing.T) {
+	t.Parallel()
 	base := "profile: permissive\nsteps: { pre_push: [lint, test, review] }\ncommands: { lint: \"true\", test: \"true\" }\nrules: []\n"
 	g := refRepo(t, base)
 	g.git("checkout", "-b", "feature")
@@ -261,6 +267,7 @@ func TestGoldenFleet_AStepEmptiedOnTheBranchIsListedButSkipped(t *testing.T) {
 // with no history in common with the commit) is reported and changes no exit
 // code; only --require-reference-steps turns it into a failure.
 func TestGoldenFleet_AComparisonThatCannotBeMadeIsReported(t *testing.T) {
+	t.Parallel()
 	g := refRepo(t, refBase)
 	tip := g.revParse("HEAD")
 	g.git("checkout", "-q", "--orphan", "unrelated")
@@ -288,6 +295,7 @@ func stepNames(s []domain.StepName) []string {
 // a pass: not the same step as a normal one, on the same cached input, and not
 // a note carried to another commit with the same tree.
 func TestGoldenFleet_AnAdvisoryFailureIsNeverReused(t *testing.T) {
+	t.Parallel()
 	const normal = "steps: { pre_push: [lint, unit] }\ncommands: { lint: \"true\", unit: \"grep -q good src/state\" }\n" +
 		"cache: { unit: [\"src/**\"] }\ntree_safe: [lint, unit]\nrules: []\n"
 	g := refRepo(t, refBase)

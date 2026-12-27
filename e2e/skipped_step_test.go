@@ -53,6 +53,7 @@ func maskNote(raw string) string {
 // what verifiers re-derive the signature over, so its bytes for this run must
 // be exactly what they were before.
 func TestE2E_SkippedAgentStepIsNamedNotPassed(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [lint, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	if err := os.WriteFile(filepath.Join(g.dir, ".warden.yaml"), []byte(cfg), 0o644); err != nil {

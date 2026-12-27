@@ -13,6 +13,7 @@ import (
 // unattributable, not a bypass: the gate demonstrably ran on this content.
 // It is not reattestable either, since reattest would refuse the source.
 func TestGoldenFleet_SquashGatedByAnUntrustedKeyIsNotABypass(t *testing.T) {
+	t.Parallel()
 	config := "hooks: { pre_push: true }\nsteps: { pre_push: [lint] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	s, head, squash := newSquashRepo(t, config)
 

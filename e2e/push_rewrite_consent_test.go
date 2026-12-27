@@ -72,6 +72,7 @@ func remoteFeature(t *testing.T, remote string) string {
 // then a plain `git push`. The merge commit is what the developer pushed and it
 // fast-forwards the remote, so that is what must land, unchanged.
 func TestE2E_PushOfAMergeCommitIsNotRewritten(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	publishFeature(t, h)
 	advanceMain(t, h)
@@ -98,6 +99,7 @@ func TestE2E_PushOfAMergeCommitIsNotRewritten(t *testing.T) {
 // #462). The gate checks it against the base without rewriting it, so the
 // developer's own commit is what lands: no force-update, no refusal.
 func TestE2E_GateNeverRewritesABranchBehindItsBase(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	published := publishFeature(t, h)
 	advanceMain(t, h)
@@ -129,6 +131,7 @@ func TestE2E_GateNeverRewritesABranchBehindItsBase(t *testing.T) {
 // consent, and the commit already contains main, so the gate rewrites nothing
 // and the developer's own commit is what lands.
 func TestE2E_DeveloperForcedRewriteStillPushes(t *testing.T) {
+	t.Parallel()
 	h, remote := pushRepo(t)
 	publishFeature(t, h)
 	advanceMain(t, h)

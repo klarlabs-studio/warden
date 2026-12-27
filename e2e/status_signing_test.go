@@ -17,6 +17,7 @@ import (
 // roster are two facts; status must say each as verify sees it, in all four
 // combinations of a signing key and a roster.
 func TestGoldenFleet_StatusAndVerifyAgreeOnSigning(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name        string
 		key, roster bool

@@ -65,7 +65,7 @@ func gateOf(t *testing.T, h *harness, env ...string) (wait func() (string, int))
 	t.Helper()
 	cmd := exec.Command(wardenBin, "run", "pre-push", "--local")
 	cmd.Dir = h.dir
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = h.env(env...)
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -82,6 +82,7 @@ func gateOf(t *testing.T, h *harness, env ...string) (wait func() (string, int))
 // builds other content while a gate is under way. The gate's verdict must be
 // about the gate's commit.
 func TestE2E_GateJudgesItsOwnBuildWhileAHookRuns(t *testing.T) {
+	t.Parallel()
 	sync := t.TempDir()
 	started, proceed := filepath.Join(sync, "started"), filepath.Join(sync, "proceed")
 	h := buildCacheRepo(t, "touch '"+started+"'; until [ -f '"+proceed+"' ]; do sleep 0.05; done;")
@@ -102,6 +103,7 @@ func TestE2E_GateJudgesItsOwnBuildWhileAHookRuns(t *testing.T) {
 // TestE2E_GateJudgesItsOwnBuildAfterAWaitInTheQueue: the hook run comes and
 // goes while the gate waits for its prefix, so the two never build at once.
 func TestE2E_GateJudgesItsOwnBuildAfterAWaitInTheQueue(t *testing.T) {
+	t.Parallel()
 	sync := t.TempDir()
 	started, proceed := filepath.Join(sync, "started"), filepath.Join(sync, "proceed")
 	queue := filepath.Join(sync, "queue.sh")
@@ -132,6 +134,7 @@ func TestE2E_GateJudgesItsOwnBuildAfterAWaitInTheQueue(t *testing.T) {
 // TestE2E_BuildCacheStaysWarmBetweenRuns is the other side: runs that do not
 // overlap keep sharing the cache.
 func TestE2E_BuildCacheStaysWarmBetweenRuns(t *testing.T) {
+	t.Parallel()
 	h := buildCacheRepo(t, "true;")
 	for i := 0; i < 2; i++ {
 		if out, code := h.warden("run", "pre-commit"); code != 0 {
@@ -151,6 +154,7 @@ func TestE2E_BuildCacheStaysWarmBetweenRuns(t *testing.T) {
 // that it cannot stop its build, which goes on and writes its output while the
 // next gate is under way.
 func TestE2E_GateJudgesItsOwnBuildAfterAKilledRun(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("a Windows child cannot keep its parent's file lock")
 	}
@@ -179,6 +183,7 @@ touch '`+at("hook-done")+`'
 
 	hook := exec.Command(wardenBin, "run", "pre-commit")
 	hook.Dir = h.dir
+	hook.Env = h.env()
 	if err := hook.Start(); err != nil {
 		t.Fatal(err)
 	}

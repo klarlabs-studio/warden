@@ -11,6 +11,7 @@ import (
 // pre_commit: false, which the next commit would have shipped. Neither do
 // the hook toggles write it.
 func TestE2E_InitOnAConfiguredRepoKeepsTheCommittedPolicy(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.write(".warden.yaml", "# team policy: both hooks\nhooks: { pre_commit: true, pre_push: true }\nsteps:\n  pre_commit: [credentials]\n  pre_push: [credentials]\nrules: []\n")
 	h.git("add", ".warden.yaml")

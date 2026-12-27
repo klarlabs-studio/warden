@@ -99,7 +99,7 @@ func feedbackStatus(t *testing.T, dir string) domain.FeedbackDocument {
 	t.Helper()
 	cmd := exec.Command(wardenBin, "feedback", "status", "--format", "json")
 	cmd.Dir = dir
-	cmd.Env = hookEnv()
+	cmd.Env = append(hookEnv(), "WARDEN_CONFIG_DIR="+settingsOf(t))
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("feedback status in %s: %v\n%s", dir, err, out)

@@ -64,6 +64,7 @@ func hasWardenNotes(dir string) bool {
 // gate passed. Profiles closed that under standard and strict (0.37.0); #295
 // closed it everywhere.
 func TestGoldenFleet_AgentSurfaceCannotSelfApprove(t *testing.T) {
+	t.Parallel()
 	for _, profile := range []string{"", "permissive", "standard"} {
 		t.Run("profile="+profile, func(t *testing.T) {
 			g := newGoldenRepo(t)

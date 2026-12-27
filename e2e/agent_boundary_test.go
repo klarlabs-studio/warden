@@ -98,6 +98,7 @@ func TestGoldenFleet_SkippedAgentStepIsNotExecuted(t *testing.T) {
 // are covered: a parallel batch, and a step running on its own (which used to
 // get the validated worktree itself).
 func TestGoldenFleet_AgentCannotRewriteTheAttestedCommit(t *testing.T) {
+	t.Parallel()
 	// The marker is assembled at run time, so the config that names the command
 	// does not itself contain it.
 	const amender = `printf 'agent-%s\n' was-here >> .warden.yaml && git commit -q -a --amend --no-verify -m rewritten`

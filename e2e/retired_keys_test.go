@@ -18,6 +18,7 @@ import (
 // independently of warden: the first push is within the retired key's bound
 // and stays verified; the second is after it and is refused.
 func TestGoldenFleet_ARetiredKeyVouchesUpToLastSigned(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	g.adopt()
 	env := []string{"WARDEN_CONFIG_DIR=" + t.TempDir()}

@@ -70,6 +70,7 @@ func (r *reuseRepo) noteBlob(rev string) string {
 // the artifacts: the steps' log on each push, the branch on the remote, and
 // the note, which is the first gate's, unchanged.
 func TestGoldenFleet_ASecondPushReusesAPassedGate(t *testing.T) {
+	t.Parallel()
 	r := newReuseRepo(t)
 	r.h.write("b.txt", "change\n")
 	r.h.git("add", "b.txt")
@@ -113,6 +114,7 @@ func TestGoldenFleet_ASecondPushReusesAPassedGate(t *testing.T) {
 // Reuse is for the same push only: the same commit pushed to another
 // branch (another policy can apply, and another push base) runs the gate.
 func TestGoldenFleet_AnotherBranchRunsTheGateAgain(t *testing.T) {
+	t.Parallel()
 	r := newReuseRepo(t)
 	r.h.write("b.txt", "change\n")
 	r.h.git("add", "b.txt")

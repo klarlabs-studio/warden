@@ -15,6 +15,7 @@ import (
 // folder is gone, never while a run uses them, nor while only the build of a
 // killed run does.
 func TestE2E_BuildCacheLimitCoversAllWorktrees(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t)
 	h.write("Cargo.toml", "")
 	h.write(".warden.yaml", `
@@ -35,7 +36,7 @@ steps: { pre_commit: [test], pre_push: [test] }
 		}
 		cmd := exec.Command(wardenBin, args...)
 		cmd.Dir = filepath.Join(parent, name)
-		cmd.Env = append(os.Environ(), env...)
+		cmd.Env = h.env(env...)
 		var out strings.Builder
 		cmd.Stdout, cmd.Stderr = &out, &out
 		if err := cmd.Start(); err != nil {

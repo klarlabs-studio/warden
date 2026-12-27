@@ -82,6 +82,7 @@ func goProject(t *testing.T, path string) (s standalone, remote string) {
 // warden does its whole job alone: from init to verify, with only the system's
 // own programs beside it.
 func TestE2E_FromInitToVerifyWithSystemProgramsOnly(t *testing.T) {
+	t.Parallel()
 	s, remote := goProject(t, systemPrograms(t))
 	if out := s.run("warden", "init", "--pin", e2ePin); strings.Contains(out, "nox") {
 		t.Errorf("init speaks of a program that is not here:\n%s", out)
@@ -118,6 +119,7 @@ func TestE2E_FromInitToVerifyWithSystemProgramsOnly(t *testing.T) {
 // Where nox is installed init says how to add a scan, and does not add it: the
 // file is shared, and everybody who works with it would need nox.
 func TestE2E_InitSuggestsAScanAndDoesNotAddIt(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "nox"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)

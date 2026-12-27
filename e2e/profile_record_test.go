@@ -36,6 +36,7 @@ func (g *goldenRepo) readNote() string {
 // step). The new signed fields are emitted only under a profile; if one leaked
 // here, every pinned older verifier would start rejecting this repo's notes.
 func TestGoldenFleet_UnprofiledNoteWithNoOpStepsIsUnchanged(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nsteps: { pre_push: [rebase, lint, test, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	g.writeFile(".warden.yaml", cfg)
@@ -105,6 +106,7 @@ func withoutTimings(t *testing.T, note string) string {
 // observed: the shell step with no command and the agent step with no agent
 // are recorded as skipped, not executed, and no isolation is claimed.
 func TestGoldenFleet_ProfiledNoteRecordsObservedOutcomes(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepo(t)
 	cfg := "hooks: { pre_push: true }\nprofile: permissive\nsteps: { pre_push: [lint, test, review] }\ncommands: { lint: \"true\" }\nrules: []\n"
 	g.writeFile(".warden.yaml", cfg)

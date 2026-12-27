@@ -109,6 +109,7 @@ func (g *goldenRepo) affected() affectedOut {
 // api into utils is a delete in api and an add in utils: both are changed, and
 // utils' dependents (ui directly, web through ui) follow. docs is untouched.
 func TestGoldenFleet_WorkspacesAffectedPNPM(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepoNoRemote(t)
 	g.writeFiles(map[string]string{
 		"package.json":                `{"name":"root","private":true}`,
@@ -153,6 +154,7 @@ func TestGoldenFleet_WorkspacesAffectedPNPM(t *testing.T) {
 // every nested module belongs to the root module; a change in lib reaches
 // everything that requires it, transitively; a root lockfile forces full.
 func TestGoldenFleet_WorkspacesAffectedGoWork(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepoNoRemote(t)
 	g.writeFiles(map[string]string{
 		"go.work":        "go 1.26\n\nuse (\n\t.\n\t./svc\n\t./lib\n\t./cli\n)\n",
@@ -200,6 +202,7 @@ func TestGoldenFleet_WorkspacesAffectedGoWork(t *testing.T) {
 // than refusing it, and a change to any member of a cycle selects the whole
 // cycle plus its dependents. reports stays out of everything.
 func TestGoldenFleet_WorkspacesCycles(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepoNoRemote(t)
 	g.writeFiles(map[string]string{
 		"package.json":                  `{"name":"root","private":true}`,
@@ -276,6 +279,7 @@ func TestGoldenFleet_WorkspacesCycles(t *testing.T) {
 // repository links nothing either. An untracked crate on disk is not a
 // member. A root Cargo.lock forces full.
 func TestGoldenFleet_WorkspacesAffectedCargo(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepoNoRemote(t)
 	g.writeFiles(map[string]string{
 		".warden.yaml": "workspaces:\n  discover: [rust]\n",

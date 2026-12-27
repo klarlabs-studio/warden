@@ -12,6 +12,7 @@ import (
 // invokes it. Status must agree with the real Git operation, not merely the
 // existence of the shim Warden previously installed.
 func TestGoldenFleet_HookPathOverrideIsNotArmed(t *testing.T) {
+	t.Parallel()
 	g := newGoldenRepoNoRemote(t)
 	write := func(name, data string) {
 		t.Helper()
@@ -32,7 +33,7 @@ func TestGoldenFleet_HookPathOverrideIsNotArmed(t *testing.T) {
 	commit := func(message string) (string, error) {
 		cmd := exec.Command("git", "commit", "-m", message)
 		cmd.Dir = g.dir
-		cmd.Env = hookEnv()
+		cmd.Env = append(hookEnv(), "WARDEN_CONFIG_DIR="+settingsOf(t))
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}
