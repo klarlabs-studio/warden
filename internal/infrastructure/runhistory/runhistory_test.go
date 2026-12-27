@@ -3,6 +3,7 @@ package runhistory
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -174,7 +175,7 @@ func TestClean(t *testing.T) {
 	}
 }
 
-// Warden before 0.57 kept a file per worktree. Its lines still count, and the
+// Warden up to 0.57 kept a file per worktree. Its lines still count, and the
 // clone's history goes as a whole.
 func TestClone_ReadsAndCleansTheOldFilesToo(t *testing.T) {
 	common, outside := t.TempDir(), t.TempDir()
@@ -233,5 +234,28 @@ func TestClone_SaysWhenTheListCannotBeRead(t *testing.T) {
 	}
 	if entries, _ := read(t, old); len(entries) != 1 {
 		t.Error("a history behind the link was removed")
+	}
+}
+
+// One worktree's git dir that cannot be opened costs its own old lines only.
+func TestClone_ReadsOnBesideADirThatCannotBeOpened(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a directory this user cannot open")
+	}
+	common := t.TempDir()
+	closed := filepath.Join(common, "worktrees", "closed")
+	if err := os.MkdirAll(closed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	add(t, common, "main")
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+	if entries, unread, err := ReadClone(common); err != nil || len(entries) != 1 || unread != 1 {
+		t.Errorf("%d entries, %d unread, %v; want the clone's own line, and one unread", len(entries), unread, err)
+	}
+	if _, err := CleanClone(common); err == nil {
+		t.Error("clean has to say what it could not reach")
 	}
 }

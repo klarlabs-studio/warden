@@ -1,5 +1,5 @@
 // Package runhistory keeps one line per gate run in an owner-only file under
-// the clone's git dir (#562), the one all its worktrees share. Before 0.57 each
+// the clone's git dir (#562), the one all its worktrees share. Up to 0.57 each
 // linked worktree had a file of its own (#589); those are still read.
 //
 // A gate step runs arbitrary commands and can write to .git/warden, so, like
@@ -159,8 +159,12 @@ func gitDirs(root *os.Root) ([]string, error) {
 // read counts as one line that was not understood. The entries are good also with
 // an error, which says that there can be more.
 func ReadClone(common string) (entries []domain.HistoryEntry, unread int, err error) {
-	err = eachGitDir(common, func(gitDir *os.Root, own bool) error {
-		more, bad, err := readIn(gitDir)
+	err = eachGitDir(common, func(gitDir *os.Root, own bool, err error) error {
+		var more []domain.HistoryEntry
+		var bad int
+		if err == nil {
+			more, bad, err = readIn(gitDir)
+		}
 		if err != nil && !own {
 			bad, err = 1, nil
 		}
@@ -172,7 +176,10 @@ func ReadClone(common string) (entries []domain.HistoryEntry, unread int, err er
 
 // CleanClone is Clean for the whole clone.
 func CleanClone(common string) (removed bool, err error) {
-	err = eachGitDir(common, func(gitDir *os.Root, _ bool) error {
+	err = eachGitDir(common, func(gitDir *os.Root, _ bool, err error) error {
+		if err != nil {
+			return err
+		}
 		one, err := cleanIn(gitDir)
 		removed = removed || one
 		return err
@@ -181,8 +188,9 @@ func CleanClone(common string) (removed bool, err error) {
 }
 
 // eachGitDir calls do with each of the clone's git dirs, the shared one first.
-// All are opened from that one, so none can lead out of it.
-func eachGitDir(common string, do func(gitDir *os.Root, own bool) error) error {
+// All are opened from that one, so none can lead out of it. err says why one
+// cannot be opened.
+func eachGitDir(common string, do func(gitDir *os.Root, own bool, err error) error) error {
 	root, err := os.OpenRoot(common)
 	if err != nil {
 		return err
@@ -195,11 +203,10 @@ func eachGitDir(common string, do func(gitDir *os.Root, own bool) error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // pruned meanwhile
 		}
+		errs = append(errs, do(gitDir, dir == ".", err))
 		if err == nil {
-			err = do(gitDir, dir == ".")
 			_ = gitDir.Close()
 		}
-		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
