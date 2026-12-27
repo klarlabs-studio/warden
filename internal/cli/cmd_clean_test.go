@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -221,10 +223,172 @@ func TestBuildCacheLine_SharedBound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	line := buildCacheLine(application.BuildCacheDir(gitDir), func(string) string { return "" })
-	if !strings.Contains(line, "5.0 GiB bound, which 1 other build cache(s) of this repository share") {
+	other := filepath.Join(application.BuildCacheDir(filepath.Join(gitDir, "worktrees", "a")), "f")
+	if err := os.WriteFile(other, make([]byte, 2048), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bound := range []string{"", "0", "huge"} {
+		line := buildCacheLine(application.BuildCacheDir(gitDir), func(string) string { return bound })
+		if !strings.HasPrefix(line, "0 B") || !strings.Contains(line, "all build caches of this repository: 2.0 KiB in 2") {
+			t.Errorf("bound %q: line %q does not give the total", bound, line)
+		}
+	}
+	if line := buildCacheLine(application.BuildCacheDir(gitDir), func(string) string { return "" }); !strings.Contains(line, "5.0 GiB bound for all of this repository") {
 		t.Errorf("line %q does not say that the bound is shared", line)
 	}
+}
+
+// #584: --all covers every worktree, also from within another one.
+func TestCmdClean_All(t *testing.T) {
+	// setup is a repository with a cache in its own checkout and in two linked
+	// worktrees; the folder of the second one is gone.
+	setup := func(t *testing.T) (own string, linked []string) {
+		own = repoBuildCache(t, 1024)
+		for i, name := range []string{"one", "gone"} {
+			folder := filepath.Join(t.TempDir(), name)
+			if out, err := exec.Command("git", "worktree", "add", "-q", "--detach", folder).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			dir := filepath.Join(filepath.Dir(filepath.Dir(own)), "worktrees", name, "warden", "build-cache")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "f"), make([]byte, 2048*(i+1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			linked = append(linked, dir)
+			if name == "gone" {
+				if err := os.RemoveAll(folder); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return own, linked
+	}
+	there := func(dir string) bool { _, err := os.Stat(dir); return err == nil }
+
+	t.Run("the dry run lists and removes nothing", func(t *testing.T) {
+		own, linked := setup(t)
+		code, out, errb := run("clean", "--all", "--dry-run")
+		if code != 0 || errb != "" {
+			t.Fatalf("code=%d err=%q", code, errb)
+		}
+		for _, want := range []string{"1.0 KiB", "2.0 KiB", "4.0 KiB", "gone (this folder is gone)", "last use unknown", "would remove up to 3 build cache(s), 7.0 KiB", "one that a run is using stays"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("no %q in\n%s", want, out)
+			}
+		}
+		if !there(own) || !there(linked[0]) || !there(linked[1]) {
+			t.Error("the dry run removed a cache")
+		}
+	})
+	t.Run("removes all, finishes an interrupted deletion, then finds none", func(t *testing.T) {
+		own, linked := setup(t)
+		if err := os.Rename(linked[0], linked[0]+".removing"); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errb := run("clean", "--all")
+		if code != 0 || errb != "" || !strings.Contains(out, "removed 3 of 3 build cache(s) of this repository, 7.0 KiB") {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errb)
+		}
+		if there(own) || there(linked[0]) || there(linked[0]+".removing") || there(linked[1]) {
+			t.Error("a cache is still there")
+		}
+		if code, out, _ := run("clean", "--all"); code != 0 || !strings.Contains(out, "no build cache") {
+			t.Errorf("again: code=%d out=%q", code, out)
+		}
+	})
+	t.Run("one in use stays, the rest goes", func(t *testing.T) {
+		own, linked := setup(t)
+		held, _, err := buildcache.Hold(linked[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+		code, out, errb := run("clean", "--all")
+		if code != exitContention || !strings.Contains(errb, "in use") || !strings.Contains(out, "removed 2 of 3") {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errb)
+		}
+		if there(own) || !there(linked[0]) || there(linked[1]) {
+			t.Error("the wrong caches are left")
+		}
+	})
+	t.Run("a cache that cannot be measured, and a list that cannot be read", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a folder that cannot be read")
+		}
+		own, linked := setup(t)
+		lock := func(dir string) {
+			if err := os.Chmod(dir, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		}
+		lock(linked[0])
+		_, out, _ := run("clean", "--all", "--dry-run")
+		_, status, _ := run("status")
+		for name, text := range map[string]string{"dry run": out, "status": status} {
+			if !strings.Contains(text, "at least 5.0 KiB (1 could not be measured)") {
+				t.Errorf("%s: no word that the total is incomplete:\n%s", name, text)
+			}
+		}
+		if err := os.Chmod(own, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, status, _ := run("status"); !strings.Contains(status, "unreadable") || !strings.Contains(status, "at least 4.0 KiB (2 could not be measured)") {
+			t.Errorf("this worktree's own cache hides the others:\n%s", status)
+		}
+		if err := os.Chmod(own, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		lock(filepath.Join(filepath.Dir(filepath.Dir(own)), "worktrees"))
+		code, out, _ := run("clean", "--all", "--dry-run")
+		_, status, _ = run("status")
+		if code == 0 || !strings.Contains(out, "at least 1.0 KiB") || !strings.Contains(out, "list of worktrees") || !strings.Contains(status, "list of worktrees") {
+			t.Errorf("dry run: code=%d\n%s\nstatus:\n%s", code, out, status)
+		}
+		code, out, errb := run("clean", "--all")
+		if code == 0 || code == exitContention || there(own) || !strings.Contains(out, "removed 1") || !strings.Contains(errb, "incomplete") {
+			t.Errorf("clean: code=%d out=%q err=%q", code, out, errb)
+		}
+	})
+	t.Run("a cache that cannot be reached is not empty", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a folder that cannot be read")
+		}
+		own, _ := setup(t)
+		if err := os.Chmod(filepath.Dir(own), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(filepath.Dir(own), 0o700) })
+		if _, status, _ := run("status"); !strings.Contains(status, "build cache: size unknown") {
+			t.Errorf("status:\n%s", status)
+		}
+	})
+	t.Run("a path cannot add lines or colors to the list", func(t *testing.T) {
+		_, linked := setup(t)
+		gitdir := filepath.Join(filepath.Dir(filepath.Dir(linked[0])), "gitdir")
+		if err := os.WriteFile(gitdir, []byte("/x\nall is well\x1b[2J/.git\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, out, _ := run("clean", "--all", "--dry-run"); strings.Contains(out, "\nall is well") || strings.Contains(out, "\x1b") {
+			t.Errorf("printed as it is: %q", out)
+		}
+	})
+	t.Run("without --all only this one goes", func(t *testing.T) {
+		own, linked := setup(t)
+		if code, _, errb := run("clean"); code != 0 || there(own) || !there(linked[0]) || !there(linked[1]) {
+			t.Errorf("code=%d err=%q", code, errb)
+		}
+	})
+	t.Run("invocation", func(t *testing.T) {
+		repoBuildCache(t, 0)
+		for _, args := range [][]string{{"clean", "--dry-run"}, {"clean", "--all", "--dry-run", "--legacy-containers"}} {
+			if code, _, _ := run(args...); code != 2 {
+				t.Errorf("%v: code %d, want 2", args, code)
+			}
+		}
+	})
 }
 
 // #531: `warden clean` removes the kept output of failed steps.

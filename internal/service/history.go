@@ -43,11 +43,11 @@ func HistoryEnabled() bool {
 // History summarizes this clone's runs since the given time; the zero time
 // means all, and "" every hook.
 func (s *Service) History(since time.Time, hook domain.Hook) (domain.HistoryReport, error) {
-	gitDir, err := s.repo.GitDir()
+	common, err := s.repo.CommonDir()
 	if err != nil {
 		return domain.HistoryReport{}, err
 	}
-	all, unread, err := runhistory.Read(gitDir)
+	all, unread, err := runhistory.ReadClone(common)
 	if err != nil {
 		return domain.HistoryReport{}, err
 	}
@@ -73,7 +73,7 @@ func (s *Service) startHistory(hook domain.Hook) *historyRun {
 	if !HistoryEnabled() {
 		return nil
 	}
-	gitDir, err := s.repo.GitDir()
+	gitDir, err := s.repo.CommonDir() // it outlives a linked worktree
 	if err != nil {
 		return nil // the run says why
 	}

@@ -135,7 +135,8 @@ Usage:
   warden report [--days N] [--hook H] [--json] where the time of this clone's gate runs goes, from the
                                               local run history (config.yaml: history: false
                                               switches it off)
-  warden clean [--legacy-containers]           remove the build cache, step logs and run history (and stopped pre-v0.38.0 containers)
+  warden clean [--all [--dry-run]]             remove the build cache, step logs and run history (--all: the build caches of every worktree)
+  warden clean --legacy-containers             and stopped pre-v0.38.0 containers
   warden axi <verb>                           agent surface (TOON output)
   warden mcp serve                            MCP server over stdio
   warden version

@@ -1871,8 +1871,8 @@ was checked again, and which steps fail most.
 
 A line holds times, results, step names and a hash of the checked content. It
 holds no output, file name, branch or command. It stays in the clone's git
-directory (`warden/history.jsonl`, at most 1 MiB in normal use), and `warden
-clean` removes it. It is a measurement, not evidence: nothing in warden decides
+directory (`.git/warden/history.jsonl`, at most 1 MiB in normal use), one file for all
+its worktrees, and `warden clean` removes it. It is a measurement, not evidence: nothing in warden decides
 by it.
 
 Switch it off in your own `config.yaml` (the file named above):
@@ -1986,12 +1986,14 @@ while a gate runs, does not wait: it builds without the cache, so it is slower.
 Runs in different worktrees use different caches. Eviction takes the
 same lock and skips a busy cache. It is best-effort, and it never fails a run or
 changes its verdict. `warden status`
-shows the size of this worktree's cache and how many others share the bound.
+shows the size of this worktree's cache, and of all of them together.
 
 To remove it now:
 
 ```sh
 warden clean                       # remove this worktree's build cache (exits 75 if a run is using it)
+warden clean --all                 # remove the build caches of every worktree; one in use stays (exit 75)
+warden clean --all --dry-run       # list them: size, last use, worktree
 warden clean --legacy-containers   # also remove stopped warden-<nonce> containers left by releases before v0.38.0
 ```
 

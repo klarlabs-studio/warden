@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -255,5 +256,34 @@ func TestGateQueue_ACancelledPrefixRunsNoGate(t *testing.T) {
 	}
 	if len(kernel.ran) != 0 {
 		t.Errorf("steps ran after a cancelled wait: %v", kernel.ran)
+	}
+}
+
+// #589: a wait counts also when the run ends in an error, during the wait or
+// after it. A prefix that never ran is no wait.
+func TestGateQueue_AFailedRunStillSaysHowLongItWaited(t *testing.T) {
+	for name, tc := range map[string]struct {
+		queue error
+		after error
+		want  bool
+	}{
+		"cancelled while it waited":      {queue: context.Canceled, want: true},
+		"the prefix ended without a yes": {queue: &GateQueueEnded{How: "exit 9", Cancelled: true}, want: true},
+		"interrupted during the checks":  {after: context.Canceled, want: true},
+		"the prefix cannot be used":      {queue: fmt.Errorf("x: %w", ErrGateQueueUnusable)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clock := time.Unix(1_800_000_000, 0)
+			kernel := &fakeKernel{execErr: tc.after}
+			r := queuedRunner(t, kernel, &fakeQueue{err: tc.queue, wait: 7 * time.Second, clock: &clock})
+			r.Now = func() time.Time { return clock }
+			res, err := r.Run(context.Background(), domain.PrePush)
+			if err == nil {
+				t.Fatal("the run did not fail")
+			}
+			if got := res.QueuedMS != nil && *res.QueuedMS == 7000; got != tc.want {
+				t.Errorf("queued %v, want it recorded: %v", res.QueuedMS, tc.want)
+			}
+		})
 	}
 }

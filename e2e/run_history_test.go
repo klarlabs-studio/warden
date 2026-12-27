@@ -154,6 +154,32 @@ func TestE2E_RunHistoryThatCannotBeWritten(t *testing.T) {
 	}
 }
 
+// #589: the history is the clone's. The runs of a linked worktree are in it,
+// also after the worktree is gone.
+func TestE2E_RunHistoryIsTheClones(t *testing.T) {
+	t.Parallel()
+	g, env, file := historyRepo(t, "steps:\n  pre_commit: [unit]\ncommands:\n  unit: \"true\"\n", "")
+	linked := &goldenRepo{t: t, dir: filepath.Join(t.TempDir(), "linked")}
+	g.git("worktree", "add", "-q", "--detach", linked.dir)
+	for _, in := range []*goldenRepo{g, linked} {
+		if out, code := in.wardenEnv(env, "run", "pre-commit"); code != 0 {
+			t.Fatalf("gate: %d\n%s", code, out)
+		}
+	}
+	for _, in := range []*goldenRepo{g, linked} {
+		if out, code := in.wardenEnv(env, "report"); code != 0 || !strings.Contains(out, "2 runs") {
+			t.Errorf("report: %d, want both runs\n%s", code, out)
+		}
+	}
+	g.git("worktree", "remove", "--force", linked.dir)
+	if out, code := g.wardenEnv(env, "report"); code != 0 || !strings.Contains(out, "2 runs") {
+		t.Errorf("report without the worktree: %d, want both runs\n%s", code, out)
+	}
+	if lines := historyLines(t, file); len(lines) != 2 {
+		t.Errorf("%d lines in the clone's history", len(lines))
+	}
+}
+
 // An interrupted run ends as before, and leaves its line.
 func TestE2E_RunHistoryOfAnInterruptedRun(t *testing.T) {
 	up := filepath.Join(t.TempDir(), "up")

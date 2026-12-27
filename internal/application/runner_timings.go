@@ -199,7 +199,7 @@ func (r *Runner) signTimings(record *domain.RunRecord) (unsigned string) {
 	return "step timings in the note are unsigned: " + err.Error() + " (the record's signature is unaffected)"
 }
 
-// withRunIdentity gives a result the run's identity and timings when the run
+// withRunIdentity gives a result the run's identity, timings and wait when the run
 // ended in an error that dropped them: an infrastructure error is the run
 // whose timings matter most, and it reaches no verdict to carry them.
 func withRunIdentity(res *RunResult, run *domain.Run) {
@@ -214,5 +214,8 @@ func withRunIdentity(res *RunResult, run *domain.Run) {
 	}
 	if res.Timings == nil {
 		res.Timings = run.Timings()
+	}
+	if res.QueuedMS == nil {
+		res.QueuedMS = queuedMillis(run)
 	}
 }

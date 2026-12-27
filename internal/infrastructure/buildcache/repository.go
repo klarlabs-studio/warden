@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/infrastructure/runhistory"
@@ -23,8 +24,9 @@ import (
 
 // found is one build cache of the repository.
 type found struct {
-	dir  string
-	used time.Time
+	common string // the git folder that all worktrees share
+	dir    string
+	used   time.Time
 	// gone means that the worktree's folder no longer exists.
 	gone bool
 	// rest means that an interrupted deletion left something of an earlier
@@ -36,8 +38,9 @@ type found struct {
 // one worktree's cache.
 func commonDir(own string) string {
 	gitDir := filepath.Dir(filepath.Dir(filepath.Clean(own)))
-	if parent := filepath.Dir(gitDir); filepath.Base(parent) == "worktrees" {
-		if _, err := os.Lstat(filepath.Join(gitDir, "commondir")); err == nil {
+	if parent := filepath.Dir(gitDir); filepath.Base(parent) == "worktrees" && filepath.Base(gitDir) != ".git" {
+		// A link is no entry that git made, and is not to be followed.
+		if _, err := os.Lstat(filepath.Join(gitDir, "commondir")); err == nil || isLink(gitDir) {
 			return filepath.Dir(parent)
 		}
 	}
@@ -45,51 +48,93 @@ func commonDir(own string) string {
 }
 
 // repositoryCaches lists the caches of the repository that the cache at own
-// belongs to, the most recently used first.
-func repositoryCaches(own string) []found {
+// belongs to, the most recently used first. An error means that there can be
+// more: the list of linked worktrees, or a folder in it, could not be read.
+func repositoryCaches(own string) ([]found, error) {
 	own = filepath.Clean(own)
+	common := commonDir(own)
 	var all []found
+	var unknown []error
 	add := func(dir string, gone bool) {
-		c := found{dir: dir, used: lastUse(dir), gone: gone, rest: isDir(removingPath(dir))}
-		if _, err := os.Lstat(dir); err == nil || c.rest {
+		c := found{common: common, dir: dir, used: lastUse(dir), gone: gone, rest: isDir(removingPath(dir))}
+		_, err := os.Lstat(dir)
+		if err == nil || c.rest {
 			all = append(all, c)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			unknown = append(unknown, err)
 		}
 	}
-	add(own, false)
-	common := commonDir(own)
+	// A link could lead anywhere, and what is found here gets removed.
+	switch isFolder, there, err := folder(filepath.Dir(own)); {
+	case err != nil:
+		unknown = append(unknown, err)
+	case isFolder:
+		add(own, false)
+	case there:
+		unknown = append(unknown, fmt.Errorf("%s is not a folder", filepath.Dir(own)))
+	}
 	addOther := func(gitDir string, gone func(string) bool) {
 		dir := application.BuildCacheDir(gitDir)
-		// A symlink could lead anywhere, and what is found here gets removed.
-		if dir == own || !isDir(gitDir) || !isDir(filepath.Dir(dir)) || isLink(dir) {
+		// A link is no cache, but can lie beside what is left of one. Then both
+		// go, and what the link leads to stays.
+		if dir == own || isLink(dir) && !isDir(removingPath(dir)) {
 			return
+		}
+		for _, parent := range []string{gitDir, filepath.Dir(dir)} {
+			isFolder, _, err := folder(parent)
+			if err != nil {
+				unknown = append(unknown, err)
+			}
+			if !isFolder {
+				return
+			}
 		}
 		add(dir, gone(gitDir))
 	}
 	addOther(common, func(string) bool { return false })
 	worktrees := filepath.Join(common, "worktrees")
-	entries, _ := os.ReadDir(worktrees) // absent without linked worktrees
+	entries, err := linkedWorktrees(worktrees)
 	for _, e := range entries {
+		// git makes neither of these names, so it is no worktree's.
+		if e.Name() == ".git" || strings.ContainsFunc(e.Name(), unicode.IsControl) {
+			continue
+		}
 		addOther(filepath.Join(worktrees, e.Name()), folderGone)
 	}
 	slices.SortStableFunc(all, func(a, b found) int { return b.used.Compare(a.used) })
-	return all
+	return all, errors.Join(append(unknown, err)...)
 }
 
-// Others counts the build caches that share the bound with the one at own.
-func Others(own string) int {
-	n := 0
-	for _, c := range repositoryCaches(own) {
-		if c.dir != filepath.Clean(own) && isDir(c.dir) {
-			n++
-		}
+// folder reports whether path is a folder itself, not a link to one, and whether
+// anything is there. An error means that nobody knows.
+func folder(path string) (isFolder, there bool, err error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, false, nil
 	}
-	return n
+	if err != nil {
+		return false, false, err
+	}
+	return info.IsDir(), true, nil
+}
+
+// linkedWorktrees reads git's folder of linked worktrees, which is absent
+// without any. A link in its place is not followed.
+func linkedWorktrees(dir string) ([]fs.DirEntry, error) {
+	isFolder, there, err := folder(dir)
+	if there && !isFolder {
+		err = fmt.Errorf("%s is not a folder", dir)
+	}
+	if err != nil || !there {
+		return nil, err
+	}
+	return os.ReadDir(dir)
 }
 
 // isDir reports whether path is a directory itself, not a link to one.
 func isDir(path string) bool {
-	info, err := os.Lstat(path)
-	return err == nil && info.IsDir()
+	is, _, _ := folder(path)
+	return is
 }
 
 func isLink(path string) bool {
@@ -104,15 +149,11 @@ func folderGone(gitDir string) bool {
 	if _, err := os.Lstat(filepath.Join(gitDir, "locked")); !errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
-	content, err := os.ReadFile(filepath.Join(gitDir, "gitdir"))
-	dotGit := strings.TrimSpace(string(content))
-	if err != nil || dotGit == "" {
+	dotGit := dotGitOf(gitDir)
+	if dotGit == "" {
 		return false
 	}
-	if !filepath.IsAbs(dotGit) { // worktree.useRelativePaths
-		dotGit = filepath.Join(gitDir, dotGit)
-	}
-	_, err = os.Lstat(dotGit)
+	_, err := os.Lstat(dotGit)
 	return errors.Is(err, fs.ErrNotExist)
 }
 
@@ -126,24 +167,25 @@ func stampUse(dir string) {
 	if _, err := os.Lstat(dir); err != nil {
 		return
 	}
-	if f, err := os.OpenFile(UsedPath(dir), os.O_RDWR|os.O_CREATE, 0o600); err == nil {
-		_ = f.Close()
+	if p, err := placeOf(dir); err == nil {
+		defer p.close()
+		p.rel += ".used"
+		p.touch(time.Now())
 	}
-	now := time.Now()
-	_ = os.Chtimes(UsedPath(dir), now, now)
 }
 
 // lastUse is when the cache at dir was last used, as far as warden's files
-// beside it tell; zero when none does. Versions before this one leave no
-// stamp, but the time of their last check and of the last run they recorded.
+// beside it tell; zero when none does. Versions before 0.57 leave no stamp, but
+// the time of their last check and, in a linked worktree, of the last run they
+// recorded. The history of the main checkout holds the runs of all worktrees.
 // The date of dir itself says nothing: builds write further down.
 func lastUse(dir string) time.Time {
+	files := []string{UsedPath(dir), filepath.Clean(dir) + ".checked"}
+	if gitDir := filepath.Dir(filepath.Dir(filepath.Clean(dir))); gitDir != commonDir(dir) {
+		files = append(files, runhistory.Path(gitDir))
+	}
 	var last time.Time
-	for _, path := range []string{
-		UsedPath(dir),
-		filepath.Clean(dir) + ".checked",
-		runhistory.Path(filepath.Dir(filepath.Dir(filepath.Clean(dir)))),
-	} {
+	for _, path := range files {
 		if info, err := os.Lstat(path); err == nil && info.ModTime().After(last) {
 			last = info.ModTime()
 		}
@@ -154,7 +196,7 @@ func lastUse(dir string) time.Time {
 // remove deletes the cache unless a run holds it or has used it since it was
 // listed.
 func (c found) remove() (removed bool, err error) {
-	ev, err := removeExclusive(c.dir, func() bool { return !lastUse(c.dir).After(c.used) })
+	ev, err := removeExclusive(c.common, c.dir, func() bool { return !lastUse(c.dir).After(c.used) })
 	return ev.Removed, err
 }
 
@@ -184,7 +226,7 @@ func trim(own string, bound int64, report func(string)) error {
 	// finish deletes what an interrupted deletion left, and only that.
 	finish := func(c found) {
 		size, _ := Size(removingPath(c.dir))
-		if _, err := removeExclusive(c.dir, func() bool { return false }); err != nil {
+		if _, err := removeExclusive(c.common, c.dir, func() bool { return false }); err != nil {
 			errs = append(errs, err)
 			report(fmt.Sprintf("could not finish removing build cache %s: %v (the run's result is not affected)", c.dir, err))
 		} else if !isDir(removingPath(c.dir)) {
@@ -192,8 +234,12 @@ func trim(own string, bound int64, report func(string)) error {
 		}
 	}
 	overBound := "over the limit of " + FormatSize(bound) + " for all build caches of this repository"
+	caches, err := repositoryCaches(own)
+	if err != nil {
+		return nil // which ones are the least recently used is not known
+	}
 	left, full := bound, false
-	for _, c := range repositoryCaches(own) {
+	for _, c := range caches {
 		if c.rest {
 			finish(c)
 		}

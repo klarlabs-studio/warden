@@ -238,6 +238,48 @@ func TestTrim_LastUseWithoutAStamp(t *testing.T) {
 	r.wantKept(map[string]bool{main: true, recent: true, old: false})
 }
 
+// TestTrim_TheClonesHistoryIsNoUse: every worktree's runs are in the history
+// beside the main checkout's cache (#589), which says nothing about that cache.
+func TestTrim_TheClonesHistoryIsNoUse(t *testing.T) {
+	r := newRepo(t)
+	main := r.used(application.BuildCacheDir(r.common), 4, 50*time.Hour)
+	linked := r.used(r.worktree("a"), 4, time.Hour)
+	history := filepath.Join(filepath.Dir(main), "history.jsonl")
+	r.write(history, "")
+	r.setTime(history, 0)
+	for _, stamp := range []bool{true, false} {
+		if !stamp { // as an older warden left it
+			r.used(main, 4, 0)
+			if err := os.Remove(UsedPath(main)); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(CheckedPath(main)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.trim(linked, "5KiB"); err != nil {
+			t.Fatal(err)
+		}
+		r.wantKept(map[string]bool{main: false, linked: true})
+	}
+}
+
+// TestClean_CountsAnEmptyLeftover: what an interrupted deletion left is removed
+// and reported, whatever its size.
+func TestClean_CountsAnEmptyLeftover(t *testing.T) {
+	r := newRepo(t)
+	dir := application.BuildCacheDir(r.common)
+	if err := os.MkdirAll(filepath.Join(removingPath(dir), "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := Clean(dir); err != nil || !ev.Removed || exists(t, removingPath(dir)) {
+		t.Errorf("%+v, %v; want it removed and said", ev, err)
+	}
+	if ev, err := Clean(dir); err != nil || ev.Removed {
+		t.Errorf("again: %+v, %v", ev, err)
+	}
+}
+
 // TestHold_StampsTheUse: taking and releasing a cache both count as use, and
 // a repository without a cache gets no new file.
 func TestHold_StampsTheUse(t *testing.T) {
@@ -277,7 +319,7 @@ func TestHold_StampsTheUse(t *testing.T) {
 func TestTrim_UsedAgainMeanwhile(t *testing.T) {
 	r := newRepo(t)
 	dir := r.used(r.worktree("a"), 4, 50*time.Hour)
-	chosen := found{dir: dir, used: lastUse(dir)}
+	chosen := found{common: r.common, dir: dir, used: lastUse(dir)}
 	r.setTime(UsedPath(dir), 0)
 	if removed, err := chosen.remove(); err != nil || removed {
 		t.Fatalf("removed = %v, %v; want it kept", removed, err)
@@ -377,7 +419,7 @@ func TestTrim_InterruptedDeletion(t *testing.T) {
 	main := r.used(application.BuildCacheDir(r.common), 1, time.Hour)
 	dir := r.used(r.worktree("a"), 4, 2*time.Hour)
 	readOnly(t, filepath.Join(dir, "cargo-target", "debug"))
-	if _, err := (found{dir: dir, used: lastUse(dir)}).remove(); err == nil {
+	if _, err := (found{common: r.common, dir: dir, used: lastUse(dir)}).remove(); err == nil {
 		t.Fatal("the deletion was not stopped")
 	}
 	r.wantKept(map[string]bool{dir: false, removingPath(dir): true})
@@ -413,7 +455,7 @@ func TestRemove_LeavesNoPartOfAPrunedWorktree(t *testing.T) {
 	if err := os.RemoveAll(r.entry("pruned")); err != nil {
 		t.Fatal(err)
 	}
-	if removed, err := (found{dir: dir}).remove(); err != nil || removed {
+	if removed, err := (found{common: r.common, dir: dir}).remove(); err != nil || removed {
 		t.Fatalf("removed = %v, %v; want nothing to do", removed, err)
 	}
 	if exists(t, r.entry("pruned")) {

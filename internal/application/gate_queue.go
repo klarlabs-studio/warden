@@ -80,7 +80,8 @@ type GateSlot interface {
 
 // enterGateQueue waits for the run's gate prefix, when one is configured and
 // the run is the one it wraps: a pre-push gate that runs its steps here, never
-// --attest-only. It records the wait and returns the release, to be called
+// --attest-only. It records the wait, also one that ended without a gate, and
+// returns the release, to be called
 // once the steps are over; calling it again does nothing. A nil queue means no prefix: nothing is waited for
 // and nothing changes.
 func (r *Runner) enterGateQueue(ctx context.Context, run *domain.Run, attestOnly bool) (release func(), err error) {
@@ -89,10 +90,12 @@ func (r *Runner) enterGateQueue(ctx context.Context, run *domain.Run, attestOnly
 	}
 	start := r.now()
 	slot, err := r.GateQueue.Enter(ctx, r.repoName())
+	if !errors.Is(err, ErrGateQueueUnusable) { // that one never waited
+		run.RecordQueued(r.now().Sub(start))
+	}
 	if err != nil {
 		return nil, err
 	}
-	run.RecordQueued(r.now().Sub(start))
 	if n := slot.Notice(); n != "" {
 		run.Warn(n)
 	}
