@@ -303,18 +303,39 @@ func TestPrefix_EmptyIsNoPrefix(t *testing.T) {
 	}
 }
 
-// An unusable user setting is said once, when the gate would have waited, and
-// the gate runs without it.
+// A queue that is set but cannot be used admits no gate (#577).
 func TestUnusable(t *testing.T) {
-	s, err := Unusable{Reason: "config.yaml: pre_push_prefix must be a list"}.Enter(context.Background(), "shop")
-	if err != nil {
-		t.Fatal(err)
+	s, err := Unusable{Reason: "pre_push_prefix must be a list", Fix: "write a list", Setting: "/c/config.yaml"}.Enter(context.Background(), "shop")
+	if s != nil || !errors.Is(err, application.ErrGateQueueUnusable) {
+		t.Fatalf("slot %v, err %v; want no slot and ErrGateQueueUnusable", s, err)
 	}
-	if n := s.Notice(); n != "gate prefix not used (config.yaml: pre_push_prefix must be a list), running the gate without it" {
-		t.Errorf("notice %q", n)
+	for _, want := range []string{"pre_push_prefix must be a list", "/c/config.yaml", "no gate ran", "To repair it: write a list."} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q lacks %q", err, want)
+		}
 	}
-	if s.Release() != "" {
-		t.Error("release said something")
+}
+
+// Noted adds its notice to what the queue says, and is no queue of its own.
+func TestNoted(t *testing.T) {
+	for name, tc := range map[string]struct {
+		queue application.GateQueue
+		want  string
+	}{
+		"no queue":           {nil, "a key was ignored"},
+		"a queue, not there": {newPrefix([]string{"/nonexistent/queue"}, "/nonexistent"), "a key was ignored; gate prefix failed"},
+	} {
+		s, err := Noted{Queue: tc.queue, Text: "a key was ignored"}.Enter(context.Background(), "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := s.Notice(); !strings.HasPrefix(n, tc.want) {
+			t.Errorf("%s: notice %q, want it to begin with %q", name, n, tc.want)
+		}
+		s.Release()
+	}
+	if _, err := (Noted{Queue: Unusable{Reason: "x"}, Text: "y"}).Enter(context.Background(), "shop"); !errors.Is(err, application.ErrGateQueueUnusable) {
+		t.Errorf("err %v: a notice must not admit a gate the queue refused", err)
 	}
 }
 

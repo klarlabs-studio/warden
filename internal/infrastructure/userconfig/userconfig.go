@@ -9,13 +9,14 @@
 package userconfig
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -37,12 +38,19 @@ type Settings struct {
 	// History (history) switches the local run history (#562) on or off.
 	// Unset leaves it to warden's default.
 	History *bool `yaml:"history"`
+	// Ignored names what warden did not use, for a notice: an unknown key,
+	// which a newer warden may know, or a wrong value that is not about the
+	// queue.
+	Ignored []string `yaml:"-"`
 }
 
-// Load reads the settings in dir. No file is no settings. A file warden cannot
-// read with certainty (not YAML, an unknown key, a wrong type, a symlink, or
-// a file or directory others can write) is an error: the caller acts as if
-// nothing were set and says why.
+// Load reads the settings in dir. No file is no settings.
+//
+// A file warden cannot read with certainty (not YAML, a wrong type, a symlink,
+// or a file or directory others can write) is an error. MayNameQueue says
+// whether that costs the user a queue. An unknown key, or a wrong value of a
+// setting that is not about the queue, does not take the rest away: it is
+// listed in Settings.Ignored.
 func Load(dir string) (Settings, error) {
 	path := filepath.Join(dir, FileName)
 	fi, err := os.Lstat(path)
@@ -50,38 +58,121 @@ func Load(dir string) (Settings, error) {
 		return Settings{}, nil
 	}
 	if err != nil {
-		return Settings{}, err
+		return Settings{}, refuse(path, err, fixUnreadable)
+	}
+	if fi.Mode()&fs.ModeSymlink != 0 {
+		return Settings{}, refuse(path, fmt.Errorf("%s is a symlink", path),
+			fmt.Sprintf("put a copy in its place: cp '%[1]s' '%[1]s.new' && chmod go-w '%[1]s.new' && mv '%[1]s.new' '%[1]s'", path))
 	}
 	if !fi.Mode().IsRegular() {
-		return Settings{}, fmt.Errorf("%s is not a regular file", path)
+		return Settings{}, refuse(path, fmt.Errorf("%s is not a regular file", path), "put a plain file in its place")
 	}
-	if err := private(path, fi); err != nil {
-		return Settings{}, err
+	if fix, err := private(path, fi); err != nil {
+		return Settings{}, refuse(path, err, fix)
 	}
 	di, err := os.Stat(dir)
 	if err != nil {
-		return Settings{}, err
+		return Settings{}, refuse(path, err, fixUnreadable)
 	}
-	if err := private(dir, di); err != nil {
-		return Settings{}, err
+	if fix, err := private(dir, di); err != nil {
+		return Settings{}, refuse(path, err, fix)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
+		return Settings{}, refuse(path, err, fixUnreadable)
+	}
+	s, err := parse(data)
+	if err != nil {
+		return Settings{}, refuse(path, fmt.Errorf("%s: %w", path, err), fixContent)
+	}
+	return s, nil
+}
+
+func parse(data []byte) (Settings, error) {
+	var keys map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &keys); err != nil {
 		return Settings{}, err
 	}
 	var s Settings
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&s); err != nil && !errors.Is(err, io.EOF) {
-		return Settings{}, fmt.Errorf("%s: %w", path, err)
+	misspelled := ""
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		value := keys[key]
+		switch key {
+		case "pre_push_prefix":
+			if err := value.Decode(&s.PrePushPrefix); err != nil {
+				return Settings{}, fmt.Errorf("%s: %w", key, err)
+			}
+		case "pre_push_prefix_cancel_exits":
+			if err := value.Decode(&s.PrefixCancelExits); err != nil {
+				return Settings{}, fmt.Errorf("%s: %w", key, err)
+			}
+		case "history":
+			if err := value.Decode(&s.History); err != nil {
+				s.History = nil
+				s.Ignored = append(s.Ignored, "history, which is neither true nor false")
+			}
+		default:
+			s.Ignored = append(s.Ignored, "the unknown key "+key)
+			if namesQueue(key) {
+				misspelled = key
+			}
+		}
+	}
+	if len(s.PrePushPrefix) == 0 && misspelled != "" {
+		return Settings{}, fmt.Errorf("unknown key %s; the queue is pre_push_prefix", misspelled)
 	}
 	if len(s.PrePushPrefix) > 0 && s.PrePushPrefix[0] == "" {
-		return Settings{}, fmt.Errorf("%s: pre_push_prefix starts with an empty program", path)
+		return Settings{}, errors.New("pre_push_prefix starts with an empty program")
 	}
 	for _, code := range s.PrefixCancelExits {
 		if code < 1 || code > 255 {
-			return Settings{}, fmt.Errorf("%s: pre_push_prefix_cancel_exits holds %d; an exit status that means cancelled is 1 to 255", path, code)
+			return Settings{}, fmt.Errorf("pre_push_prefix_cancel_exits holds %d; an exit status that means cancelled is 1 to 255", code)
 		}
 	}
 	return s, nil
+}
+
+// How to repair a file, for the message that a push stopped.
+const (
+	fixUnreadable = "make the file and its directory readable for you"
+	fixContent    = "write the queue as a list, for example pre_push_prefix: [queue-tool, wait, --], and the exits as numbers, for example pre_push_prefix_cancel_exits: [9]"
+)
+
+// refusedError is a settings file that cannot be used, and how to repair it.
+type refusedError struct {
+	err      error
+	fix      string
+	mayQueue bool
+}
+
+func (e *refusedError) Error() string { return e.err.Error() }
+func (e *refusedError) Unwrap() error { return e.err }
+
+// MayNameQueue reports whether err, from Load, is about a file that may set a
+// queue. Only a file that can be read and says nothing like it is a no.
+func MayNameQueue(err error) bool {
+	var refused *refusedError
+	return errors.As(err, &refused) && refused.mayQueue
+}
+
+// Fix says how to repair the file that err, from Load, is about.
+func Fix(err error) string {
+	var refused *refusedError
+	if errors.As(err, &refused) {
+		return refused.fix
+	}
+	return ""
+}
+
+// refuse looks into the file once more, only for whether a queue is at stake.
+// Nothing it says is used: others may have written it.
+func refuse(path string, err error, fix string) error {
+	data, readErr := os.ReadFile(path)
+	return &refusedError{err: err, fix: fix, mayQueue: readErr != nil || namesQueue(string(data))}
+}
+
+// namesQueue reports whether text could mean pre_push_prefix, also misspelled.
+func namesQueue(text string) bool {
+	text = strings.ToLower(text)
+	return strings.Contains(text, "prefix") || strings.Contains(text, "pre_push") || strings.Contains(text, "pre-push")
 }

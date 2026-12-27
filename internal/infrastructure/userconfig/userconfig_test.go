@@ -2,6 +2,7 @@ package userconfig
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -45,8 +46,8 @@ func TestLoad_PrePushPrefixIsAnArgumentList(t *testing.T) {
 	}
 }
 
-// A setting warden cannot read with certainty is refused, never guessed: the
-// caller then runs the gate without a prefix and says why.
+// A setting warden cannot read with certainty is refused, never guessed. Each
+// of these may name a queue, so the push has to stop (#577).
 func TestLoad_Refuses(t *testing.T) {
 	for name, body := range map[string]string{
 		"a shell string":   "pre_push_prefix: \"queue-tool wait --\"\n",
@@ -57,10 +58,58 @@ func TestLoad_Refuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := userDir(t)
 			write(t, dir, body)
-			if _, err := Load(dir); err == nil {
-				t.Errorf("Load accepted %q", body)
+			if _, err := Load(dir); err == nil || !MayNameQueue(err) {
+				t.Errorf("%q: err %v, may name a queue %v; want refused, and yes", body, err, MayNameQueue(err))
 			}
 		})
+	}
+}
+
+// What has nothing to do with a queue does not take the queue away, and does
+// not stop a push that has none (#577). A newer warden may know the key.
+func TestLoad_IgnoresWhatIsNotAboutTheQueue(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body, ignored string
+		queue         bool
+	}{
+		"an unknown key beside a queue":      {"pre_push_prefix: [q, --]\nfuture: 1\n", "future", true},
+		"an unknown key alone":               {"future: {a: b}\n", "future", false},
+		"a wrong history beside a queue":     {"pre_push_prefix: [q, --]\nhistory: maybe\n", "history", true},
+		"a wrong history alone":              {"history: maybe\n", "history", false},
+		"a misspelled list beside the queue": {"pre_push_prefix: [q, --]\npre_push_prefix_cancel_exit: [9]\n", "pre_push_prefix_cancel_exit", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := userDir(t)
+			write(t, dir, tc.body)
+			s, err := Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(s.Ignored) != 1 || !strings.Contains(s.Ignored[0], tc.ignored) || (len(s.PrePushPrefix) > 0) != tc.queue {
+				t.Errorf("ignored %q, prefix %q; want one about %s, a queue: %v", s.Ignored, s.PrePushPrefix, tc.ignored, tc.queue)
+			}
+		})
+	}
+}
+
+// A refused file says whether it may name a queue, also when only its
+// permissions are wrong.
+func TestMayNameQueue(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes")
+	}
+	for body, want := range map[string]bool{
+		"pre_push_prefix: [q]\n": true,
+		"history: false\n":       false,
+	} {
+		dir := userDir(t)
+		write(t, dir, body)
+		if err := os.Chmod(filepath.Join(dir, FileName), 0o620); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(dir); err == nil || MayNameQueue(err) != want {
+			t.Errorf("%q: err %v, may name a queue %v, want refused and %v", body, err, MayNameQueue(err), want)
+		}
 	}
 }
 
@@ -78,6 +127,9 @@ func TestLoad_RefusesWhatOthersCanWrite(t *testing.T) {
 	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "writable by others") {
 		t.Errorf("a group-writable file: err %v", err)
 	}
+	if _, err := Load(dir); Fix(err) != "chmod go-w '"+filepath.Join(dir, FileName)+"'" {
+		t.Errorf("fix %q", Fix(err))
+	}
 	if err := os.Chmod(filepath.Join(dir, FileName), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,12 +139,34 @@ func TestLoad_RefusesWhatOthersCanWrite(t *testing.T) {
 	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "writable by others") {
 		t.Errorf("a world-writable directory: err %v", err)
 	}
+	if _, err := Load(dir); Fix(err) != "chmod go-w '"+dir+"'" {
+		t.Errorf("fix %q", Fix(err))
+	}
 	link := filepath.Join(userDir(t), FileName)
 	if err := os.Symlink(filepath.Join(dir, FileName), link); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Load(filepath.Dir(link)); err == nil {
 		t.Error("a symlinked config.yaml was followed")
+	}
+
+	// The advice for a symlink, followed to the letter, repairs it: also with
+	// a space in the path and a umask that lets the group write.
+	spaced := filepath.Join(userDir(t), "Application Support")
+	if err := os.Mkdir(spaced, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link = filepath.Join(spaced, FileName)
+	if err := os.Symlink(filepath.Join(dir, FileName), link); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Load(spaced)
+	_, command, _ := strings.Cut(Fix(err), ": ")
+	if out, err := exec.Command("sh", "-c", "umask 002; "+command).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", command, err, out)
+	}
+	if s, err := Load(spaced); err != nil || !slices.Equal(s.PrePushPrefix, []string{"queue-tool"}) {
+		t.Errorf("after %s: %+v, %v", command, s, err)
 	}
 }
 

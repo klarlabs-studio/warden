@@ -6,8 +6,20 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+**Upgrade note.** If you use `pre_push_prefix`, check your `config.yaml` before you
+upgrade: a push that until now ran its gate without the queue, with one line of
+notice, now stops. Two cases may surprise you: the file is a symlink, as dotfile
+managers make it, or its directory is writable by your group. The message says how
+to repair each.
+
 ### Changed
 
+- **A queue that cannot be used stops the push** (#577). If warden cannot use your
+  `config.yaml` and the file may name a `pre_push_prefix`, no gate runs, and the
+  push stops with exit code `78`, the reason and the repair. A queue program that
+  is not installed is still only a notice.
+- **An unknown key in `config.yaml` no longer switches the queue off.** Warden
+  ignores the key and says so.
 - **The build cache limit covers all worktrees of a repository together** (#584).
   Until now each worktree's cache had the 5 GiB limit for itself. After a
   pre-push gate, warden now removes the caches of worktrees whose folder is gone, then the least

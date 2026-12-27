@@ -22,8 +22,9 @@ const historyByDefault = true
 const historyTime = 250 * time.Millisecond
 
 // HistoryEnabled reports whether this user keeps a run history. It is the
-// user's setting, never the repository's. A config.yaml that cannot be read
-// switches it off: what it would have said is not known.
+// user's setting, never the repository's. A config.yaml that cannot be read,
+// or that holds something warden ignored, switches it off unless it sets
+// history: what it would have said is not known.
 func HistoryEnabled() bool {
 	dir, err := signing.DefaultDir()
 	if err != nil {
@@ -36,7 +37,7 @@ func HistoryEnabled() bool {
 	if s.History != nil {
 		return *s.History
 	}
-	return historyByDefault
+	return historyByDefault && len(s.Ignored) == 0
 }
 
 // History summarizes this clone's runs since the given time; the zero time
@@ -140,6 +141,8 @@ func historyResult(ctx context.Context, res application.RunResult, runErr error)
 		if queue.Cancelled {
 			return domain.HistoryInterrupted
 		}
+		return domain.HistoryEnvironment
+	case errors.Is(runErr, application.ErrGateQueueUnusable):
 		return domain.HistoryEnvironment
 	case runErr != nil:
 		return domain.HistoryError

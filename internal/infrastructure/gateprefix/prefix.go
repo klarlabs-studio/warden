@@ -293,12 +293,50 @@ func notInstalled(err error) bool {
 	return errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist)
 }
 
-// Unusable is a gate prefix that is configured but cannot be used, such as a
-// user setting that cannot be read. The gate runs without it, and the reason
-// is said when the gate would have waited.
-type Unusable struct{ Reason string }
+// Unusable is a gate prefix that is set, or may be, but cannot be used, such as
+// a user setting that cannot be read. It admits no gate (#577).
+type Unusable struct {
+	// Reason is what is wrong.
+	Reason string
+	// Fix says how to repair it.
+	Fix string
+	// Setting is the file that names the prefix.
+	Setting string
+}
 
-// Enter admits the gate at once, with the reason as its notice.
+// Enter refuses the gate.
 func (u Unusable) Enter(context.Context, string) (application.GateSlot, error) {
-	return &slotState{notice: "gate prefix not used (" + u.Reason + "), running the gate without it"}, nil
+	return nil, fmt.Errorf("%w (%s); no gate ran.\nTo repair it: %s. Then push again.\nTo push without a queue, take the pre_push_prefix line out of %s",
+		application.ErrGateQueueUnusable, u.Reason, u.Fix, u.Setting)
+}
+
+// Noted is Queue with one more thing to say. Without a queue it admits the
+// gate at once.
+type Noted struct {
+	Queue application.GateQueue
+	Text  string
+}
+
+// Enter waits for Queue, if there is one.
+func (n Noted) Enter(ctx context.Context, repo string) (application.GateSlot, error) {
+	if n.Queue == nil {
+		return &slotState{notice: n.Text}, nil
+	}
+	slot, err := n.Queue.Enter(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	return notedSlot{GateSlot: slot, text: n.Text}, nil
+}
+
+type notedSlot struct {
+	application.GateSlot
+	text string
+}
+
+func (s notedSlot) Notice() string {
+	if n := s.GateSlot.Notice(); n != "" {
+		return s.text + "; " + n
+	}
+	return s.text
 }

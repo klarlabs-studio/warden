@@ -24,10 +24,16 @@ type GateQueue interface {
 	// Enter waits until the prefix admits the gate, or until it ends without
 	// admitting it. An error means that no gate may run, and that the prefix
 	// and its helper are gone: ctx ended first (the push was cancelled), or
-	// the prefix ended first (ErrGateQueueEnded). A prefix that is missing or
-	// not usable is a notice, and the gate runs without it.
+	// the prefix ended first (ErrGateQueueEnded); or that the setting cannot
+	// be used (ErrGateQueueUnusable). A program that is not installed is a
+	// notice, and the gate runs without it.
 	Enter(ctx context.Context, repo string) (GateSlot, error)
 }
+
+// ErrGateQueueUnusable is what Enter returns when a queue is set, or may be,
+// and cannot be used (#577). No gate may run: starting it at once is what the
+// user set the queue up to avoid.
+var ErrGateQueueUnusable = errors.New("gate prefix cannot be used")
 
 // ErrGateQueueEnded is what Enter returns when the prefix was started and
 // ended before it admitted the gate (#572). No gate may run, as for a

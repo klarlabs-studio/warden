@@ -27,8 +27,9 @@ func gateQueue() application.GateQueue {
 }
 
 // gateQueueFor is gateQueue for a given config directory and warden
-// executable. Whatever goes wrong here costs the queue, never the gate: the
-// returned queue then admits the gate at once and says why.
+// executable. A setting that may name a queue and cannot be used admits no
+// gate (#577): the user set it up so that gates do not start all at once. One
+// that names none has no queue to lose; what is wrong with it is a notice.
 //
 // Two wardens get no prefix at all, and nothing is said:
 //   - one started inside a gate's step (insideStep: WARDEN_HOOK is set, as
@@ -41,17 +42,24 @@ func gateQueueFor(configDir, exe string, insideStep bool, out io.Writer) applica
 	if insideStep || isGoTestBinary(exe) {
 		return nil
 	}
+	setting := filepath.Join(configDir, userconfig.FileName)
 	s, err := userconfig.Load(configDir)
-	if err != nil {
-		return gateprefix.Unusable{Reason: err.Error()}
+	switch {
+	case userconfig.MayNameQueue(err):
+		return gateprefix.Unusable{Reason: err.Error(), Fix: userconfig.Fix(err), Setting: setting}
+	case err != nil:
+		return gateprefix.Noted{Text: "user settings not used (" + err.Error() + ")"}
+	case len(s.PrePushPrefix) > 0 && exe == "":
+		return gateprefix.Unusable{Reason: "warden cannot find its own executable to hold the slot", Fix: "start warden by its full path", Setting: setting}
 	}
-	if len(s.PrePushPrefix) == 0 {
-		return nil
+	var queue application.GateQueue
+	if len(s.PrePushPrefix) > 0 {
+		queue = &gateprefix.Prefix{Args: s.PrePushPrefix, Helper: []string{exe}, Output: out, CancelExits: s.PrefixCancelExits, Setting: setting}
 	}
-	if exe == "" {
-		return gateprefix.Unusable{Reason: "warden cannot find its own executable to hold the slot"}
+	if len(s.Ignored) > 0 {
+		return gateprefix.Noted{Queue: queue, Text: "ignored in " + setting + ": " + strings.Join(s.Ignored, ", ")}
 	}
-	return &gateprefix.Prefix{Args: s.PrePushPrefix, Helper: []string{exe}, Output: out, CancelExits: s.PrefixCancelExits, Setting: filepath.Join(configDir, userconfig.FileName)}
+	return queue
 }
 
 // isGoTestBinary reports whether exe is a binary `go test` built.

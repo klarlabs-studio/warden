@@ -1723,9 +1723,15 @@ pre_push_prefix: [queue-tool, wait, --label, "gate:<repo>", --]
 - A list of arguments, never a shell string. `<repo>` is the only
   placeholder; it becomes the repository's directory name (the same for
   every linked worktree of it).
-- warden refuses the file if another user could have written it (a file or
-  directory writable by group or others, or owned by someone else) and runs
-  the gate without the prefix, saying why.
+- **If warden cannot use the file, the push stops** with exit code `78`, the
+  reason and how to repair it, and no gate runs. That holds for a wrong or misspelled
+  `pre_push_prefix`, a file that is not YAML, a symlink, and a file that another
+  user could have written (it or its directory is writable by group or others, or
+  owned by someone else).
+- A file that says nothing about a queue has none to lose. The gate then runs,
+  and warden says what it did not use.
+- An unknown key does not take the queue away: warden ignores it and says so. A
+  newer warden may know it.
 - A `.warden.yaml` that sets `pre_push_prefix:` still loads; the key is
   ignored, and warden says so once. A repository must not choose what wraps
   its own gate.
@@ -1789,12 +1795,12 @@ warden: gate prefix cancelled (exit 9); no gate ran, push again to requeue
 - **Before 0.55 the list was needed:** a status you did not list, and a signal,
   ran the gate at once, without the queue. Keep it while an older warden is on
   the machine.
-- Whole numbers from 1 to 255. Anything else makes warden refuse the file,
-  and the gate runs without the prefix, saying why. Like `pre_push_prefix`,
+- Whole numbers from 1 to 255. Anything else makes warden refuse the file, and
+  the push stops. Like `pre_push_prefix`,
   the key is yours only: in `.warden.yaml` it is ignored with one notice.
-- A warden older than the one that knows this key refuses a `config.yaml`
-  that names it, and runs its gates without the prefix, saying why. Upgrade
-  every warden on the machine before adding the key.
+- A warden before 0.53 refuses a `config.yaml` that names this key, and runs its
+  gates without the prefix, saying why. Upgrade every warden on the machine
+  before adding the key.
 
 **A long wait and git's connection.** git connects to the remote *before* it
 runs the pre-push hook, and that connection sits idle while the gate waits.
@@ -1841,8 +1847,8 @@ Switch it off in your own `config.yaml` (the file named above):
 history: false
 ```
 
-Update every warden on the machine first. An older one refuses a `config.yaml`
-with `history:` in it, and then runs the gate without your `pre_push_prefix`.
+Update every warden on the machine first. One that does not know `history:`
+refuses the file, and then runs the gate without your `pre_push_prefix`.
 
 ### Container execution
 

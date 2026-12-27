@@ -1332,6 +1332,18 @@ func TestGoldenFleet_AGatePrefixThatEndsRunsNoGate(t *testing.T) {
 		}
 	}
 
+	// #577: a queue that is misspelled, or a file that cannot be read, stops
+	// the push too: nobody can say that no queue was meant.
+	for _, body := range []string{"pre_push_prefx: ['" + prefix + "', --]\n", "pre_push_prefix: '" + prefix + " --'\n", "pre_push_prefix: [\n"} {
+		out, code := g.wardenEnv(user(body), "run", "pre-push")
+		if code != 78 || !strings.Contains(out, "gate prefix cannot be used") || !strings.Contains(out, "no gate ran") || !strings.Contains(out, "To repair it: ") {
+			t.Errorf("%q: exit %d, want 78, the reason and the repair:\n%s", body, code, out)
+		}
+		if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) || hasNote() {
+			t.Fatalf("%q: the gate ran:\n%s", body, out)
+		}
+	}
+
 	out, code := g.wardenEnv(user("pre_push_prefix: ['"+filepath.Join(tmp, "not-installed")+"', --]\n"), "run", "pre-push")
 	if code != 0 && code != 3 {
 		t.Fatalf("a missing queue program must not stop the gate: exit %d\n%s", code, out)
