@@ -103,17 +103,18 @@ func cmdStatus(stdout, stderr io.Writer) int {
 // testable.
 func buildCacheLine(dir string, getenv func(string) string) string {
 	caches, listErr := buildcache.List(dir)
-	var own int64
+	used, others := buildcache.FormatSize(0), ""
+	if listErr != nil {
+		used = "size unknown" // unless it is in the list
+	}
 	for _, c := range caches {
-		mine := c.Dir == filepath.Clean(dir)
-		if mine && c.Err != nil {
-			return fmt.Sprintf("unreadable (%v) — %s", c.Err, dir)
-		}
-		if mine {
-			own = c.Size
+		if c.Dir == filepath.Clean(dir) {
+			used = buildcache.FormatSize(c.Size)
+			if c.Err != nil {
+				used = fmt.Sprintf("unreadable (%v)", c.Err)
+			}
 		}
 	}
-	used, others := buildcache.FormatSize(own), ""
 	if len(caches) > 1 || listErr != nil || len(caches) == 1 && caches[0].Dir != filepath.Clean(dir) {
 		others = fmt.Sprintf("\n  all build caches of this repository: %s in %d; `warden clean --all` removes them, with --dry-run it lists them",
 			totalSize(caches, listErr), len(caches))

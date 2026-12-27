@@ -118,3 +118,138 @@ func TestList_WaitsForNoPipeAndFollowsNoLink(t *testing.T) {
 		})
 	}
 }
+
+// A cache behind a folder that cannot be searched is not "no cache".
+func TestList_SaysWhenACacheCannotBeReached(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	for locked, mode := range map[string]os.FileMode{"a/warden": 0, "a": 0, ".": 0o400} {
+		r := newRepo(t)
+		main := r.used(application.BuildCacheDir(r.common), 4, time.Hour)
+		r.used(r.worktree("a"), 4, time.Hour)
+		dir := filepath.Join(r.common, "worktrees", locked)
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		if caches, err := List(main); err == nil || len(caches) != 1 {
+			t.Errorf("%s: listed %d caches, %v; want one and an error", locked, len(caches), err)
+		}
+	}
+}
+
+// The files beside a cache are warden's own, but a step can put a link in place
+// of one. Nothing outside the git folder is made, changed or removed through it.
+func TestCache_FollowsNoLinkBesideIt(t *testing.T) {
+	for name, use := range map[string]func(dir string){
+		"clean": func(dir string) { _, _ = Clean(dir) },
+		"hold": func(dir string) {
+			if held, _, _ := Hold(dir); held != nil {
+				held.Release()
+			}
+		},
+		"exclusive": func(dir string) { _, _ = Exclusive(dir, func() error { return nil }) },
+		"trim":      func(dir string) { _ = Manager{Getenv: func(string) string { return "1KiB" }}.Trim(dir) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			dir, outside := fill(t, application.BuildCacheDir(r.common), 4<<10), t.TempDir()
+			for i, path := range []string{LockPath(dir), UsedPath(dir), CheckedPath(dir)} {
+				if err := os.Symlink(filepath.Join(outside, string(rune('a'+i))), path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			use(dir)
+			if made, err := os.ReadDir(outside); err != nil || len(made) != 0 {
+				t.Errorf("made outside: %v (%v)", made, err)
+			}
+		})
+	}
+}
+
+// The folder with the cache can be a link too, to another repository's.
+func TestClean_FollowsNoLinkedFolder(t *testing.T) {
+	r, other := newRepo(t), newRepo(t)
+	theirs := fill(t, application.BuildCacheDir(other.common), 4<<10)
+	if err := os.MkdirAll(r.common, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(theirs), filepath.Join(r.common, "warden")); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := Clean(application.BuildCacheDir(r.common)); err == nil || ev.Removed || ev.Size != 0 {
+		t.Errorf("%+v, %v; want a refusal, and nothing measured", ev, err)
+	}
+	if caches, err := List(application.BuildCacheDir(r.common)); err == nil || len(caches) != 0 {
+		t.Errorf("listed %+v, %v; want none and an error", caches, err)
+	}
+	if !exists(t, theirs) {
+		t.Error("another repository's cache was removed")
+	}
+}
+
+// Whatever becomes a link after the list was made, a removal stays in the git
+// folder that the list was made for.
+func TestAll_CleansOnlyInItsOwnRepository(t *testing.T) {
+	for _, swapped := range []string{"worktrees", "worktrees/a", "worktrees/a/warden"} {
+		r, outside := newRepo(t), t.TempDir()
+		main := application.BuildCacheDir(r.common)
+		r.used(r.worktree("a"), 4, time.Hour)
+		listed, err := All(main)
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("listed %v, %v", listed, err)
+		}
+		// The same folders elsewhere, without git's file commondir.
+		at := filepath.Join(r.common, swapped)
+		rest, err := filepath.Rel(at, listed[0].Dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		theirs := fill(t, filepath.Join(outside, rest), 4<<10)
+		if err := os.RemoveAll(at); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(outside, at); err != nil {
+			t.Fatal(err)
+		}
+		if ev, err := listed[0].Clean(); err == nil || ev.Removed {
+			t.Errorf("%s: %+v, %v; want a refusal", swapped, ev, err)
+		}
+		if !exists(t, theirs) {
+			t.Errorf("%s: a cache outside was removed", swapped)
+		}
+	}
+}
+
+// git makes no entry with such a name, so a cache in one is not listed, removed
+// or printed.
+func TestList_IgnoresNamesGitDoesNotMake(t *testing.T) {
+	r := newRepo(t)
+	main := r.used(application.BuildCacheDir(r.common), 4, time.Hour)
+	for _, name := range []string{".git", "a\nall is well", "b\x1b[2J"} {
+		fill(t, application.BuildCacheDir(r.entry(name)), 1<<10)
+	}
+	if caches, err := List(main); err != nil || len(caches) != 1 {
+		t.Errorf("listed %d caches, %v; want the main checkout's alone", len(caches), err)
+	}
+}
+
+// git's entry of a worktree can become a link after the list was made.
+func TestClean_FollowsNoLinkedEntry(t *testing.T) {
+	r, other := newRepo(t), newRepo(t)
+	theirs := fill(t, application.BuildCacheDir(other.common), 4<<10)
+	dir := r.used(r.worktree("a"), 4, time.Hour)
+	if err := os.RemoveAll(r.entry("a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other.common, r.entry("a")); err != nil {
+		t.Fatal(err)
+	}
+	if ev, err := Clean(dir); err == nil || ev.Removed {
+		t.Errorf("%+v, %v; want a refusal", ev, err)
+	}
+	if !exists(t, theirs) {
+		t.Error("another repository's cache was removed")
+	}
+}

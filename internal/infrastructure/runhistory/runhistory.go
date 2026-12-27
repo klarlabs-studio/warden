@@ -95,6 +95,10 @@ func Read(gitDir string) (entries []domain.HistoryEntry, unread int, err error) 
 		return nil, 0, err
 	}
 	defer func() { _ = root.Close() }()
+	return readIn(root)
+}
+
+func readIn(root *os.Root) (entries []domain.HistoryEntry, unread int, err error) {
 	f, _, err := rootfile.Open(root, file, os.O_RDONLY)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, nil
@@ -122,11 +126,12 @@ func Read(gitDir string) (entries []domain.HistoryEntry, unread int, err error) 
 }
 
 // gitDirs are the git dirs that can hold a history of the clone whose shared
-// git dir is common, that one first. An error means that there can be more.
-func gitDirs(common string) ([]string, error) {
-	dirs := []string{common}
-	worktrees := filepath.Join(common, "worktrees")
-	fi, err := os.Lstat(worktrees)
+// git dir is root, relative to it, that one first. An error means that there can
+// be more.
+func gitDirs(root *os.Root) ([]string, error) {
+	dirs := []string{"."}
+	const worktrees = "worktrees"
+	fi, err := root.Lstat(worktrees)
 	if errors.Is(err, fs.ErrNotExist) {
 		return dirs, nil // no linked worktrees
 	}
@@ -136,7 +141,12 @@ func gitDirs(common string) ([]string, error) {
 	if err != nil {
 		return dirs, err
 	}
-	entries, err := os.ReadDir(worktrees)
+	list, err := root.OpenRoot(worktrees) // unlike Open, it waits for no pipe
+	if err != nil {
+		return dirs, err
+	}
+	defer func() { _ = list.Close() }()
+	entries, err := fs.ReadDir(list.FS(), ".") // sorted
 	for _, e := range entries {
 		if e.IsDir() { // never through a link
 			dirs = append(dirs, filepath.Join(worktrees, e.Name()))
@@ -149,30 +159,49 @@ func gitDirs(common string) ([]string, error) {
 // read counts as one line that was not understood. The entries are good also with
 // an error, which says that there can be more.
 func ReadClone(common string) (entries []domain.HistoryEntry, unread int, err error) {
-	dirs, listErr := gitDirs(common)
-	for i, gitDir := range dirs {
-		more, bad, err := Read(gitDir)
-		switch {
-		case err != nil && i == 0:
-			return nil, 0, err
-		case err != nil:
-			bad = 1
+	err = eachGitDir(common, func(gitDir *os.Root, own bool) error {
+		more, bad, err := readIn(gitDir)
+		if err != nil && !own {
+			bad, err = 1, nil
 		}
 		entries, unread = append(entries, more...), unread+bad
-	}
-	return entries, unread, listErr
+		return err
+	})
+	return entries, unread, err
 }
 
 // CleanClone is Clean for the whole clone.
 func CleanClone(common string) (removed bool, err error) {
-	dirs, listErr := gitDirs(common)
-	errs := []error{listErr}
-	for _, gitDir := range dirs {
-		one, err := Clean(gitDir)
+	err = eachGitDir(common, func(gitDir *os.Root, _ bool) error {
+		one, err := cleanIn(gitDir)
 		removed = removed || one
+		return err
+	})
+	return removed, err
+}
+
+// eachGitDir calls do with each of the clone's git dirs, the shared one first.
+// All are opened from that one, so none can lead out of it.
+func eachGitDir(common string, do func(gitDir *os.Root, own bool) error) error {
+	root, err := os.OpenRoot(common)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	dirs, err := gitDirs(root)
+	errs := []error{err}
+	for _, dir := range dirs {
+		gitDir, err := root.OpenRoot(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // pruned meanwhile
+		}
+		if err == nil {
+			err = do(gitDir, dir == ".")
+			_ = gitDir.Close()
+		}
 		errs = append(errs, err)
 	}
-	return removed, errors.Join(errs...)
+	return errors.Join(errs...)
 }
 
 // Clean removes the history and reports whether there was one.
@@ -182,6 +211,10 @@ func Clean(gitDir string) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = root.Close() }()
+	return cleanIn(root)
+}
+
+func cleanIn(root *os.Root) (bool, error) {
 	fi, err := root.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -190,7 +223,7 @@ func Clean(gitDir string) (bool, error) {
 		return false, err
 	}
 	if !fi.IsDir() {
-		return false, fmt.Errorf("%s is not a directory", filepath.Join(gitDir, dir))
+		return false, fmt.Errorf("%s is not a directory", filepath.Join(root.Name(), dir))
 	}
 	err = root.Remove(file) // a link is removed, never followed
 	if errors.Is(err, fs.ErrNotExist) {

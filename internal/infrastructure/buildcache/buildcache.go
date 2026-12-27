@@ -158,15 +158,21 @@ type Eviction struct {
 // Clean removes the cache at dir whatever its size, and what an interrupted
 // deletion left of an earlier one. It returns ErrBusy, and removes nothing, when
 // another run holds the cache.
-func Clean(dir string) (Eviction, error) {
+func Clean(dir string) (Eviction, error) { return cleanIn(commonDir(dir), dir) }
+
+func cleanIn(common, dir string) (Eviction, error) {
+	if err := reachable(common, dir); err != nil {
+		return Eviction{}, err
+	}
 	size, err := Size(dir)
 	if err != nil {
 		return Eviction{}, err
 	}
+	left := isDir(removingPath(dir))
 	rest, _ := Size(removingPath(dir)) // only for the message
-	ev, err := removeExclusive(dir, nil)
+	ev, err := removeExclusive(common, dir, nil)
 	ev.Size = size + rest
-	if err == nil && !ev.Busy && rest > 0 && !isDir(removingPath(dir)) {
+	if err == nil && !ev.Busy && left && !isDir(removingPath(dir)) {
 		ev.Removed = true
 	}
 	if err == nil && ev.Busy {
@@ -186,8 +192,16 @@ func Clean(dir string) (Eviction, error) {
 // The cache is renamed before it is deleted. Deleting takes a while and can be
 // interrupted, and a run must never find half a cache under the name it uses.
 // What an interrupted deletion left is deleted first.
-func removeExclusive(dir string, still func() bool) (Eviction, error) {
-	f, err := os.OpenFile(LockPath(dir), os.O_RDWR|os.O_CREATE, 0o600)
+func removeExclusive(common, dir string, still func() bool) (Eviction, error) {
+	p, err := placeIn(common, dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Eviction{}, nil
+	}
+	if err != nil {
+		return Eviction{}, err
+	}
+	defer p.close()
+	f, err := p.openLock()
 	if errors.Is(err, fs.ErrNotExist) {
 		return Eviction{}, nil
 	}
@@ -195,6 +209,7 @@ func removeExclusive(dir string, still func() bool) (Eviction, error) {
 		return Eviction{}, err
 	}
 	defer func() { _ = f.Close() }()
+	removing := p.rel + ".removing"
 	acquired, err := filelock.TryExclusive(f)
 	if err != nil {
 		return Eviction{}, err
@@ -203,19 +218,19 @@ func removeExclusive(dir string, still func() bool) (Eviction, error) {
 		return Eviction{Busy: true}, nil
 	}
 	defer func() { _ = filelock.Unlock(f) }()
-	if err := os.RemoveAll(removingPath(dir)); err != nil {
+	if err := p.root.RemoveAll(removing); err != nil {
 		return Eviction{}, err
 	}
-	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+	if _, err := p.root.Lstat(p.rel); errors.Is(err, fs.ErrNotExist) {
 		return Eviction{}, nil
 	}
 	if still != nil && !still() {
 		return Eviction{}, nil
 	}
-	if err := os.Rename(dir, removingPath(dir)); err != nil {
+	if err := p.root.Rename(p.rel, removing); err != nil {
 		return Eviction{}, err
 	}
-	if err := os.RemoveAll(removingPath(dir)); err != nil {
+	if err := p.root.RemoveAll(removing); err != nil {
 		return Eviction{}, err
 	}
 	return Eviction{Removed: true}, nil
@@ -285,11 +300,18 @@ func Hold(dir string) (held *Held, busy bool, err error) {
 func LockPath(dir string) string { return filepath.Clean(dir) + ".lock" }
 
 func openLock(dir string) (*os.File, error) {
-	path := LockPath(dir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(commonDir(dir), 0o755); err != nil {
 		return nil, err
 	}
-	return os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	p, err := placeOf(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer p.close()
+	if err := p.root.MkdirAll(filepath.Dir(p.rel), 0o755); err != nil {
+		return nil, err
+	}
+	return p.openLock()
 }
 
 // TrimInterval is how often a repository's caches are measured at most. A trim
@@ -311,16 +333,16 @@ func CheckedPath(dir string) string {
 // walk its caches.
 func due(dir string, now time.Time) bool {
 	path := CheckedPath(dir)
-	if info, err := os.Stat(path); err == nil && now.Sub(info.ModTime()) < TrimInterval {
+	if info, err := os.Lstat(path); err == nil && now.Sub(info.ModTime()) < TrimInterval {
 		return false
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return true
+	// path is in the shared git folder's own warden folder.
+	if p, err := placeOf(filepath.Join(filepath.Dir(path), "build-cache")); err == nil {
+		defer p.close()
+		p.rel = filepath.Join("warden", filepath.Base(path))
+		_ = p.root.Mkdir("warden", 0o755)
+		p.touch(now)
 	}
-	if f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600); err == nil {
-		_ = f.Close()
-	}
-	_ = os.Chtimes(path, now, now)
 	return true
 }
 

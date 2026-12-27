@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"go.klarlabs.de/warden/internal/infrastructure/buildcache"
 )
@@ -14,8 +16,8 @@ import (
 // that a run is using, stays, and the rest goes on. So it does when the list of
 // worktrees cannot be read, for the caches that are known.
 func cleanAllBuildCaches(own string, stdout, stderr io.Writer) int {
-	dirs, listErr := buildcache.All(own)
-	if len(dirs) == 0 && listErr == nil {
+	caches, listErr := buildcache.All(own)
+	if len(caches) == 0 && listErr == nil {
 		_, _ = fmt.Fprintln(stdout, "this repository has no build cache")
 		return 0
 	}
@@ -23,8 +25,9 @@ func cleanAllBuildCaches(own string, stdout, stderr io.Writer) int {
 	if listErr != nil {
 		code = fail(stderr, fmt.Errorf("the list of build caches is incomplete: the list of worktrees cannot be read: %w", listErr))
 	}
-	for _, dir := range dirs {
-		ev, err := buildcache.Clean(dir)
+	for _, c := range caches {
+		dir := c.Dir
+		ev, err := c.Clean()
 		switch {
 		case errors.Is(err, buildcache.ErrBusy):
 			_, _ = fmt.Fprintf(stderr, "warden: build cache %s is in use by a running warden (a hook or watcher); it stays — try again when it finishes\n", dir)
@@ -39,7 +42,7 @@ func cleanAllBuildCaches(own string, stdout, stderr io.Writer) int {
 			freed += ev.Size
 		}
 	}
-	_, _ = fmt.Fprintf(stdout, "removed %d of %d build cache(s) of this repository, %s\n", removed, len(dirs), buildcache.FormatSize(freed))
+	_, _ = fmt.Fprintf(stdout, "removed %d of %d build cache(s) of this repository, %s\n", removed, len(caches), buildcache.FormatSize(freed))
 	return code
 }
 
@@ -58,6 +61,9 @@ func listBuildCaches(own string, stdout io.Writer) int {
 		where := c.Worktree
 		if where == "" {
 			where = c.Dir
+		}
+		if strings.ContainsFunc(where, unicode.IsControl) {
+			where = strconv.Quote(where) // it comes from a file that a step can write
 		}
 		if c.Gone {
 			where += " (this folder is gone)"

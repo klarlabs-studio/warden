@@ -24,14 +24,24 @@ type Cache struct {
 	Err  error
 }
 
-// All lists the caches List measures, by their directories alone.
-func All(own string) ([]string, error) {
+// Listed is a cache that All found.
+type Listed struct {
+	Dir    string
+	common string
+}
+
+// Clean is the function Clean for a listed cache. The git folder it keeps to is
+// the one the list was made for, whatever has become of the path since.
+func (l Listed) Clean() (Eviction, error) { return cleanIn(l.common, l.Dir) }
+
+// All lists the caches List measures, without measuring them.
+func All(own string) ([]Listed, error) {
 	caches, err := repositoryCaches(own)
-	dirs := make([]string, 0, len(caches))
+	listed := make([]Listed, 0, len(caches))
 	for _, c := range caches {
-		dirs = append(dirs, c.dir)
+		listed = append(listed, Listed{Dir: c.dir, common: c.common})
 	}
-	return dirs, err
+	return listed, err
 }
 
 // List measures all build caches of the repository that the cache at own

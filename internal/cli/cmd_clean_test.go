@@ -332,6 +332,15 @@ func TestCmdClean_All(t *testing.T) {
 				t.Errorf("%s: no word that the total is incomplete:\n%s", name, text)
 			}
 		}
+		if err := os.Chmod(own, 0); err != nil {
+			t.Fatal(err)
+		}
+		if _, status, _ := run("status"); !strings.Contains(status, "unreadable") || !strings.Contains(status, "at least 4.0 KiB (2 could not be measured)") {
+			t.Errorf("this worktree's own cache hides the others:\n%s", status)
+		}
+		if err := os.Chmod(own, 0o700); err != nil {
+			t.Fatal(err)
+		}
 		lock(filepath.Join(filepath.Dir(filepath.Dir(own)), "worktrees"))
 		code, out, _ := run("clean", "--all", "--dry-run")
 		_, status, _ = run("status")
@@ -341,6 +350,29 @@ func TestCmdClean_All(t *testing.T) {
 		code, out, errb := run("clean", "--all")
 		if code == 0 || code == exitContention || there(own) || !strings.Contains(out, "removed 1") || !strings.Contains(errb, "incomplete") {
 			t.Errorf("clean: code=%d out=%q err=%q", code, out, errb)
+		}
+	})
+	t.Run("a cache that cannot be reached is not empty", func(t *testing.T) {
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("needs a folder that cannot be read")
+		}
+		own, _ := setup(t)
+		if err := os.Chmod(filepath.Dir(own), 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(filepath.Dir(own), 0o700) })
+		if _, status, _ := run("status"); !strings.Contains(status, "build cache: size unknown") {
+			t.Errorf("status:\n%s", status)
+		}
+	})
+	t.Run("a path cannot add lines or colors to the list", func(t *testing.T) {
+		_, linked := setup(t)
+		gitdir := filepath.Join(filepath.Dir(filepath.Dir(linked[0])), "gitdir")
+		if err := os.WriteFile(gitdir, []byte("/x\nall is well\x1b[2J/.git\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, out, _ := run("clean", "--all", "--dry-run"); strings.Contains(out, "\nall is well") || strings.Contains(out, "\x1b") {
+			t.Errorf("printed as it is: %q", out)
 		}
 	})
 	t.Run("without --all only this one goes", func(t *testing.T) {
