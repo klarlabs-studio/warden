@@ -38,6 +38,15 @@ to repair each.
   went on after its `git push` was killed. Warden now finds that `git push` on
   Windows too. Where it cannot, it says so at the push.
 
+- **A re-attestation gives way to the remote's proof.** If a build machine gated a
+  merge while your machine re-attested it, the two notes for that commit
+  conflicted, and every later gate in your clone ended with exit code `4`. Your
+  clone now takes the remote's note, if a trusted key signed it and it proves the
+  commit, and names the note it replaced. Two gates of the same commit are still
+  reported as a conflict.
+- `warden reattest --push` said "and pushed" also when its note had not reached the
+  remote. It now says so and exits with `1`.
+
 ## [0.56.1] - 2026-12-27
 
 v0.56.1 changes how warden's build cache for Rust is used: by one run at a

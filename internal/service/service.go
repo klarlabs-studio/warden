@@ -62,6 +62,9 @@ type Service struct {
 	// (#497). verify --range never reads them: it takes its own from the
 	// base ref.
 	retired []domain.RetiredKey
+	// yielded maps a commit to this clone's note that the remote's replaced
+	// (noteYielded).
+	yielded map[string]string
 	// verifiedAncestry, set only by WithPinnedRetiredKeys (#501, #503),
 	// checks a pinned retired key's bound over hash-verified objects: the
 	// caller's pin is judged on history warden has verified, not on grafts
@@ -158,6 +161,7 @@ func New(startDir, version string, approver application.Approver) (*Service, err
 	svc := &Service{repo: repo, configs: configs, forge: gh, runner: runner, signer: signer, toolchain: runner.Toolchain, version: version, remote: DefaultRemote}
 	runner.Reuse = reuseJudge{svc}
 	runner.ConfigAt = svc.configAt
+	repo.Yields, repo.Yielded = svc.noteYields, svc.noteYielded
 	return svc, nil
 }
 

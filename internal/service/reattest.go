@@ -31,6 +31,9 @@ type ReattestResult struct {
 	// RecheckRefused names why Target's existing rechecked note is not a
 	// proof of it (AlreadyHad), as verify recomputes it.
 	RecheckRefused []string
+	// Yielded is the id of the note this clone gave up, when the remote had
+	// another proof of Target by the time of the push. That one stands.
+	Yielded string
 }
 
 // Proven reports whether Target now carries a note that proves it.
@@ -88,6 +91,10 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 		if push {
 			if err := s.repo.PushNotes(s.remote, target, rec.ReattestedFrom); err != nil {
 				return had, fmt.Errorf("note not published: %w", err)
+			}
+			if had.Yielded = s.yielded[target]; had.Yielded != "" {
+				// What was found out about the old note says nothing about this one.
+				return ReattestResult{Target: target, AlreadyHad: true, Yielded: had.Yielded}, nil
 			}
 		}
 		return had, nil
@@ -200,6 +207,7 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 		if err := s.repo.PushNotes(s.remote, target, source); err != nil {
 			return wrote, fmt.Errorf("note written locally but not published: %w", err)
 		}
+		wrote.Yielded = s.yielded[target]
 	}
 	return wrote, nil
 }
@@ -272,6 +280,9 @@ func (s *Service) ReattestAllWith(branch string, opts ReattestOptions, onProgres
 		}
 		if err := s.repo.PushNotes(s.remote, commits...); err != nil {
 			return out, fmt.Errorf("notes not published: %w", err)
+		}
+		for i := range out {
+			out[i].Yielded = s.yielded[out[i].Target]
 		}
 	}
 	return out, nil

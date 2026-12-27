@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
@@ -176,6 +177,13 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 		}
 		return refuse(reason), nil
 	}
+	wrote := ReattestResult{Target: target, Source: source, Wrote: true, Rechecked: plan.steps, Yielded: s.yielded[target]}
+	if opts.Push && res.Provenance != "published" {
+		return wrote, fmt.Errorf("the re-run passed, but its note is not published: %s", strings.Join(res.Warnings, "; "))
+	}
+	if wrote.Yielded != "" {
+		return wrote, nil // the remote's note was judged when it replaced this one
+	}
 	note, err := s.repo.ReadNote(target)
 	if err != nil || note == nil {
 		return ReattestResult{}, fmt.Errorf("the re-run passed but its note cannot be read back: %v", err)
@@ -183,5 +191,5 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 	if obstacles := s.reattestRecheckObstacles(target, note); len(obstacles) > 0 {
 		return ReattestResult{}, fmt.Errorf("the rechecked note written for %s does not hold: %v", shortSHA(target), obstacles)
 	}
-	return ReattestResult{Target: target, Source: source, Wrote: true, Rechecked: plan.steps}, nil
+	return wrote, nil
 }

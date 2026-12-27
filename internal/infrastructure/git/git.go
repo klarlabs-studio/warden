@@ -53,6 +53,12 @@ type Repo struct {
 	// session, while a VerifiedSession is open, is the verified view every
 	// verified walk shares (#459).
 	session *viewSession
+	// Yields decides whether this clone's note gives way to the remote's when
+	// both hold a different one for the same commit. Nil: it never does, and
+	// the conflict is reported. Yielded is told about each that did, once the
+	// notes are published.
+	Yields  func(NoteConflict) bool
+	Yielded func(NoteConflict)
 }
 
 // Open finds the repository root containing path and returns a Repo. Resolving
