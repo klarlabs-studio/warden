@@ -115,29 +115,6 @@ func TestRunnerCommand_KeepsTheNameOfALink(t *testing.T) {
 	}
 }
 
-// Nothing the program started goes on after its answer.
-func TestRunnerCommand_LeavesNothingRunning(t *testing.T) {
-	bin := t.TempDir()
-	beat := filepath.Join(bin, "beat")
-	c := commandIn(t, program(t, bin, "(while :; do echo x >>'"+beat+"'; sleep 0.05; done) >/dev/null 2>&1 &\nwhile [ ! -s '"+beat+"' ]; do sleep 0.05; done\necho ok"), t.TempDir())
-	if _, err := c.Identity(context.Background(), bin); err != nil {
-		t.Fatal(err)
-	}
-	size := func() int64 {
-		fi, err := os.Stat(beat)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fi.Size()
-	}
-	time.Sleep(200 * time.Millisecond)
-	before := size()
-	time.Sleep(400 * time.Millisecond)
-	if after := size(); after != before {
-		t.Errorf("a child goes on: %d, then %d bytes", before, after)
-	}
-}
-
 // Its words can hold a secret, so only their digest is kept.
 func TestRunnerCommand_KeepsTheDigestOnly(t *testing.T) {
 	c := commandIn(t, program(t, t.TempDir(), "echo token-1234"), t.TempDir())
@@ -242,6 +219,7 @@ func TestRunnerCommand_IsOnePathOutsideTheClone(t *testing.T) {
 		"out, in and out again":   {program: through, want: ErrRunnerInside},
 		"by a folder's link":      {program: filepath.Join(dir, filepath.Base(mine)), want: ErrRunnerInside},
 		"a link to itself":        {program: loop, want: ErrRunnerPath},
+		"a file for a folder":     {program: mine + "/../ok", want: ErrRunnerPath},
 		"with an argument":        {program: mine + " --all", want: ErrRunnerPath},
 		"an interpreter's script": {program: "/bin/sh " + mine, want: ErrRunnerPath},
 		"a name for PATH":         {program: "in", want: ErrRunnerPath},

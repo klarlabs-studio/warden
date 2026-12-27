@@ -13,6 +13,3 @@ import "os/exec"
 func Isolate(cmd *exec.Cmd) {
 	cmd.WaitDelay = killGrace
 }
-
-// EndGroup does nothing here: there is no process group to end.
-func EndGroup(*exec.Cmd) {}

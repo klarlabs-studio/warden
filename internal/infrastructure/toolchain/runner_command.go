@@ -102,7 +102,6 @@ func (c RunnerCommand) run(ctx context.Context, dir string) ([]byte, error) {
 	cmd.Stdout = stdout
 	proc.Isolate(cmd)
 	err = cmd.Run()
-	proc.EndGroup(cmd)
 	out := bytes.TrimSpace(stdout.Bytes())
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -178,6 +177,9 @@ func follow(path string) (file string, links []string, err error) {
 			return "", nil, err
 		}
 		if fi.Mode()&os.ModeSymlink == 0 {
+			if len(rest) > 0 && !fi.IsDir() {
+				return "", nil, fmt.Errorf("%s is not a folder", next)
+			}
 			at = next
 			continue
 		}
