@@ -6,6 +6,24 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-27
+
+v0.56.0 prepares a new format for warden's notes: it reads the format, and
+nothing writes it yet. `--require-reference-steps` now also refuses a required
+step that a change made advisory, and CI can ask for that check.
+
+**Upgrade notes.** Upgrade as usual; an existing `.warden.yaml` needs no
+change. In this order:
+
+1. **Everywhere that notes are verified, this release has to be there before the
+   next format is written.** That means every machine and every CI job, also one
+   that pins an older warden. Versions before 0.55.0 can replace such a note.
+2. **If you use `--require-reference-steps`,** a change that made a required step
+   advisory is now refused. See "Changed".
+3. **If you reuse proofs between commits (`--proof-key tree`),** use one version
+   everywhere. As with every release, a proof made by another version is not
+   reused, and the checks run again.
+
 ### Added
 
 - **warden reads the next format of a note, before anything writes it:** a signed
