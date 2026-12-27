@@ -1097,6 +1097,10 @@ git config --local warden.runnerCommand "$HOME/bin/print-runner"
 - **Print every tool version that can change a result.** Warden itself sees only the
   programs your commands start: for `bash scripts/test.sh` that is `bash`, not
   what the script calls.
+- **Print versions, not paths or variables that git changes for a hook.** There, git
+  puts its own folder first in `PATH`, and on macOS Apple's git also sets `SDKROOT`.
+  A program that prints them names another runner in a push than in a
+  `warden reattest` from your shell, and nothing is carried over.
 - **The setting is one absolute path to one program,** without arguments. The
   program must not be inside the repository, in any worktree of the clone, nor may
   any link on the way to it: no change may choose its own runner.
