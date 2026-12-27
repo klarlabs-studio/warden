@@ -135,16 +135,17 @@ func stampUse(dir string) {
 }
 
 // lastUse is when the cache at dir was last used, as far as warden's files
-// beside it tell; zero when none does. Versions before this one leave no
-// stamp, but the time of their last check and of the last run they recorded.
+// beside it tell; zero when none does. Versions before 0.57 leave no stamp, but
+// the time of their last check and of the last run they recorded. With a stamp
+// the history does not count: the main checkout's holds the runs of all worktrees.
 // The date of dir itself says nothing: builds write further down.
 func lastUse(dir string) time.Time {
+	files := []string{UsedPath(dir), filepath.Clean(dir) + ".checked"}
+	if _, err := os.Lstat(UsedPath(dir)); err != nil {
+		files = append(files, runhistory.Path(filepath.Dir(filepath.Dir(filepath.Clean(dir)))))
+	}
 	var last time.Time
-	for _, path := range []string{
-		UsedPath(dir),
-		filepath.Clean(dir) + ".checked",
-		runhistory.Path(filepath.Dir(filepath.Dir(filepath.Clean(dir)))),
-	} {
+	for _, path := range files {
 		if info, err := os.Lstat(path); err == nil && info.ModTime().After(last) {
 			last = info.ModTime()
 		}

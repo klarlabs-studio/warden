@@ -238,6 +238,21 @@ func TestTrim_LastUseWithoutAStamp(t *testing.T) {
 	r.wantKept(map[string]bool{main: true, recent: true, old: false})
 }
 
+// TestTrim_TheClonesHistoryIsNoUse: every worktree's runs are in the history
+// beside the main checkout's cache (#589), which says nothing about that cache.
+func TestTrim_TheClonesHistoryIsNoUse(t *testing.T) {
+	r := newRepo(t)
+	main := r.used(application.BuildCacheDir(r.common), 4, 50*time.Hour)
+	linked := r.used(r.worktree("a"), 4, time.Hour)
+	history := filepath.Join(filepath.Dir(main), "history.jsonl")
+	r.write(history, "")
+	r.setTime(history, 0)
+	if err := r.trim(linked, "5KiB"); err != nil {
+		t.Fatal(err)
+	}
+	r.wantKept(map[string]bool{main: false, linked: true})
+}
+
 // TestHold_StampsTheUse: taking and releasing a cache both count as use, and
 // a repository without a cache gets no new file.
 func TestHold_StampsTheUse(t *testing.T) {

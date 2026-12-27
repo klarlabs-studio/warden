@@ -286,6 +286,9 @@ func (s *Service) Repo() *git.Repo { return s.repo }
 // socket, the step cache) lives.
 func (s *Service) GitDir() (string, error) { return s.repo.GitDir() }
 
+// CommonDir is the git dir that all worktrees of the clone share.
+func (s *Service) CommonDir() (string, error) { return s.repo.CommonDir() }
+
 // Config loads the repo's parsed .warden.yaml.
 func (s *Service) Config() (domain.Config, error) { return s.configs.Load() }
 

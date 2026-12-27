@@ -27,7 +27,7 @@ var removeLegacyContainers = steps.RemoveLegacyContainers
 // tell "nothing to do" from "try again later".
 //
 // --all removes the build caches of all the repository's worktrees; the step
-// logs and the run history of the others stay. With --dry-run it lists them.
+// logs of the others stay. With --dry-run it lists them.
 //
 // --legacy-containers additionally removes stopped step containers left by
 // releases before v0.38.0. The automatic orphan sweep cannot attribute those
@@ -73,10 +73,16 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 	if c := cleanStepLogs(gitDir, dir, stdout, stderr); code == 0 {
 		code = c
 	}
-	if removed, err := runhistory.Clean(gitDir); err != nil {
+	common, err := svc.CommonDir()
+	if err != nil {
+		return fail(stderr, err)
+	}
+	removed, err := runhistory.CleanClone(common)
+	if err != nil {
 		code = fail(stderr, fmt.Errorf("run history: %w", err))
-	} else if removed {
-		_, _ = fmt.Fprintf(stdout, "removed run history %s\n", runhistory.Path(gitDir))
+	}
+	if removed {
+		_, _ = fmt.Fprintf(stdout, "removed this clone's run history %s\n", runhistory.Path(common))
 	}
 	if *legacy {
 		if c := cleanLegacyContainers(stdout, stderr); code == 0 {

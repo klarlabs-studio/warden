@@ -1871,8 +1871,8 @@ was checked again, and which steps fail most.
 
 A line holds times, results, step names and a hash of the checked content. It
 holds no output, file name, branch or command. It stays in the clone's git
-directory (`warden/history.jsonl`, at most 1 MiB in normal use), and `warden
-clean` removes it. It is a measurement, not evidence: nothing in warden decides
+directory (`.git/warden/history.jsonl`, at most 1 MiB in normal use), one file for all
+its worktrees, and `warden clean` removes it. It is a measurement, not evidence: nothing in warden decides
 by it.
 
 Switch it off in your own `config.yaml` (the file named above):

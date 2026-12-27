@@ -1,5 +1,6 @@
 // Package runhistory keeps one line per gate run in an owner-only file under
-// the clone's git dir (#562).
+// the clone's git dir (#562), the one all its worktrees share. Before 0.57 each
+// linked worktree had a file of its own (#589); those are still read.
 //
 // A gate step runs arbitrary commands and can write to .git/warden, so, like
 // steplogs, all access goes through an os.Root on the git dir, and a symlink
@@ -118,6 +119,60 @@ func Read(gitDir string) (entries []domain.HistoryEntry, unread int, err error) 
 		entries = append(entries, e)
 	}
 	return entries, unread, nil
+}
+
+// gitDirs are the git dirs that can hold a history of the clone whose shared
+// git dir is common, that one first. An error means that there can be more.
+func gitDirs(common string) ([]string, error) {
+	dirs := []string{common}
+	worktrees := filepath.Join(common, "worktrees")
+	fi, err := os.Lstat(worktrees)
+	if errors.Is(err, fs.ErrNotExist) {
+		return dirs, nil // no linked worktrees
+	}
+	if err == nil && !fi.IsDir() {
+		err = fmt.Errorf("%s is not a folder", worktrees)
+	}
+	if err != nil {
+		return dirs, err
+	}
+	entries, err := os.ReadDir(worktrees)
+	for _, e := range entries {
+		if e.IsDir() { // never through a link
+			dirs = append(dirs, filepath.Join(worktrees, e.Name()))
+		}
+	}
+	return dirs, err
+}
+
+// ReadClone is Read for the whole clone. A worktree's old file that cannot be
+// read counts as one line that was not understood. The entries are good also with
+// an error, which says that there can be more.
+func ReadClone(common string) (entries []domain.HistoryEntry, unread int, err error) {
+	dirs, listErr := gitDirs(common)
+	for i, gitDir := range dirs {
+		more, bad, err := Read(gitDir)
+		switch {
+		case err != nil && i == 0:
+			return nil, 0, err
+		case err != nil:
+			bad = 1
+		}
+		entries, unread = append(entries, more...), unread+bad
+	}
+	return entries, unread, listErr
+}
+
+// CleanClone is Clean for the whole clone.
+func CleanClone(common string) (removed bool, err error) {
+	dirs, listErr := gitDirs(common)
+	errs := []error{listErr}
+	for _, gitDir := range dirs {
+		one, err := Clean(gitDir)
+		removed = removed || one
+		errs = append(errs, err)
+	}
+	return removed, errors.Join(errs...)
 }
 
 // Clean removes the history and reports whether there was one.

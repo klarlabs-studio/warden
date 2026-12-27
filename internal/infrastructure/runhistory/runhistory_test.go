@@ -173,3 +173,65 @@ func TestClean(t *testing.T) {
 		t.Error("still there")
 	}
 }
+
+// Warden before 0.57 kept a file per worktree. Its lines still count, and the
+// clone's history goes as a whole.
+func TestClone_ReadsAndCleansTheOldFilesToo(t *testing.T) {
+	common, outside := t.TempDir(), t.TempDir()
+	one, two := filepath.Join(common, "worktrees", "one"), filepath.Join(common, "worktrees", "two")
+	for _, dir := range []string{one, two} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(t, common, "main")
+	add(t, one, "old-one")
+	put(t, two, "not a line\n")
+	add(t, outside, "elsewhere")
+	if err := os.Symlink(outside, filepath.Join(common, "worktrees", "link")); err != nil {
+		t.Skip(err)
+	}
+	entries, unread, err := ReadClone(common)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var runs []string
+	for _, e := range entries {
+		runs = append(runs, e.Run)
+	}
+	if got := strings.Join(runs, " "); got != "main old-one" || unread != 1 {
+		t.Errorf("runs %q, %d unread", got, unread)
+	}
+	if removed, err := CleanClone(common); !removed || err != nil {
+		t.Errorf("clean: %v %v", removed, err)
+	}
+	if entries, unread, _ := ReadClone(common); len(entries) != 0 || unread != 0 {
+		t.Errorf("left: %v, %d", entries, unread)
+	}
+	if entries, _ := read(t, outside); len(entries) != 1 {
+		t.Error("a history outside the clone was removed")
+	}
+}
+
+// A list of worktrees that cannot be read is not a clone without worktrees.
+func TestClone_SaysWhenTheListCannotBeRead(t *testing.T) {
+	common, elsewhere := t.TempDir(), t.TempDir()
+	add(t, common, "main")
+	old := filepath.Join(elsewhere, "one")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	add(t, old, "elsewhere")
+	if err := os.Symlink(elsewhere, filepath.Join(common, "worktrees")); err != nil {
+		t.Skip(err)
+	}
+	if entries, _, err := ReadClone(common); err == nil || len(entries) != 1 {
+		t.Errorf("read %v, %v; want the clone's own line and an error", entries, err)
+	}
+	if removed, err := CleanClone(common); !removed || err == nil {
+		t.Errorf("clean: %v, %v", removed, err)
+	}
+	if entries, _ := read(t, old); len(entries) != 1 {
+		t.Error("a history behind the link was removed")
+	}
+}
