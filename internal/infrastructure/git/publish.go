@@ -351,7 +351,7 @@ func (r *Repo) isOurPreRewriteCommit(branch, sha string) bool {
 // flag overwrites any prior note so a re-validated commit reflects its latest
 // run (§9). A note in a newer format than this is kept: domain.ErrNewerNote.
 func (r *Repo) WriteNote(sha string, rec domain.RunRecord) error {
-	return r.writeNoteIn("warden", sha, rec)
+	return r.writeNoteIn(NotesRef, sha, rec)
 }
 
 func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord) error {
@@ -362,16 +362,18 @@ func (r *Repo) writeNoteIn(ref, sha string, rec domain.RunRecord) error {
 	if err != nil {
 		return fmt.Errorf("git: marshal run record: %w", err)
 	}
-	if old, _, err := r.readNoteIn("refs/notes/"+ref, sha); err == nil && old != nil && (old.Record.NewerFormat || old.Record.Statement != nil) {
-		return domain.ErrNewerNote
-	}
-	_, err = r.run("notes", "--ref="+ref, "add", "-f", "-m", string(payload), sha)
-	return err
+	return r.updateNotes(ref, func(scratch string) error {
+		if old, _, err := r.readNoteIn(scratch, sha); err == nil && old != nil && (old.Record.NewerFormat || old.Record.Statement != nil) {
+			return domain.ErrNewerNote
+		}
+		_, err := r.run("notes", "--ref="+scratch, "add", "-f", "-m", string(payload), sha)
+		return err
+	})
 }
 
 // WriteLocalNote keeps rec and the commit it is on in this clone only.
 func (r *Repo) WriteLocalNote(sha string, rec domain.RunRecord) error {
-	if err := r.writeNoteIn("warden-local", sha, rec); err != nil {
+	if err := r.writeNoteIn(LocalNotesRef, sha, rec); err != nil {
 		return err
 	}
 	_, _ = r.run("update-ref", LocalAnchorRefPrefix+sha, sha) // durability only
@@ -386,7 +388,10 @@ func (r *Repo) ReadLocalNoteOf(sha string) (obj *NoteObject, blob string, err er
 // PromoteLocalNote makes the local note blob the commit's note, byte for byte,
 // so that it can be published. It never replaces a note that is there.
 func (r *Repo) PromoteLocalNote(sha, blob string) error {
-	if _, err := r.run("notes", "--ref=warden", "add", "-C", blob, sha); err != nil {
+	if err := r.updateNotes(NotesRef, func(scratch string) error {
+		_, err := r.run("notes", "--ref="+scratch, "add", "-C", blob, sha)
+		return err
+	}); err != nil {
 		return err
 	}
 	_, now, err := r.ReadNoteOf(sha)
@@ -396,7 +401,10 @@ func (r *Repo) PromoteLocalNote(sha, blob string) error {
 	if now != blob {
 		return fmt.Errorf("git: the note of %s is %s, not the local note %s", sha, now, blob)
 	}
-	_, _ = r.run("notes", "--ref=warden-local", "remove", "--ignore-missing", sha)
+	_ = r.updateNotes(LocalNotesRef, func(scratch string) error {
+		_, err := r.run("notes", "--ref="+scratch, "remove", "--ignore-missing", sha)
+		return err
+	})
 	_, _ = r.run("update-ref", "-d", LocalAnchorRefPrefix+sha)
 	return nil
 }
@@ -601,34 +609,29 @@ func (r *Repo) reconcileNotes(remote string, err error) error {
 	return r.mergeAndRetryNotes(remote, err)
 }
 
-// notesIncomingRef is the scratch ref the remote's notes are fetched into. It
-// lives under refs/notes/ so `git notes merge` will accept it, and is removed
-// afterwards.
-const notesIncomingRef = "refs/notes/warden-incoming"
-
 // mergeAndRetryNotes reconciles a rejected notes push with the remote ref and
 // pushes again.
 //
 // pushErr — the ORIGINAL rejection — is carried into every error returned here,
 // because the recovery's own symptom is rarely the useful half of the story.
 func (r *Repo) mergeAndRetryNotes(remote string, pushErr error) error {
-	if _, err := r.run("fetch", "--force", remote, NotesRef+":"+notesIncomingRef); err != nil {
+	// A ref of its own: another gate in this clone may be reconciling too.
+	incoming, err := scratchNotesRef()
+	if err != nil {
+		return err
+	}
+	if _, err := r.run("fetch", "--force", remote, NotesRef+":"+incoming); err != nil {
 		return fmt.Errorf("git: notes push rejected (%v), and the remote ref could not be fetched to reconcile: %w", pushErr, err)
 	}
-	defer func() { _, _ = r.run("update-ref", "-d", notesIncomingRef) }()
+	defer func() { _, _ = r.run("update-ref", "-d", incoming) }()
 
-	// git's DEFAULT strategy, on purpose: it unions non-overlapping notes and
-	// FAILS on a real conflict — two different attestations of the same commit.
-	// Resolving that automatically would mean silently discarding one side's
-	// record of a run that actually happened, which is not a decision a git hook
-	// should make on someone's behalf. The one exception is a note of ours that
-	// Yields gives up: a re-attestation, where the remote's note is a proof.
 	var yielded []NoteConflict
-	if err := r.mergeIncomingNotes(); err != nil {
-		if yielded = r.mergeYielding(); len(yielded) == 0 {
-			return fmt.Errorf("git: notes push rejected (%v), and the remote holds a different note for a "+
-				"commit this run also attested — resolve refs/notes/warden by hand: %w", pushErr, err)
-		}
+	if err := r.updateNotes(NotesRef, func(scratch string) (err error) {
+		yielded, err = r.mergeNotes(scratch, incoming)
+		return err
+	}); err != nil {
+		return fmt.Errorf("git: notes push rejected (%v), and the notes could not be merged with the remote's — "+
+			"resolve refs/notes/warden by hand: %w", pushErr, err)
 	}
 	// Told also when the push fails: this clone's note is replaced by then.
 	for _, c := range yielded {
@@ -642,16 +645,6 @@ func (r *Repo) mergeAndRetryNotes(remote string, pushErr error) error {
 	return nil
 }
 
-func (r *Repo) mergeIncomingNotes() error {
-	_, err := r.run("notes", "--ref=warden", "merge", notesIncomingRef)
-	if err != nil {
-		// A failed notes merge leaves a partial worktree state that breaks the
-		// next attempt; clear it before returning.
-		_, _ = r.run("notes", "--ref=warden", "merge", "--abort")
-	}
-	return err
-}
-
 // NoteConflict is a commit with one note in this clone and another at the
 // remote, both newer than what the two last had in common.
 type NoteConflict struct {
@@ -660,55 +653,62 @@ type NoteConflict struct {
 	OursRec, TheirsRec *domain.RunRecord
 }
 
-// mergeYielding merges the remote's notes with its note in place of ours
-// wherever the two conflict, if Yields agrees to every one of them. Otherwise
-// the notes stay as they were and it returns nil. A replaced note stays in the
-// history of the notes ref.
-func (r *Repo) mergeYielding() []NoteConflict {
-	before, err := r.run("rev-parse", NotesRef)
+// mergeNotes merges the notes of incoming into those of ours, a ref that only
+// this call uses.
+//
+// Two different attestations of the same commit are a conflict and an error.
+// Resolving that would mean silently discarding one side's record of a run that
+// actually happened, which is not a decision a git hook should make on
+// someone's behalf. The one exception is a note of ours that Yields gives up: a
+// re-attestation, where the remote's note is a proof. A replaced note stays in
+// the history of the notes.
+func (r *Repo) mergeNotes(ours, incoming string) (yielded []NoteConflict, err error) {
+	conflicts, err := r.noteConflicts(ours, incoming)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	conflicts := r.noteConflicts()
 	for _, c := range conflicts {
 		if r.Yields == nil || !r.Yields(c) {
-			return nil
+			return nil, fmt.Errorf("the remote holds a different note for %s, a commit this run also attested", c.Commit)
 		}
-	}
-	if len(conflicts) == 0 {
-		return nil
 	}
 	for _, c := range conflicts {
-		if _, err = r.run("notes", "--ref=warden", "add", "-f", "-C", c.TheirsID, c.Commit); err != nil {
-			break
+		if _, err := r.run("notes", "--ref="+ours, "add", "-f", "-C", c.TheirsID, c.Commit); err != nil {
+			return nil, err
 		}
 	}
-	if err == nil {
-		err = r.mergeIncomingNotes()
+	if _, err := r.run("notes", "--ref="+ours, "merge", incoming); err != nil {
+		// A failed notes merge can leave a partial worktree state that breaks
+		// the next attempt: clear it, if it is this one's and not one that
+		// somebody is resolving by hand.
+		if of, _ := r.run("symbolic-ref", "-q", "NOTES_MERGE_REF"); of == ours {
+			_, _ = r.run("notes", "--ref="+ours, "merge", "--abort")
+		}
+		return nil, err
 	}
-	if err != nil {
-		_, _ = r.run("update-ref", NotesRef, before)
-		return nil
-	}
-	return conflicts
+	return conflicts, nil
 }
 
 // noteConflicts are the commits both sides noted differently since they last
-// agreed. Nil when one of them cannot be read: then nobody can judge it.
-func (r *Repo) noteConflicts() []NoteConflict {
+// agreed. A note that cannot be read is an error: then nobody can judge it.
+func (r *Repo) noteConflicts(oursRef, incoming string) ([]NoteConflict, error) {
 	was := map[string]string{}
-	if base, err := r.run("merge-base", NotesRef, notesIncomingRef); err == nil {
+	base, err := r.run("merge-base", oursRef, incoming)
+	switch {
+	case err == nil:
 		if was, err = r.noteIDs(base); err != nil {
-			return nil
+			return nil, err
 		}
+	case !exitedWithOne(err): // 1 is git's word for no common ancestor
+		return nil, err
 	}
-	ours, err := r.noteIDs(NotesRef)
+	ours, err := r.noteIDs(oursRef)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	theirs, err := r.noteIDs(notesIncomingRef)
+	theirs, err := r.noteIDs(incoming)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []NoteConflict
 	for commit, id := range ours {
@@ -716,17 +716,20 @@ func (r *Repo) noteConflicts() []NoteConflict {
 		if other == "" || other == id || was[commit] == id || was[commit] == other {
 			continue // git merges these itself, or reports them
 		}
-		mine, mineID, err := r.readNoteIn(NotesRef, commit)
-		if err != nil || mine == nil || mineID != id {
-			return nil
+		mine, mineID, err := r.readNoteIn(oursRef, commit)
+		if err != nil {
+			return nil, err
 		}
-		their, theirID, err := r.readNoteIn(notesIncomingRef, commit)
-		if err != nil || their == nil || theirID != other {
-			return nil
+		their, theirID, err := r.readNoteIn(incoming, commit)
+		if err != nil {
+			return nil, err
+		}
+		if mine == nil || their == nil || mineID != id || theirID != other {
+			return nil, fmt.Errorf("the notes of %s cannot be read as they are listed", commit)
 		}
 		out = append(out, NoteConflict{Commit: commit, OursID: id, TheirsID: other, OursRec: mine.Record, TheirsRec: their.Record})
 	}
-	return out
+	return out, nil
 }
 
 // noteIDs maps each commit noted in the notes commit at to its note's id.

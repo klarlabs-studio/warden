@@ -1,8 +1,13 @@
 package git
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -140,6 +145,15 @@ func TestPushNotes_ConflictingNoteForTheSameCommitIsReported(t *testing.T) {
 	}
 }
 
+// onlyNotesRef: no scratch ref is left behind.
+func onlyNotesRef(t *testing.T, r *Repo) {
+	t.Helper()
+	out, err := exec.Command("git", "-C", r.Dir, "for-each-ref", "--format=%(refname)", "refs/notes/").Output()
+	if err != nil || strings.TrimSpace(string(out)) != NotesRef {
+		t.Errorf("the notes refs are %q (%v), want only %s", out, err, NotesRef)
+	}
+}
+
 // The happy path must not have grown a fetch: the overwhelming majority of
 // pushes are uncontended, and paying a round-trip on every one of them to
 // handle a rare race would be the wrong trade.
@@ -151,12 +165,7 @@ func TestPushNotes_UncontendedPushDoesNotReconcile(t *testing.T) {
 	if err := a.PushNotes("origin"); err != nil {
 		t.Fatal(err)
 	}
-	// The scratch ref only exists during reconciliation; its absence is the
-	// observable proof that path was not taken.
-	out, _ := exec.Command("git", "-C", a.Dir, "rev-parse", "--verify", notesIncomingRef).CombinedOutput()
-	if !strings.Contains(string(out), "unknown revision") && !strings.Contains(string(out), "fatal") {
-		t.Errorf("an uncontended push must not leave the reconciliation ref behind: %s", out)
-	}
+	onlyNotesRef(t, a)
 }
 
 // conflictOn notes each commit in both clones, a's note first at the remote.
@@ -262,5 +271,158 @@ func TestPushNotes_ANoteOnlyWeChangedDoesNotYield(t *testing.T) {
 		if rec, err := b.ReadNote(sha); err != nil || rec == nil || rec.RunID != run {
 			t.Errorf("the note of %s is %+v (%v), want %s", sha, rec, err, run)
 		}
+	}
+}
+
+// gateNoteDuring makes b's git write another gate's note for sha, in the same
+// clone, just before the git command whose arguments contain at runs. It is
+// the other process of a race, at the worst moment.
+func gateNoteDuring(t *testing.T, b *Repo, at, sha string) (note func() string) {
+	t.Helper()
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, done := t.TempDir(), filepath.Join(t.TempDir(), "done")
+	body, err := json.Marshal(noteFor(sha, "run-other-gate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncase \" $* \" in *'" + at + "'*) if [ ! -e '" + done + "' ]; then\n" +
+		"  '" + gitPath + "' -C '" + b.Dir + "' notes --ref=warden add -f -m '" + string(body) + "' " + sha + " >'" + done + "' 2>&1\n" +
+		"fi;; esac\nexec '" + gitPath + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // a program
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func() string {
+		t.Helper()
+		if _, err := os.Stat(done); err != nil {
+			t.Fatalf("no git command with %q ran, so there was no race", at)
+		}
+		rec, err := b.ReadNote(sha)
+		if err != nil || rec == nil {
+			return ""
+		}
+		return rec.RunID
+	}
+}
+
+// Another gate in the same clone writes a note while the notes are reconciled.
+// Whatever happens to this push, that note stays.
+func TestPushNotes_ANoteWrittenMeanwhileIsKept(t *testing.T) {
+	for name, tc := range map[string]struct {
+		at    string // the git command it comes before
+		same  bool   // it is for the commit in conflict, not for another one
+		stays bool   // a second conflict makes the reconciliation fail
+	}{
+		"for the commit in conflict, before it is replaced": {at: " add -f -C ", same: true},
+		"for the commit in conflict, before the merge":      {at: " merge ", same: true},
+		"for another commit, before the merge":              {at: " merge "},
+		"for another commit, before the notes are put back": {at: "warden: notes refs/notes/warden "},
+		"for another commit, when nothing can be merged":    {at: "merge-base", stays: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, a, b, shaA, shaB := twoWriters(t)
+			commits := []string{shaA}
+			if tc.stays {
+				commits = append(commits, gitRev(t, a.Dir, "HEAD~1"))
+			}
+			conflictOn(t, a, b, commits...)
+			b.Yields = func(c NoteConflict) bool { return c.OursRec.RunID == "run-b" && c.Commit == shaA }
+			sha := shaB
+			if tc.same {
+				sha = shaA
+			}
+			other := gateNoteDuring(t, b, tc.at, sha)
+			err := b.PushNotes("origin")
+			if got := other(); got != "run-other-gate" {
+				t.Errorf("the other gate's note is now %q (push: %v)", got, err)
+			}
+		})
+	}
+}
+
+// Without a common ancestor every note is new to the other side. An error is
+// not that: then nobody knows what changed, and nothing may be replaced.
+func TestPushNotes_AFailingMergeBaseIsNoMissingAncestor(t *testing.T) {
+	_, a, b, shaA, _ := twoWriters(t)
+	conflictOn(t, a, b, shaA)
+	b.Yields = func(NoteConflict) bool { t.Error("asked to give a note up"); return true }
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := "#!/bin/sh\ncase \" $* \" in *' merge-base '*) echo 'fatal: unable to read tree' >&2; exit 128;; esac\nexec '" + gitPath + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil { //nolint:gosec // a program
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := b.PushNotes("origin"); err == nil {
+		t.Error("the push went through")
+	}
+	if rec, err := b.ReadNote(shaA); err != nil || rec == nil || rec.RunID != "run-b" {
+		t.Errorf("the note is %+v (%v), want this clone's own", rec, err)
+	}
+}
+
+// Two gates in one clone can write their notes at the same moment.
+func TestWriteNote_TwoAtOnceKeepBoth(t *testing.T) {
+	_, _, b, _, shaB := twoWriters(t)
+	first := gitRev(t, b.Dir, "HEAD~1")
+	if err := b.WriteNote(first, noteFor(first, "run-before")); err != nil {
+		t.Fatal(err)
+	}
+	other := gateNoteDuring(t, b, "warden: notes refs/notes/warden ", first)
+	if err := b.WriteNote(shaB, noteFor(shaB, "run-b")); err != nil {
+		t.Fatal(err)
+	}
+	if got := other(); got != "run-other-gate" {
+		t.Errorf("the other gate's note is now %q", got)
+	}
+	if rec, err := b.ReadNote(shaB); err != nil || rec == nil || rec.RunID != "run-b" {
+		t.Errorf("the own note is %+v (%v)", rec, err)
+	}
+}
+
+// Many gates in one clone, and its linked worktrees, end at the same moment.
+func TestWriteNote_ManyAtOnceKeepAll(t *testing.T) {
+	_, _, b, _, _ := twoWriters(t)
+	var commits []string
+	for i := range 8 {
+		gitRun(t, b.Dir, "commit", "--allow-empty", "--no-verify", "-m", fmt.Sprint("gate ", i))
+		commits = append(commits, gitRev(t, b.Dir, "HEAD"))
+	}
+	var gates sync.WaitGroup
+	for _, sha := range commits {
+		gates.Go(func() {
+			if err := b.WriteNote(sha, noteFor(sha, "run-"+sha)); err != nil {
+				t.Errorf("%s: %v", sha, err)
+			}
+		})
+	}
+	gates.Wait()
+	for _, sha := range commits {
+		if rec, err := b.ReadNote(sha); err != nil || rec == nil || rec.RunID != "run-"+sha {
+			t.Errorf("the note of %s is lost: %+v (%v)", sha, rec, err)
+		}
+	}
+	onlyNotesRef(t, b)
+}
+
+// A merge of notes that somebody resolves by hand is not warden's to abort.
+func TestPushNotes_LeavesAMergeByHandAlone(t *testing.T) {
+	_, a, b, shaA, _ := twoWriters(t)
+	conflictOn(t, a, b, shaA)
+	gitRun(t, b.Dir, "fetch", "origin", NotesRef+":refs/notes/by-hand")
+	if out, err := exec.Command("git", "-C", b.Dir, "notes", "--ref=warden", "merge", "refs/notes/by-hand").CombinedOutput(); err == nil {
+		t.Fatalf("no conflict to resolve: %s", out)
+	}
+	if err := b.PushNotes("origin"); err == nil {
+		t.Error("the conflict went through")
+	}
+	if _, err := os.Stat(filepath.Join(b.Dir, ".git", "NOTES_MERGE_WORKTREE", shaA)); err != nil {
+		t.Errorf("the merge by hand is gone: %v", err)
 	}
 }

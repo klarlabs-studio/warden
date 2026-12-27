@@ -38,6 +38,9 @@ to repair each.
   went on after its `git push` was killed. Warden now finds that `git push` on
   Windows too. Where it cannot, it says so at the push.
 
+- **Gates that end at the same moment keep all their notes** (#588). If two gates
+  of one clone, its linked worktrees included, wrote their notes at the same time,
+  one of them could be lost without an error, and its commit had to be gated again.
 - **A re-attestation gives way to the remote's proof.** If a build machine gated a
   merge while your machine re-attested it, the two notes for that commit
   conflicted, and every later gate in your clone ended with exit code `4`. Your
