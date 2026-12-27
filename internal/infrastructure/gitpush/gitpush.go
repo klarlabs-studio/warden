@@ -120,11 +120,8 @@ func program(argv []string) string {
 	if len(argv) == 0 {
 		return ""
 	}
-	name := filepath.Base(argv[0])
-	if lower := strings.ToLower(name); strings.HasSuffix(lower, ".exe") { // Windows does not mind the case
-		return strings.TrimSuffix(lower, ".exe")
-	}
-	return name
+	// Windows and macOS start git as GIT too.
+	return strings.TrimSuffix(strings.ToLower(filepath.Base(argv[0])), ".exe")
 }
 
 func isGate(argv []string) bool {
