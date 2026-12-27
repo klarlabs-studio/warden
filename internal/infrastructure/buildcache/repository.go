@@ -75,7 +75,9 @@ func repositoryCaches(own string) ([]found, error) {
 	}
 	addOther := func(gitDir string, gone func(string) bool) {
 		dir := application.BuildCacheDir(gitDir)
-		if dir == own || isLink(dir) {
+		// A link is no cache, but can lie beside what is left of one. Then both
+		// go, and what the link leads to stays.
+		if dir == own || isLink(dir) && !isDir(removingPath(dir)) {
 			return
 		}
 		for _, parent := range []string{gitDir, filepath.Dir(dir)} {

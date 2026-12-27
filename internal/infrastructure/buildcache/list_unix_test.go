@@ -3,6 +3,7 @@
 package buildcache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -219,6 +220,69 @@ func TestAll_CleansOnlyInItsOwnRepository(t *testing.T) {
 		if !exists(t, theirs) {
 			t.Errorf("%s: a cache outside was removed", swapped)
 		}
+	}
+}
+
+// linkedCache puts a link to a cache elsewhere where the cache of worktree a
+// would be, and beside it 1 KiB that an interrupted deletion left.
+func linkedCache(t *testing.T, r *repo) (link, target string) {
+	t.Helper()
+	target = fill(t, application.BuildCacheDir(t.TempDir()), 4<<10)
+	link = r.worktree("a")
+	fill(t, removingPath(link), 1<<10)
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	return link, target
+}
+
+// A link beside it does not hide what an interrupted deletion left.
+func TestAll_FindsTheLeftoverBesideALink(t *testing.T) {
+	r := newRepo(t)
+	link, _ := linkedCache(t, r)
+	main := application.BuildCacheDir(r.common)
+	own, err := os.Lstat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caches, err := List(main); err != nil || len(caches) != 1 || caches[0].Size != 1<<10+own.Size() {
+		t.Errorf("listed %+v, %v; want the size of the leftover and of the link, not of its target", caches, err)
+	}
+	listed, err := All(main)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("listed %v, %v; want one", listed, err)
+	}
+	if ev, err := listed[0].Clean(); err != nil || !ev.Removed || exists(t, removingPath(link)) {
+		t.Errorf("%+v, %v; want the leftover removed", ev, err)
+	}
+}
+
+// Of the link itself no more than the link is touched.
+func TestAll_LeavesTheTargetOfALink(t *testing.T) {
+	for name, remove := range map[string]func(r *repo) error{
+		"clean": func(r *repo) error {
+			listed, err := All(application.BuildCacheDir(r.common))
+			for _, l := range listed {
+				_, one := l.Clean()
+				err = errors.Join(err, one)
+			}
+			return err
+		},
+		"trim": func(r *repo) error { return r.trim(application.BuildCacheDir(r.common), "1") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			link, target := linkedCache(t, r)
+			if err := remove(r); err != nil {
+				t.Fatal(err)
+			}
+			if exists(t, removingPath(link)) {
+				t.Error("the leftover is still there")
+			}
+			if size, err := Size(target); err != nil || size != 4<<10 {
+				t.Errorf("the target has %d bytes, %v; want all of them", size, err)
+			}
+		})
 	}
 }
 
