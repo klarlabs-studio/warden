@@ -13,10 +13,11 @@ import (
 // incrementalBuild stands for a compiler with an incremental cache: it
 // rebuilds only when the source is newer than the output, by file time, which
 // is the rule cargo follows. The "tests" then judge the output, not the source.
+// It asks find, because the -nt of macOS's sh sees whole seconds only.
 const incrementalBuild = `#!/bin/sh
 out="${CARGO_TARGET_DIR:-target}/answer"
 mkdir -p "$(dirname "$out")"
-if [ ! -f "$out" ] || [ answer.txt -nt "$out" ]; then cp answer.txt "$out"; fi
+if [ ! -f "$out" ] || [ -n "$(find answer.txt -newer "$out")" ]; then cp answer.txt "$out"; fi
 echo "judged $(cat "$out") for source $(cat answer.txt)"
 [ "$(cat "$out")" = 42 ]
 `
@@ -114,7 +115,8 @@ func TestE2E_GateJudgesItsOwnBuildAfterAWaitInTheQueue(t *testing.T) {
 	}
 	h := buildCacheRepo(t, "true;")
 
-	wait := gateOf(t, h, "WARDEN_CONFIG_DIR="+conf)
+	// This suite can itself run in a gate's step, where warden does not queue.
+	wait := gateOf(t, h, "WARDEN_CONFIG_DIR="+conf, "WARDEN_HOOK=")
 	waitForFile(t, started)
 	if out, code := h.warden("run", "pre-commit"); code != 0 {
 		t.Fatalf("the staged content is good, its run exited %d:\n%s", code, out)
