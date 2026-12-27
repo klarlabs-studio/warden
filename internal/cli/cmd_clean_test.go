@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -221,10 +222,110 @@ func TestBuildCacheLine_SharedBound(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	line := buildCacheLine(application.BuildCacheDir(gitDir), func(string) string { return "" })
-	if !strings.Contains(line, "5.0 GiB bound, which 1 other build cache(s) of this repository share") {
+	other := filepath.Join(application.BuildCacheDir(filepath.Join(gitDir, "worktrees", "a")), "f")
+	if err := os.WriteFile(other, make([]byte, 2048), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bound := range []string{"", "0", "huge"} {
+		line := buildCacheLine(application.BuildCacheDir(gitDir), func(string) string { return bound })
+		if !strings.HasPrefix(line, "0 B") || !strings.Contains(line, "all build caches of this repository: 2.0 KiB in 2") {
+			t.Errorf("bound %q: line %q does not give the total", bound, line)
+		}
+	}
+	if line := buildCacheLine(application.BuildCacheDir(gitDir), func(string) string { return "" }); !strings.Contains(line, "5.0 GiB bound for all of this repository") {
 		t.Errorf("line %q does not say that the bound is shared", line)
 	}
+}
+
+// #584: --all covers every worktree, also from within another one.
+func TestCmdClean_All(t *testing.T) {
+	// setup is a repository with a cache in its own checkout and in two linked
+	// worktrees; the folder of the second one is gone.
+	setup := func(t *testing.T) (own string, linked []string) {
+		own = repoBuildCache(t, 1024)
+		for i, name := range []string{"one", "gone"} {
+			folder := filepath.Join(t.TempDir(), name)
+			if out, err := exec.Command("git", "worktree", "add", "-q", "--detach", folder).CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			dir := filepath.Join(filepath.Dir(filepath.Dir(own)), "worktrees", name, "warden", "build-cache")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "f"), make([]byte, 2048*(i+1)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			linked = append(linked, dir)
+			if name == "gone" {
+				if err := os.RemoveAll(folder); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return own, linked
+	}
+	there := func(dir string) bool { _, err := os.Stat(dir); return err == nil }
+
+	t.Run("the dry run lists and removes nothing", func(t *testing.T) {
+		own, linked := setup(t)
+		code, out, errb := run("clean", "--all", "--dry-run")
+		if code != 0 || errb != "" {
+			t.Fatalf("code=%d err=%q", code, errb)
+		}
+		for _, want := range []string{"1.0 KiB", "2.0 KiB", "4.0 KiB", "gone (this folder is gone)", "last use unknown", "would remove 3 build cache(s), 7.0 KiB"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("no %q in\n%s", want, out)
+			}
+		}
+		if !there(own) || !there(linked[0]) || !there(linked[1]) {
+			t.Error("the dry run removed a cache")
+		}
+	})
+	t.Run("removes all, finishes an interrupted deletion, then finds none", func(t *testing.T) {
+		own, linked := setup(t)
+		if err := os.Rename(linked[0], linked[0]+".removing"); err != nil {
+			t.Fatal(err)
+		}
+		code, out, errb := run("clean", "--all")
+		if code != 0 || errb != "" || !strings.Contains(out, "removed 3 of 3 build cache(s) of this repository, 7.0 KiB") {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errb)
+		}
+		if there(own) || there(linked[0]) || there(linked[0]+".removing") || there(linked[1]) {
+			t.Error("a cache is still there")
+		}
+		if code, out, _ := run("clean", "--all"); code != 0 || !strings.Contains(out, "no build cache") {
+			t.Errorf("again: code=%d out=%q", code, out)
+		}
+	})
+	t.Run("one in use stays, the rest goes", func(t *testing.T) {
+		own, linked := setup(t)
+		held, _, err := buildcache.Hold(linked[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+		code, out, errb := run("clean", "--all")
+		if code != exitContention || !strings.Contains(errb, "in use") || !strings.Contains(out, "removed 2 of 3") {
+			t.Fatalf("code=%d out=%q err=%q", code, out, errb)
+		}
+		if there(own) || !there(linked[0]) || there(linked[1]) {
+			t.Error("the wrong caches are left")
+		}
+	})
+	t.Run("without --all only this one goes", func(t *testing.T) {
+		own, linked := setup(t)
+		if code, _, errb := run("clean"); code != 0 || there(own) || !there(linked[0]) || !there(linked[1]) {
+			t.Errorf("code=%d err=%q", code, errb)
+		}
+	})
+	t.Run("invocation", func(t *testing.T) {
+		repoBuildCache(t, 0)
+		for _, args := range [][]string{{"clean", "--dry-run"}, {"clean", "--all", "--dry-run", "--legacy-containers"}} {
+			if code, _, _ := run(args...); code != 2 {
+				t.Errorf("%v: code %d, want 2", args, code)
+			}
+		}
+	})
 }
 
 // #531: `warden clean` removes the kept output of failed steps.

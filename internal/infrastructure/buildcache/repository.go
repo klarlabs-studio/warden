@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"go.klarlabs.de/warden/internal/application"
@@ -75,17 +74,6 @@ func repositoryCaches(own string) []found {
 	return all
 }
 
-// Others counts the build caches that share the bound with the one at own.
-func Others(own string) int {
-	n := 0
-	for _, c := range repositoryCaches(own) {
-		if c.dir != filepath.Clean(own) && isDir(c.dir) {
-			n++
-		}
-	}
-	return n
-}
-
 // isDir reports whether path is a directory itself, not a link to one.
 func isDir(path string) bool {
 	info, err := os.Lstat(path)
@@ -104,15 +92,11 @@ func folderGone(gitDir string) bool {
 	if _, err := os.Lstat(filepath.Join(gitDir, "locked")); !errors.Is(err, fs.ErrNotExist) {
 		return false
 	}
-	content, err := os.ReadFile(filepath.Join(gitDir, "gitdir"))
-	dotGit := strings.TrimSpace(string(content))
-	if err != nil || dotGit == "" {
+	dotGit := dotGitOf(gitDir)
+	if dotGit == "" {
 		return false
 	}
-	if !filepath.IsAbs(dotGit) { // worktree.useRelativePaths
-		dotGit = filepath.Join(gitDir, dotGit)
-	}
-	_, err = os.Lstat(dotGit)
+	_, err := os.Lstat(dotGit)
 	return errors.Is(err, fs.ErrNotExist)
 }
 

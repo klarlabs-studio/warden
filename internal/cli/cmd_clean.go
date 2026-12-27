@@ -19,12 +19,15 @@ import (
 // engine.
 var removeLegacyContainers = steps.RemoveLegacyContainers
 
-// cmdClean handles `warden clean [--legacy-containers]`.
+// cmdClean handles `warden clean [--all [--dry-run]] [--legacy-containers]`.
 //
 // It removes the clone's build cache, which runs otherwise only remove once it
 // outgrows its bound, and the kept output of failed steps (#531). A cache a running gate or watcher is using is left
 // alone and the command exits with the lock-contention code, so a script can
 // tell "nothing to do" from "try again later".
+//
+// --all removes the build caches of all the repository's worktrees; the step
+// logs and the run history of the others stay. With --dry-run it lists them.
 //
 // --legacy-containers additionally removes stopped step containers left by
 // releases before v0.38.0. The automatic orphan sweep cannot attribute those
@@ -34,7 +37,13 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("clean", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	legacy := fs.Bool("legacy-containers", false, "also remove stopped, unlabeled warden-<nonce> containers left by releases before v0.38.0")
+	all := fs.Bool("all", false, "remove the build caches of every worktree of this repository, not only this one's")
+	dryRun := fs.Bool("dry-run", false, "with --all: list the build caches and remove nothing")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *dryRun && (!*all || *legacy) {
+		_, _ = fmt.Fprintln(stderr, "warden: --dry-run goes with --all alone")
 		return 2
 	}
 	if rejectExtraArgs(fs, stderr, "clean", "") {
@@ -48,7 +57,16 @@ func cmdClean(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	code := cleanBuildCache(dir, stdout, stderr)
+	if *dryRun {
+		listBuildCaches(dir, stdout)
+		return 0
+	}
+	var code int
+	if *all {
+		code = cleanAllBuildCaches(dir, stdout, stderr)
+	} else {
+		code = cleanBuildCache(dir, stdout, stderr)
+	}
 	gitDir, err := svc.GitDir()
 	if err != nil {
 		return fail(stderr, err)

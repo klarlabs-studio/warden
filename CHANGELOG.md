@@ -38,6 +38,10 @@ as they are.
   can take over the result of its pull request, and only the steps that depend on
   the commit run again. Off by default; the hook does not change.
 
+- **`warden clean --all` removes the build caches of every worktree of a repository**
+  (#584), and leaves one that a run is using. With `--dry-run` it lists them with
+  size, last use and worktree. `warden status` shows their total size.
+
 ### Changed
 
 - **A queue that cannot be used stops the push** (#577). If warden cannot use your

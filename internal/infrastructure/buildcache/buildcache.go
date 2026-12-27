@@ -155,15 +155,20 @@ type Eviction struct {
 	Busy bool
 }
 
-// Clean removes the cache at dir whatever its size. It returns ErrBusy, and
-// removes nothing, when another run holds the cache.
+// Clean removes the cache at dir whatever its size, and what an interrupted
+// deletion left of an earlier one. It returns ErrBusy, and removes nothing, when
+// another run holds the cache.
 func Clean(dir string) (Eviction, error) {
 	size, err := Size(dir)
 	if err != nil {
 		return Eviction{}, err
 	}
+	rest, _ := Size(removingPath(dir)) // only for the message
 	ev, err := removeExclusive(dir, nil)
-	ev.Size = size
+	ev.Size = size + rest
+	if err == nil && !ev.Busy && rest > 0 && !isDir(removingPath(dir)) {
+		ev.Removed = true
+	}
 	if err == nil && ev.Busy {
 		err = ErrBusy
 	}

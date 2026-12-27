@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -101,24 +102,36 @@ func cmdStatus(stdout, stderr io.Writer) int {
 // measuring .git by hand. Pure apart from reading dir, so the wording is
 // testable.
 func buildCacheLine(dir string, getenv func(string) string) string {
-	size, err := buildcache.Size(dir)
-	if err != nil {
-		return fmt.Sprintf("unreadable (%v) — %s", err, dir)
+	caches := buildcache.List(dir)
+	var own, total int64
+	for _, c := range caches {
+		mine := c.Dir == filepath.Clean(dir)
+		if mine && c.Err != nil {
+			return fmt.Sprintf("unreadable (%v) — %s", c.Err, dir)
+		}
+		if mine {
+			own = c.Size
+		}
+		total += c.Size
 	}
-	used := buildcache.FormatSize(size)
+	used, others := buildcache.FormatSize(own), ""
+	if len(caches) > 1 || total > own {
+		others = fmt.Sprintf("\n  all build caches of this repository: %s in %d; `warden clean --all` removes them, with --dry-run it lists them",
+			buildcache.FormatSize(total), len(caches))
+	}
 	bound, err := buildcache.BoundFrom(getenv)
 	switch {
 	case err != nil:
-		return fmt.Sprintf("%s, never trimmed: %v — %s", used, err, dir)
+		return fmt.Sprintf("%s, never trimmed: %v — %s%s", used, err, dir, others)
 	case bound == 0:
-		return fmt.Sprintf("%s, unbounded (%s=0) — %s\n  `warden clean` removes it", used, buildcache.EnvMax, dir)
+		return fmt.Sprintf("%s, unbounded (%s=0) — %s\n  `warden clean` removes it%s", used, buildcache.EnvMax, dir, others)
 	default:
 		shared := ""
-		if n := buildcache.Others(dir); n > 0 {
-			shared = fmt.Sprintf(", which %d other build cache(s) of this repository share", n)
+		if others != "" {
+			shared = " for all of this repository"
 		}
-		return fmt.Sprintf("%s of a %s bound%s (%s overrides) — %s\n  over the bound, a gate removes the least recently used; `warden clean` removes this one now",
-			used, buildcache.FormatSize(bound), shared, buildcache.EnvMax, dir)
+		return fmt.Sprintf("%s of a %s bound%s (%s overrides) — %s\n  over the bound, a gate removes the least recently used; `warden clean` removes this one now%s",
+			used, buildcache.FormatSize(bound), shared, buildcache.EnvMax, dir, others)
 	}
 }
 
