@@ -206,7 +206,7 @@ func TestRunnerCommand_IsOnePathOutsideTheClone(t *testing.T) {
 		}
 	}
 	gone := filepath.Join(t.TempDir(), "gone")
-	clone := func() ([]string, error) { return []string{repo, gone, other}, nil }
+	clone := []string{repo, gone, other}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	for name, tc := range map[string]struct {
 		program string
@@ -236,7 +236,7 @@ func TestRunnerCommand_IsOnePathOutsideTheClone(t *testing.T) {
 		"an empty one":            {program: mine, clone: func() ([]string, error) { return nil, nil }, want: ErrRunnerWorktrees},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := RunnerCommand{Program: tc.program, Clone: clone}
+			c := RunnerCommand{Program: tc.program, Clone: func() ([]string, error) { return clone, nil }}
 			if tc.clone != nil {
 				c.Clone = tc.clone
 			}
