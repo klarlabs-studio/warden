@@ -62,11 +62,11 @@ func TestCmdClean_BuildCache(t *testing.T) {
 	})
 	t.Run("a busy cache is kept and exits with the contention code", func(t *testing.T) {
 		dir := repoBuildCache(t, 2048)
-		release, _, err := buildcache.Hold(dir)
+		held, _, err := buildcache.Hold(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
+		defer held.Release()
 		code, out, errb := run("clean")
 		if code != exitContention || !strings.Contains(errb, "in use") || out != "" {
 			t.Fatalf("clean: code=%d out=%q err=%q", code, out, errb)
@@ -153,11 +153,11 @@ func TestCmdClean_LegacyContainers(t *testing.T) {
 	}
 	t.Run("a busy cache keeps its exit code", func(t *testing.T) {
 		dir := repoBuildCache(t, 10)
-		release, _, err := buildcache.Hold(dir)
+		held, _, err := buildcache.Hold(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
+		defer held.Release()
 		stubLegacy(t, []steps.LegacyContainerResult{{Engine: "docker", Failed: []string{"warden-b"}}})
 		if code, _, _ := run("clean", "--legacy-containers"); code != exitContention {
 			t.Errorf("code = %d, want %d", code, exitContention)
@@ -237,12 +237,12 @@ func TestCmdClean_StepLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release, _, err := buildcache.Hold(cacheDir)
+	held, _, err := buildcache.Hold(cacheDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	code, _, errb := run("clean")
-	release()
+	held.Release()
 	if code != exitContention || !strings.Contains(errb, "step logs") || !strings.Contains(errb, "in use") {
 		t.Fatalf("busy clean: code=%d err=%q", code, errb)
 	}

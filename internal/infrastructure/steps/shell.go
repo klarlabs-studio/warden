@@ -372,6 +372,7 @@ func (s ShellStep) runInObserved(ctx context.Context, sc application.StepContext
 			cmd := exec.CommandContext(ctx, "sh", "-c", command)
 			cmd.Dir = dir
 			cmd.Env = stepEnv(sc)
+			inheritCacheHold(cmd, sc)
 			proc.Isolate(cmd)
 			out, err = runCaptured(cmd, sc)
 		}

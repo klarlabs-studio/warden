@@ -59,6 +59,8 @@ type heldBuildCache struct {
 	dir string
 	// notice says why the run builds cold; empty when there is nothing to say.
 	notice string
+	// lock is what the steps get as StepContext.BuildCacheLock.
+	lock *os.File
 	// end lets the cache go; nil when nothing is held.
 	end func()
 }
@@ -101,14 +103,14 @@ func (r *Runner) holdBuildCache(resolved domain.ResolvedPolicy) *heldBuildCache 
 	if r.BuildCache == nil || dir == "" {
 		return &heldBuildCache{dir: dir}
 	}
-	release, busy, err := r.BuildCache.Hold(dir)
+	hold, busy, err := r.BuildCache.Hold(dir)
 	if busy {
 		return &heldBuildCache{notice: missedCacheNotice(dir)}
 	}
 	if err != nil {
 		return &heldBuildCache{}
 	}
-	return &heldBuildCache{dir: dir, end: release}
+	return &heldBuildCache{dir: dir, lock: hold.Lock(), end: hold.Release}
 }
 
 // buildCacheBusy is what a run says when another one has the build cache.

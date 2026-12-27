@@ -7,6 +7,7 @@ package application
 import (
 	"context"
 	"errors"
+	"os"
 	"sync/atomic"
 	"time"
 
@@ -100,6 +101,10 @@ type StepContext struct {
 	// cold rebuild. Empty disables the redirection entirely — it is an
 	// optimization, and a step must behave identically without it.
 	BuildCacheDir string
+	// BuildCacheLock is the open file that carries the run's hold on
+	// BuildCacheDir. A step gives it to the command it points at that
+	// directory (see BuildCacheHold). Nil when there is nothing to give.
+	BuildCacheLock *os.File
 	// FailureLogs keeps the complete output of a failed step for this run
 	// (#531). Nil keeps none: under --attest-only, or when the clone's git
 	// dir is unknown. What it keeps is never published: only its path is

@@ -124,11 +124,11 @@ func TestTrim(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), tt.size)
 			if tt.busy {
-				release, _, err := Hold(dir)
+				held, _, err := Hold(dir)
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer release()
+				defer held.Release()
 			}
 			ev, err := Trim(dir, tt.bound)
 			if err != nil {
@@ -151,11 +151,11 @@ func TestTrim(t *testing.T) {
 // longer protects the cache: a hold that leaked would leave it unbounded.
 func TestTrim_AfterReleaseEvicts(t *testing.T) {
 	dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), 2048)
-	release, _, err := Hold(dir)
+	held, _, err := Hold(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	release()
+	held.Release()
 	ev, err := Trim(dir, 1024)
 	if err != nil || !ev.Removed {
 		t.Fatalf("Trim after release = %+v, %v; want removed", ev, err)
@@ -166,14 +166,14 @@ func TestTrim_AfterReleaseEvicts(t *testing.T) {
 // lock keeps a run out too.
 func TestHold(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "build-cache")
-	release, busy, err := Hold(dir)
+	held, busy, err := Hold(dir)
 	if err != nil || busy {
 		t.Fatalf("first hold: busy=%v, %v", busy, err)
 	}
 	if second, busy, err := Hold(dir); err != nil || !busy || second != nil {
 		t.Fatalf("second hold: release given=%v busy=%v, %v; want busy", second != nil, busy, err)
 	}
-	release()
+	held.Release()
 
 	older, err := os.OpenFile(LockPath(dir), os.O_RDWR, 0o600)
 	if err != nil {
@@ -186,11 +186,11 @@ func TestHold(t *testing.T) {
 		t.Fatalf("hold beside an older warden: busy=%v, %v; want busy", busy, err)
 	}
 	_ = older.Close()
-	release, busy, err = Hold(dir)
+	held, busy, err = Hold(dir)
 	if err != nil || busy {
 		t.Fatalf("hold after everyone left: busy=%v, %v", busy, err)
 	}
-	release()
+	held.Release()
 }
 
 func TestClean(t *testing.T) {
@@ -212,11 +212,11 @@ func TestClean(t *testing.T) {
 	})
 	t.Run("a busy cache is refused and kept", func(t *testing.T) {
 		dir := fill(t, filepath.Join(t.TempDir(), "build-cache"), 10)
-		release, _, err := Hold(dir)
+		held, _, err := Hold(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer release()
+		defer held.Release()
 		ev, err := Clean(dir)
 		if !errors.Is(err, ErrBusy) || ev.Removed {
 			t.Fatalf("Clean = %+v, %v; want ErrBusy", ev, err)
@@ -282,11 +282,11 @@ func TestManagerTrim(t *testing.T) {
 			}
 		})
 	}
-	release, _, err := Manager{}.Hold(t.TempDir())
+	held, _, err := Manager{}.Hold(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	release()
+	held.Release()
 }
 
 func TestFormatSize(t *testing.T) {

@@ -25,13 +25,18 @@ type fakeBuildCache struct {
 	events []string
 }
 
-func (c *fakeBuildCache) Hold(dir string) (func(), bool, error) {
+func (c *fakeBuildCache) Hold(dir string) (BuildCacheHold, bool, error) {
 	if c.holdErr != nil || c.busy {
 		return nil, c.busy, c.holdErr
 	}
 	c.events = append(c.events, "hold:"+dir)
-	return func() { c.events = append(c.events, "release") }, false, nil
+	return fakeHold{c}, false, nil
 }
+
+type fakeHold struct{ cache *fakeBuildCache }
+
+func (h fakeHold) Release()       { h.cache.events = append(h.cache.events, "release") }
+func (h fakeHold) Lock() *os.File { return nil }
 
 // seedingGit records in the cache's events when the run makes its worktree.
 type seedingGit struct {

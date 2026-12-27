@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"os"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -299,6 +300,16 @@ type DepDriftDetector interface {
 	DetectDepDrift(worktreeDir, rev string) []domain.DepDrift
 }
 
+// BuildCacheHold is one run's hold on the build cache.
+type BuildCacheHold interface {
+	// Release ends the hold, whoever else has Lock open.
+	Release()
+	// Lock is the open file that carries the hold, for the processes that
+	// write the cache to inherit: if warden is killed, the hold then lasts as
+	// long as they do. Nil when there is no such file.
+	Lock() *os.File
+}
+
 // BuildCache guards and bounds the per-clone build cache (see BuildCacheDir).
 //
 // Runs of one clone use the cache one after the other, never at once: they
@@ -311,9 +322,9 @@ type DepDriftDetector interface {
 // verdict.
 type BuildCache interface {
 	// Hold takes the cache at dir for one run alone, without waiting. busy
-	// reports that another run or a removal has it; release is nil unless the
+	// reports that another run or a removal has it; hold is nil unless the
 	// cache was taken.
-	Hold(dir string) (release func(), busy bool, err error)
+	Hold(dir string) (hold BuildCacheHold, busy bool, err error)
 	// Trim measures the cache at dir and removes it when it exceeds the bound,
 	// unless another run holds it. The error is informational only.
 	Trim(dir string) error

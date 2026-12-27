@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/infrastructure/filelock"
 )
 
@@ -234,11 +235,25 @@ func Exclusive(dir string, fn func() error) (busy bool, err error) {
 	return false, fn()
 }
 
-// Hold takes the cache at dir for one run alone, without waiting, and returns
-// the function that ends the hold. busy means that another run or a removal
-// has the cache. An older warden holds the same lock shared, which counts as
-// busy too.
-func Hold(dir string) (release func(), busy bool, err error) {
+// Held is a hold on the cache, taken with Hold.
+type Held struct{ lock *os.File }
+
+// Release ends the hold at once, even while a process that inherited Lock is
+// still there: a step may leave a helper running that no longer builds.
+func (h *Held) Release() {
+	_ = filelock.Unlock(h.lock)
+	_ = h.lock.Close()
+}
+
+// Lock is the open lock file. A child that inherits it on Unix keeps the hold
+// if this process dies without releasing it.
+func (h *Held) Lock() *os.File { return h.lock }
+
+// Hold takes the cache at dir for one run alone, without waiting. busy means
+// that another run or a removal has the cache; held is nil unless the cache
+// was taken. An older warden holds the same lock shared, which counts as busy
+// too.
+func Hold(dir string) (held *Held, busy bool, err error) {
 	f, err := openLock(dir)
 	if err != nil {
 		return nil, false, err
@@ -248,10 +263,7 @@ func Hold(dir string) (release func(), busy bool, err error) {
 		_ = f.Close()
 		return nil, err == nil, err
 	}
-	return func() {
-		_ = filelock.Unlock(f)
-		_ = f.Close()
-	}, false, nil
+	return &Held{lock: f}, false, nil
 }
 
 // LockPath is the lock file guarding the cache at dir. It sits BESIDE the
@@ -304,7 +316,13 @@ type Manager struct {
 }
 
 // Hold implements application.BuildCache.
-func (Manager) Hold(dir string) (release func(), busy bool, err error) { return Hold(dir) }
+func (Manager) Hold(dir string) (hold application.BuildCacheHold, busy bool, err error) {
+	held, busy, err := Hold(dir)
+	if held == nil { // never a nil *Held inside a non-nil interface
+		return nil, busy, err
+	}
+	return held, busy, err
+}
 
 // Trim implements application.BuildCache. A bound that cannot be read
 // evicts nothing.

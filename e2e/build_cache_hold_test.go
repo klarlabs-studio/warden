@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -141,5 +142,62 @@ func TestE2E_BuildCacheStaysWarmBetweenRuns(t *testing.T) {
 	}
 	if out, code := gateOf(t, h)(); code != 1 {
 		t.Fatalf("the gate after a finished hook run exited %d, want 1:\n%s", code, out)
+	}
+}
+
+// TestE2E_GateJudgesItsOwnBuildAfterAKilledRun: a hook run is killed so hard
+// that it cannot stop its build, which goes on and writes its output while the
+// next gate is under way.
+func TestE2E_GateJudgesItsOwnBuildAfterAKilledRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows child cannot keep its parent's file lock")
+	}
+	sync := t.TempDir()
+	at := func(name string) string { return filepath.Join(sync, name) }
+	touch := func(name string) {
+		if err := os.WriteFile(at(name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := buildCacheRepo(t, "touch '"+at("gate")+"'; until [ -f '"+at("gate-go")+"' ]; do sleep 0.05; done;")
+	// The hook run's build has read its source when warden is killed. It runs
+	// as a child of the step's shell, as a compiler does.
+	h.write("slow.sh", `read answer < answer.txt
+touch '`+at("hook")+`'
+until [ -f '`+at("hook-go")+`' ]; do sleep 0.05; done
+echo "$answer" > "$CARGO_TARGET_DIR/answer"
+touch '`+at("hook-done")+`'
+`)
+	config, err := os.ReadFile(filepath.Join(h.dir, ".warden.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(".warden.yaml", strings.Replace(string(config), "sh build.sh", "[ $WARDEN_HOOK = pre_push ] || sh slow.sh; sh build.sh", 1))
+	h.git("add", "slow.sh", ".warden.yaml")
+
+	hook := exec.Command(wardenBin, "run", "pre-commit")
+	hook.Dir = h.dir
+	if err := hook.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { touch("hook-go") }) // never leave the build behind
+	waitForFile(t, at("hook"))
+	if err := hook.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = hook.Wait()
+
+	wait := gateOf(t, h)
+	waitForFile(t, at("gate"))
+	touch("hook-go")
+	waitForFile(t, at("hook-done"))
+	touch("gate-go")
+	if out, code := wait(); code != 1 {
+		t.Fatalf("the gate of a commit that fails its checks exited %d, want 1:\n%s", code, out)
+	}
+
+	// The build has ended, and the cache is free again.
+	if out, code := gateOf(t, h)(); code != 1 || strings.Contains(out, "builds without it") {
+		t.Fatalf("the gate after the build ended exited %d, want 1 and the cache:\n%s", code, out)
 	}
 }

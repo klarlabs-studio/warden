@@ -590,7 +590,7 @@ func (r *Runner) runPreCommit(ctx context.Context, resolved domain.ResolvedPolic
 	}
 	defer func() { _ = wt.Remove() }()
 
-	sc := r.withStream(StepContext{Hook: domain.PreCommit, BuildCacheDir: cache.dir, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote})
+	sc := r.withStream(StepContext{Hook: domain.PreCommit, BuildCacheDir: cache.dir, BuildCacheLock: cache.lock, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote})
 	run = r.newRun(domain.PreCommit, resolved, branch)
 	cache.warn(run)
 
@@ -670,7 +670,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	}
 	defer func() { _ = wt.Remove() }()
 
-	sc := r.withStream(StepContext{Hook: domain.PrePush, BuildCacheDir: cache.dir, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote, PRBase: cfg.PR.Base, AttestOnly: r.Settings.AttestOnly})
+	sc := r.withStream(StepContext{Hook: domain.PrePush, BuildCacheDir: cache.dir, BuildCacheLock: cache.lock, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote, PRBase: cfg.PR.Base, AttestOnly: r.Settings.AttestOnly})
 	run = r.newRun(domain.PrePush, resolved, branch)
 	cache.warn(run)
 	if err := r.preflightAuthorship(resolved, branch, seedTip, cfg, wt.Dir()); err != nil {
