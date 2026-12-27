@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"gopkg.in/yaml.v3"
 )
@@ -55,7 +56,8 @@ type Settings struct {
 func Load(dir string) (Settings, error) {
 	path := filepath.Join(dir, FileName)
 	fi, err := os.Lstat(path)
-	if errors.Is(err, fs.ErrNotExist) {
+	// ENOTDIR: a part of dir is a file, so there is no config.yaml either.
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return Settings{}, nil
 	}
 	if err != nil {

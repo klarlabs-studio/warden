@@ -69,6 +69,12 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("WARDEN_CONFIG_DIR", filepath.Join(dir, "config")); err != nil {
 		panic(err)
 	}
+	// In a gate's step this is set, and warden then takes itself for a run
+	// inside a gate: no queue, no user settings. CI runs the suite without it,
+	// and so does the gate now, or it passes what CI refuses.
+	if err := os.Unsetenv("WARDEN_HOOK"); err != nil {
+		panic(err)
+	}
 	testenv.NameDefaultBranch()
 	code := m.Run()
 	_ = os.RemoveAll(dir) // os.Exit skips defers, so clean up explicitly

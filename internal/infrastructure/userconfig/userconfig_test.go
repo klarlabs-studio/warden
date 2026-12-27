@@ -199,3 +199,17 @@ func TestLoad_PrefixCancelExits(t *testing.T) {
 		})
 	}
 }
+
+// A directory that cannot exist, since a part of its path is a file, holds no
+// config.yaml. There is no queue to lose, so nothing may stop.
+func TestLoad_ADirectoryThatCannotExistHasNoSettings(t *testing.T) {
+	file := filepath.Join(userDir(t), "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{file, filepath.Join(file, "below")} {
+		if s, err := Load(dir); err != nil || len(s.PrePushPrefix) != 0 {
+			t.Errorf("%s: %+v, %v; want no settings and no error", dir, s, err)
+		}
+	}
+}
