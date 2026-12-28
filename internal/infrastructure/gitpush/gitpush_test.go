@@ -58,11 +58,11 @@ func TestParse(t *testing.T) {
 		"/usr/bin/Git push -n":                        {true, true},
 		"Git-Push -n":                                 {true, true},
 	} {
-		if push, dry := parse(strings.Fields(line)); push != want.push || dry != want.dry {
+		if push, dry, _ := parse(strings.Fields(line)); push != want.push || dry != want.dry {
 			t.Errorf("%s: push %v, dry %v; want %v, %v", line, push, dry, want.push, want.dry)
 		}
 	}
-	if push, _ := parse(nil); push {
+	if push, _, _ := parse(nil); push {
 		t.Error("an empty command line is no push")
 	}
 }
@@ -191,5 +191,30 @@ func TestGone(t *testing.T) {
 	var none *Push
 	if err := none.Check(); err != nil {
 		t.Errorf("without a push nothing is gone: %v", err)
+	}
+}
+
+func TestParse_Repository(t *testing.T) {
+	for line, want := range map[string]string{
+		"git push":                             "",
+		"git push -u origin feat":              "origin",
+		"git push --force-with-lease pub":      "pub",
+		"git push -o x pub main":               "pub",
+		"git push --push-option x pub":         "pub",
+		"git push -ox pub":                     "pub",
+		"git push --repo=backup":               "backup",
+		"git push --repo backup --tags":        "backup",
+		"git push --repo=backup pub":           "pub",
+		"git push --repo=backup --no-repo":     "",
+		"git push --recurse-submodules no pub": "pub",
+		"git push --receive-pack x pub":        "pub",
+		"git push -- pub main":                 "pub",
+		"git push pub -- main":                 "pub",
+		"git push --no-verify ../p.git main":   "../p.git",
+		"git -C push push pub":                 "pub",
+	} {
+		if _, _, got := parse(strings.Fields(line)); got != want {
+			t.Errorf("%s: %q, want %q", line, got, want)
+		}
 	}
 }

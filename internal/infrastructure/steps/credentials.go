@@ -1,11 +1,14 @@
 package steps
 
 import (
-	"bufio"
+	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.klarlabs.de/warden/internal/application"
@@ -50,6 +53,9 @@ type credentialPattern struct {
 	// name is what the developer is told they are about to publish.
 	name string
 	re   *regexp.Regexp
+	// starts are fixed texts, one of which every match contains. Looking for
+	// them first makes the search many times faster.
+	starts []string
 }
 
 // credentialPatterns are keyed on issuer-assigned prefixes and fixed headers,
@@ -58,16 +64,16 @@ type credentialPattern struct {
 var credentialPatterns = []credentialPattern{
 	// GitHub's token formats, all prefix-tagged since 2021 precisely so they can
 	// be recognized. This is the one the .npmrc trap produces.
-	{"github-token", "GitHub token", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36,}`)},
-	{"github-pat", "GitHub fine-grained token", regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{60,}`)},
-	{"aws-access-key-id", "AWS access key id", regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)},
-	{"slack-token", "Slack token", regexp.MustCompile(`\bxox[abprs]-[0-9A-Za-z-]{10,}`)},
-	{"anthropic-api-key", "Anthropic API key", regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`)},
-	{"openai-api-key", "OpenAI API key", regexp.MustCompile(`\bsk-(?:proj-)?[A-Za-z0-9]{32,}`)},
-	{"google-api-key", "Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`)},
-	{"stripe-secret-key", "Stripe secret key", regexp.MustCompile(`\b[rs]k_live_[0-9A-Za-z]{16,}`)},
-	{"npm-token", "npm access token", regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}\b`)},
-	{"private-key", "private key", regexp.MustCompile(`-{5}BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-{5}`)},
+	{"github-token", "GitHub token", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36,}`), []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"}},
+	{"github-pat", "GitHub fine-grained token", regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{60,}`), []string{"github_pat_"}},
+	{"aws-access-key-id", "AWS access key id", regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), []string{"AKIA", "ASIA"}},
+	{"slack-token", "Slack token", regexp.MustCompile(`\bxox[abprs]-[0-9A-Za-z-]{10,}`), []string{"xox"}},
+	{"anthropic-api-key", "Anthropic API key", regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`), []string{"sk-ant-"}},
+	{"openai-api-key", "OpenAI API key", regexp.MustCompile(`\bsk-(?:proj-)?[A-Za-z0-9]{32,}`), []string{"sk-"}},
+	{"google-api-key", "Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`), []string{"AIza"}},
+	{"stripe-secret-key", "Stripe secret key", regexp.MustCompile(`\b[rs]k_live_[0-9A-Za-z]{16,}`), []string{"k_live_"}},
+	{"npm-token", "npm access token", regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}\b`), []string{"npm_"}},
+	{"private-key", "private key", regexp.MustCompile(`-{5}BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-{5}`), []string{"PRIVATE KEY-----"}},
 }
 
 // interpolationRe matches the ways a config file legitimately spells "the
@@ -88,95 +94,216 @@ var dummyRe = regexp.MustCompile(`(?i)example|placeholder|redacted|changeme|xxxx
 // vendored blob, and reading it wholesale would cost more than it can find.
 const maxScanBytes = 1 << 20 // 1 MiB
 
-// maxLineBytes caps a single line, so a minified bundle on one enormous line
-// cannot exhaust memory.
-const maxLineBytes = 64 << 10
-
-func (s CredentialsStep) Run(_ context.Context, sc application.StepContext) (domain.StepResult, error) {
-	var findings []domain.Finding
+// Run reads the changed files as they are now and, at pre-push, what each new
+// commit adds: a secret a later commit removed again leaves with the push too.
+func (s CredentialsStep) Run(ctx context.Context, sc application.StepContext) (domain.StepResult, error) {
+	res := domain.StepResult{Step: domain.StepCredentials, Status: domain.StepPass, Summary: "credentials: no secrets in the changed files"}
+	var pushed pushSecrets
+	if sc.Hook == domain.PrePush {
+		var err error
+		if pushed, err = secretsOfPush(ctx, sc); err != nil {
+			res.Status, res.Summary = domain.StepFail, "credentials: the commits of this push could not be read"
+			res.Findings = []domain.Finding{{
+				Severity: domain.SeverityHigh, Rule: "credentials/unread-commits",
+				Message: "the new commits of this push could not be read, so nothing says that they hold no secret: " + err.Error(),
+			}}
+			return res, nil
+		}
+		res.Summary += " and commits"
+		res.Findings = pushed.findings
+	}
+	unread := pushed.unread
 	for _, rel := range sc.Diff.Paths {
-		findings = append(findings, scanFile(sc.WorktreeDir, rel)...)
+		found, tooLarge := scanFile(sc.WorktreeDir, rel)
+		if tooLarge && !slices.Contains(unread, rel) {
+			unread = append(unread, rel)
+		}
+		line := 0
+		for _, f := range found {
+			if f.line == line || pushed.reported[pushSecret{rel, f.text}] {
+				continue // one finding per line is enough to stop the push
+			}
+			line = f.line
+			res.Findings = append(res.Findings, f.finding(rel, "looks like a live "+f.kind()+". A tracked file must "+
+				"not carry a credential — move it to an environment variable (for npm: export "+
+				"NODE_AUTH_TOKEN, never `npm config set …_authToken`, which writes the token "+
+				"into .npmrc). If this is a false positive, drop `credentials` from steps in .warden.yaml.",
+				"A credential in a tracked file is readable by everyone with access to the repo "+
+					"the moment it is pushed, and stays in the history after it is deleted. Treat it "+
+					"as already compromised: rotate it at the issuer first, then remove it here."))
+		}
 	}
-	if len(findings) > 0 {
-		return domain.StepResult{
-			Step:     domain.StepCredentials,
-			Status:   domain.StepFail,
-			Findings: findings,
-			Summary:  "credentials: possible secret in a tracked file",
-		}, nil
+	if len(res.Findings) > 0 { // before the notes, which stop nothing
+		res.Status, res.Summary = domain.StepFail, "credentials: possible secret in a tracked file"
 	}
-	return domain.StepResult{
-		Step:    domain.StepCredentials,
-		Status:  domain.StepPass,
-		Summary: "credentials: no secrets in the changed files",
-	}, nil
+	if pushed.shallow > 0 {
+		res.Findings = append(res.Findings, note(fmt.Sprintf("credentials: this clone is shallow, so %d commit(s) at its edge were not read: "+
+			"without their parents nothing says what they added. They came from the remote. `git fetch --unshallow` completes the clone.", pushed.shallow)))
+	}
+	if pushed.elsewhere > 0 {
+		res.Findings = append(res.Findings, note(fmt.Sprintf("credentials: %d commit(s) were not read, because they are on a remote's default branch already.", pushed.elsewhere)))
+	}
+	if len(unread) > 0 {
+		res.Findings = append(res.Findings, note("credentials: not read, because over 1 MiB: "+firstFew(unread)))
+	}
+	return res, nil
 }
 
-// scanFile reports every credential-shaped string in one changed file. A file
-// that cannot be read — deleted by the change, renamed, unreadable, binary — is
-// silently skipped: this step's job is to catch a specific mistake, not to
-// second-guess the worktree, and an I/O error must never block a push.
-func scanFile(worktreeDir, rel string) []domain.Finding {
+// firstFew names the first paths and counts the rest.
+func firstFew(paths []string) string {
+	const named = 3
+	if len(paths) > named {
+		return fmt.Sprintf("%s and %d more", strings.Join(paths[:named], ", "), len(paths)-named)
+	}
+	return strings.Join(paths, ", ")
+}
+
+// secret is one credential-shaped text in a file.
+type secret struct {
+	pattern *credentialPattern
+	line    int
+	// text tells this secret from another of its kind; shown is the match.
+	text, shown string
+}
+
+// finding reports the secret. Deliberately NO Fix: every other remediation
+// warden offers is a command that resolves the finding; here the first correct
+// step is rotating the credential at its issuer, which warden cannot do and must
+// not appear to have done.
+func (f secret) finding(path, message, why string) domain.Finding {
+	return domain.Finding{Severity: domain.SeverityHigh, File: path, Line: f.line, Rule: "credentials/" + f.pattern.id, Message: message, Why: why}
+}
+
+// scanFile finds the secrets in one changed file. A file that cannot be read —
+// deleted by the change, renamed, unreadable — is silently skipped: this step's
+// job is to catch a specific mistake, not to second-guess the worktree, and an
+// I/O error must never block a push. So is everything that is not an ordinary
+// file, links included: a link can lead to any file of the user or to one that
+// never answers, a push sends only its text, and a changed file it leads to is
+// checked under its own path.
+func scanFile(worktreeDir, rel string) (found []secret, tooLarge bool) {
 	// A path from the diff is repo-relative and must stay inside the worktree;
 	// refuse anything that escapes rather than reading an arbitrary file.
 	full := filepath.Join(worktreeDir, filepath.Clean(rel))
 	if worktreeDir != "" && !strings.HasPrefix(full, filepath.Clean(worktreeDir)+string(os.PathSeparator)) {
-		return nil
+		return nil, false
 	}
-	info, err := os.Stat(full)
-	if err != nil || info.IsDir() || info.Size() > maxScanBytes {
-		return nil
+	info, err := lstatWithin(worktreeDir, filepath.Clean(rel))
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
+	}
+	if info.Size() > maxScanBytes {
+		return nil, true
 	}
 	f, err := os.Open(full)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer func() { _ = f.Close() }()
-
-	var findings []domain.Finding
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), maxLineBytes)
-	for line := 1; sc.Scan(); line++ {
-		text := sc.Text()
-		text = interpolationRe.ReplaceAllString(text, " ")
-		for _, p := range credentialPatterns {
-			m := p.re.FindString(text)
-			if m == "" || dummyRe.MatchString(m) {
-				continue
-			}
-			findings = append(findings, domain.Finding{
-				Severity: domain.SeverityHigh,
-				File:     rel,
-				Line:     line,
-				Rule:     "credentials/" + p.id,
-				Message: "looks like a live " + p.name + " (" + redact(m) + "). A tracked file must " +
-					"not carry a credential — move it to an environment variable (for npm: export " +
-					"NODE_AUTH_TOKEN, never `npm config set …_authToken`, which writes the token " +
-					"into .npmrc). If this is a false positive, drop `credentials` from steps in .warden.yaml.",
-				Why: "A credential in a tracked file is readable by everyone with access to the repo " +
-					"the moment it is pushed, and stays in the history after it is deleted. Treat it " +
-					"as already compromised: rotate it at the issuer first, then remove it here.",
-				// Deliberately NO Fix. Every other remediation warden offers is a
-				// command that resolves the finding; here the first correct step
-				// is rotating the credential at its issuer, which warden cannot
-				// do and must not appear to have done. Offering something like
-				// `git checkout -- <file>` would remove the evidence while
-				// leaving the secret valid — the worst of both outcomes.
-			})
-			// One finding per line is enough to stop the push; listing every
-			// pattern that matched the same string would only add noise.
-			break
-		}
+	content, tooLarge, err := readUpTo(f, maxScanBytes)
+	if err != nil || tooLarge {
+		return nil, tooLarge
 	}
-	return findings
+	return secretsIn(content), false
 }
 
-// redact shows just enough of a match to locate it in the file without
-// reprinting the secret into a terminal, a CI log, or warden's own run record.
-func redact(s string) string {
-	const keep = 7
-	if len(s) <= keep {
-		return "…"
+// lstatWithin describes rel in dir and follows no link on the way: the path of a
+// deleted file can lead through a link that took the place of its folder.
+func lstatWithin(dir, rel string) (os.FileInfo, error) {
+	for i := range len(rel) {
+		if !os.IsPathSeparator(rel[i]) || i == 0 {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(dir, rel[:i]))
+		if err != nil {
+			return nil, err
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%s is no folder", rel[:i])
+		}
 	}
-	return s[:keep] + "…"
+	return os.Lstat(filepath.Join(dir, rel))
+}
+
+// readUpTo reads r whole, or says that it holds more than limit. The size a file
+// reports is no bound: it can grow while it is read.
+func readUpTo(r io.Reader, limit int64) (content []byte, tooLarge bool, err error) {
+	content, err = io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, false, err
+	}
+	if int64(len(content)) > limit {
+		return nil, true, nil
+	}
+	return content, false, nil
+}
+
+// secretsIn finds every secret in content, in the order of its lines.
+func secretsIn(content []byte) []secret {
+	var found []secret
+	if len(patternsIn(content)) == 0 {
+		return nil
+	}
+	rest := content
+	for n := 1; len(rest) > 0; n++ {
+		line, after, _ := bytes.Cut(rest, []byte("\n"))
+		if patterns := patternsIn(line); len(patterns) > 0 {
+			text := interpolationRe.ReplaceAllString(string(line), " ")
+			for _, p := range patterns {
+				at := 0 // where the search for the next private key goes on
+				for _, m := range p.re.FindAllString(text, -1) {
+					if dummyRe.MatchString(m) {
+						continue
+					}
+					s := secret{pattern: p, line: n, text: m, shown: m}
+					if p.id == "private-key" {
+						// A line can hold several blocks, a certificate before the key.
+						if i := bytes.Index(rest[at:], []byte(m)); i >= 0 {
+							s.text = keyText(rest[at+i:])
+							at += i + len(m)
+						}
+					}
+					found = append(found, s)
+				}
+			}
+		}
+		rest = after
+	}
+	return found
+}
+
+// patternsIn are the patterns that content can match at all.
+func patternsIn(content []byte) []*credentialPattern {
+	var out []*credentialPattern
+	for i := range credentialPatterns {
+		p := &credentialPatterns[i]
+		if slices.ContainsFunc(p.starts, func(s string) bool { return bytes.Contains(content, []byte(s)) }) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// keyText tells one private key from another: the header alone, with which from
+// begins, is the same for all. It is the beginning of the key, up to its end.
+func keyText(from []byte) string {
+	const enough = 512
+	if i := bytes.Index(from, []byte("-----END ")); i >= 0 {
+		from = from[:i]
+	}
+	return string(from[:min(len(from), enough)])
+}
+
+// publicPrefixRe is what an issuer puts in front of every credential of a kind.
+// It says which kind it is and nothing about the value.
+var publicPrefixRe = regexp.MustCompile(`^(?:gh[pousr]_|github_pat_|AKIA|ASIA|xox[abprs]-|sk-ant-|sk-proj-|sk-|AIza|[rs]k_live_|npm_)`)
+
+// kind names a secret for people: what it is and its public prefix. No character
+// of the value is printed: the text goes to terminals, CI logs and warden's own
+// run record.
+func (f secret) kind() string {
+	if prefix := publicPrefixRe.FindString(f.shown); prefix != "" {
+		return f.pattern.name + " (" + prefix + "…)"
+	}
+	return f.pattern.name
 }

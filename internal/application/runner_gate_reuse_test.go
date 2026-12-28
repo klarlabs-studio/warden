@@ -66,6 +66,7 @@ func newReuseRig(t *testing.T) *reuseRig {
 	r.Signer = newFakeSigner(t)
 	// git's hook input names the tip: only a push git is making reuses.
 	r.Settings.ExpectedPushTip = "sha1"
+	r.Settings.PushTarget = r.Settings.Remote
 	// The CLI's default proof key, as every real pre-push sets it.
 	r.Settings.ProofKey = domain.ProofKeyCommit
 	r.GatePasses = rig.passes
@@ -206,6 +207,8 @@ func TestGateReuse_AnythingElseRunsTheGate(t *testing.T) {
 			rig.git.note.CommitSHA = "sha9"
 			rig.r.sign(&rig.git.note)
 		},
+		"a push nobody knows the target of":     func(_ *testing.T, rig *reuseRig) { rig.r.Settings.PushTarget = "" },
+		"a push to another remote":              func(_ *testing.T, rig *reuseRig) { rig.r.Settings.PushTarget = "public" },
 		"--attest-only":                         func(_ *testing.T, rig *reuseRig) { rig.r.Settings.AttestOnly = true },
 		"run by hand, without git's hook input": func(_ *testing.T, rig *reuseRig) { rig.r.Settings.ExpectedPushTip = "" },
 		"--proof-key tree":                      func(_ *testing.T, rig *reuseRig) { rig.r.Settings.ProofKey = domain.ProofKeyTree },

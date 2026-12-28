@@ -291,6 +291,9 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		svc.IgnoreRunnerSetting()
 	}
 	svc.SetPushTarget(pushTargetBranch, pushTargetTip)
+	if push != nil {
+		svc.SetPushRepository(pushTargetBranch, push.Repository)
+	}
 	if existing != nil && hook == domain.PrePush {
 		existing.repo = svc.Repo()
 		svc.SetBeforePush(existing.beforePush)
@@ -518,6 +521,10 @@ func runWithTUI(ctx context.Context, hook domain.Hook, opts runOptions, push *gi
 	dry := push != nil && push.DryRun
 	svc.SetDryRun(dry)
 	svc.SetStillWanted(push.Check)
+	if push != nil {
+		branch, _ := svc.Repo().CurrentBranch()
+		svc.SetPushRepository(branch, push.Repository)
+	}
 	if opts.proofKeyGiven {
 		svc.IgnoreRunnerSetting()
 	}

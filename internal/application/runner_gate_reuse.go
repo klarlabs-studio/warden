@@ -46,6 +46,16 @@ func (r *Runner) gateReuseAllowed() bool {
 		(s.ProofKey == "" || s.ProofKey == domain.ProofKeyCommit) && s.RunnerID == ""
 }
 
+// pushTarget is the remote a pass is for. What credentials finds depends on it,
+// so a pass for one remote is none for another. A gate without git's push names
+// warden's own: it judged for every remote.
+func (r *Runner) pushTarget() string {
+	if r.Settings.PushTarget != "" {
+		return r.Settings.PushTarget
+	}
+	return r.Settings.Remote
+}
+
 // gatePassQuery is what a pass for this push must match: the commit and its
 // tree, the branch and remote, the push base (the remote branch's value the
 // gate measures from), and the resolved policy. Any part that cannot be read
@@ -63,11 +73,11 @@ func (r *Runner) gatePassQuery(resolved domain.ResolvedPolicy, branch, commit st
 	if err != nil {
 		return domain.GatePassQuery{}, false
 	}
-	url, err := r.PushURLDigest(r.Settings.Remote)
+	url, err := r.PushURLDigest(r.pushTarget())
 	if err != nil || url == "" {
 		return domain.GatePassQuery{}, false
 	}
-	return domain.GatePassQuery{Commit: commit, Tree: tree, Branch: branch, Remote: r.Settings.Remote, PushURL: url, PushBase: base, PolicyDigest: policy}, true
+	return domain.GatePassQuery{Commit: commit, Tree: tree, Branch: branch, Remote: r.pushTarget(), PushURL: url, PushBase: base, PolicyDigest: policy}, true
 }
 
 // reusablePass is the stored pass for q, if the commit's note is still the
@@ -114,7 +124,7 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 	}
 	// Only a push git is making: its hook input names the tip. A gate run by
 	// hand is asked to run, and so is a dry run: reuse publishes.
-	if !r.gateReuseAllowed() || r.Settings.ExpectedPushTip == "" || r.Settings.ByHand {
+	if !r.gateReuseAllowed() || r.Settings.ExpectedPushTip == "" || r.Settings.PushTarget == "" || r.Settings.ByHand {
 		return RunResult{}, false
 	}
 	// Only a push git would complete: warden opening a PR, or a rewrite that

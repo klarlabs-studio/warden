@@ -76,8 +76,8 @@ func TestCredentialsStep_RedactsTheMatch(t *testing.T) {
 	if strings.Contains(msg, token) {
 		t.Errorf("the finding reprinted the whole credential: %q", msg)
 	}
-	if !strings.Contains(msg, token[:7]) {
-		t.Errorf("the finding should show a locating prefix: %q", msg)
+	if !strings.Contains(msg, "GitHub token (ghp_…)") || strings.Contains(msg, token[4:7]) {
+		t.Errorf("the finding should show the kind and its public prefix, and nothing of the value: %q", msg)
 	}
 }
 
