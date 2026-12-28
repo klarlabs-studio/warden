@@ -105,7 +105,7 @@ func TestCredentialsStep_RecognizesTheCommonIssuerPrefixes(t *testing.T) {
 		"gh.txt":  fakeGitHubToken(),
 		"aws.env": "AWS_ACCESS_KEY_ID=" + fakeAWSKey(),
 		"npm.txt": fakeNpmToken(),
-		"key.pem": dashes + "BEGIN RSA PRIVATE KEY" + dashes + "\nMIIabc\n" + dashes + "END RSA PRIVATE KEY" + dashes,
+		"key.pem": dashes + "BEGIN RSA PRIVATE KEY" + dashes + "\nMIIEvQIBADANBgkqhkiG9w0BAQEF\n" + dashes + "END RSA PRIVATE KEY" + dashes,
 	}
 	for name, content := range cases {
 		dir := t.TempDir()

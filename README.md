@@ -2120,7 +2120,8 @@ Two smaller consequences of the same mechanism:
 Runs by default at pre-push. It reads the files your change touched, and what each
 commit adds that the target of the push does not have yet. It refuses the push if
 any of them carries something shaped like a live credential —
-GitHub/npm/AWS/Slack/Stripe/OpenAI/Anthropic/Google tokens and PEM private keys:
+GitHub/npm/AWS/Slack/Stripe/OpenAI/Anthropic/Google tokens, and private keys (PEM of
+every type, OpenSSH, SSH2, PGP, PuTTY, cosign, age):
 
 ```
 warden: step credentials failed
@@ -2134,10 +2135,12 @@ the secret out. Commits on the default branch of any of your remotes are not rea
 and a line says how many. **If that remote is private and the target is public, scan
 the history yourself before the first push.**
 
-Matches are redacted in the output, and lines that defer to a variable
-(`${NODE_AUTH_TOKEN}`, `{{ secrets.X }}`, `$(vault read …)`) or that hold an
+Matches are redacted in the output. The name of a variable or a command
+(`${NODE_AUTH_TOKEN}`, `{{ secrets.X }}`, `$(vault read …)`) and an
 obvious dummy (AWS's documented `AKIA…EXAMPLE` key) are not findings — a check that cries
-wolf gets deleted, and then it catches nothing.
+wolf gets deleted, and then it catches nothing. A token written inside one, such as the
+default in `${TOKEN:-ghp_…}`, is a finding. The header line of a private key
+counts only when key text follows it, so a document can quote one.
 
 It is deliberately shallow: prefix-tagged token formats only, no entropy
 heuristics, and only what this push adds. It does not read the history that the

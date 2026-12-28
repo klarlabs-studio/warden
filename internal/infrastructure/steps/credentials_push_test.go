@@ -340,7 +340,8 @@ func TestCredentialsStep_SaysWhatItDidNotRead(t *testing.T) {
 	}
 }
 
-// The cheap look for a pattern's fixed beginning must never change the answer.
+// The cheap look for a pattern's fixed beginning must never change the answer:
+// it has to match every example of every kind, in every form.
 func TestSecretsIn_TheShortcutMissesNothing(t *testing.T) {
 	a := strings.Repeat("Ab1", 30)
 	samples := map[string][]string{
@@ -353,24 +354,32 @@ func TestSecretsIn_TheShortcutMissesNothing(t *testing.T) {
 		"google-api-key":    {"AI" + "za" + a[:35]},
 		"stripe-secret-key": {"sk" + "_live_" + a, "rk" + "_live_" + a},
 		"npm-token":         {fakeNpmToken()},
-		"private-key":       {},
+		"age-secret-key":    {"AGE-SECRET-" + "KEY-1" + strings.Repeat("Q7", 29), "AGE-SECRET-" + "KEY-PQ-1" + strings.Repeat("Q7", 29)},
 	}
-	for _, kind := range []string{"", "RSA ", "EC ", "DSA ", "OPENSSH ", "PGP "} {
-		samples["private-key"] = append(samples["private-key"], dashes+"BEGIN "+kind+"PRIVATE KEY"+dashes)
+	for _, k := range keyExamples() {
+		for _, content := range keyForms(k) {
+			samples[k.id] = append(samples[k.id], content)
+		}
 	}
 	for _, p := range credentialPatterns {
 		if len(samples[p.id]) == 0 {
-			t.Errorf("%s: no sample", p.id)
+			t.Errorf("%s: no example of this kind", p.id)
 		}
 		for _, s := range samples[p.id] {
 			if !p.re.MatchString(s) {
-				t.Errorf("%s: %q is no sample of it", p.id, s[:8])
+				t.Errorf("%s: %q is no example of it", p.id, s[:8])
 			}
-			found := secretsIn([]byte("one\nx = \"" + s + "\"\n"))
-			if !slices.ContainsFunc(found, func(f secret) bool { return f.pattern.id == p.id && f.line == 2 }) {
-				t.Errorf("%s: %q not found: %+v", p.id, s[:8], found)
+			if !slices.ContainsFunc(patternsIn([]byte(s)), func(q *credentialPattern) bool { return q.id == p.id }) {
+				t.Errorf("%s: the cheap look skips %q", p.id, s[:8])
+			}
+			if !slices.ContainsFunc(secretsIn([]byte("one\nx = "+s+"\n")), func(f secret) bool { return f.pattern.id == p.id && f.line >= 2 }) {
+				t.Errorf("%s: %q not found", p.id, s[:8])
 			}
 		}
+		delete(samples, p.id)
+	}
+	for id := range samples {
+		t.Errorf("%s: examples without a pattern", id)
 	}
 }
 
@@ -473,7 +482,7 @@ func TestSecretKind_ShowsNothingOfTheValue(t *testing.T) {
 			t.Errorf("%s: %+v, want %q", start, found, want)
 		}
 	}
-	if found := secretsIn([]byte(dashes + "BEGIN EC PRIVATE KEY" + dashes)); len(found) != 1 || found[0].kind() != "private key" {
+	if found := secretsIn([]byte(dashes + "BEGIN EC PRIVATE KEY" + dashes + "\n" + value)); len(found) != 1 || found[0].kind() != "private key" {
 		t.Errorf("%+v", found)
 	}
 }

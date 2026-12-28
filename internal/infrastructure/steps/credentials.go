@@ -52,11 +52,24 @@ type credentialPattern struct {
 	id string
 	// name is what the developer is told they are about to publish.
 	name string
-	re   *regexp.Regexp
+	// re finds it. For a token, its first group is the token itself.
+	re *regexp.Regexp
 	// starts are fixed texts, one of which every match contains. Looking for
 	// them first makes the search many times faster.
 	starts []string
+	// follows is set for a private key: the pattern is only its header, and
+	// follows says whether a key stands behind it.
+	follows func(after []byte) bool
 }
+
+// tokenStart is what may stand before a token: anything that is no part of a
+// word, so that the sk- in task- begins none, or a sign that is written out and
+// ends in a letter or digit, such as the line break in "\nghp_": \n, \012, \x0a,
+// \u000a, %0A, =0A in a mail, and the end of a terminal color, [0m.
+const tokenStart = `(?:\b|\\(?:[nrtfve]|[0-7]{1,3}|x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})|%(?:25)*[0-9A-Fa-f]{2}|=[0-9A-F]{2}|\[[0-9;]*m)`
+
+// token is the pattern for a token of this shape.
+func token(shape string) *regexp.Regexp { return regexp.MustCompile(tokenStart + `(` + shape + `)`) }
 
 // credentialPatterns are keyed on issuer-assigned prefixes and fixed headers,
 // not on entropy or on variable names. Each one is a string that essentially
@@ -64,24 +77,19 @@ type credentialPattern struct {
 var credentialPatterns = []credentialPattern{
 	// GitHub's token formats, all prefix-tagged since 2021 precisely so they can
 	// be recognized. This is the one the .npmrc trap produces.
-	{"github-token", "GitHub token", regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36,}`), []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"}},
-	{"github-pat", "GitHub fine-grained token", regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{60,}`), []string{"github_pat_"}},
-	{"aws-access-key-id", "AWS access key id", regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), []string{"AKIA", "ASIA"}},
-	{"slack-token", "Slack token", regexp.MustCompile(`\bxox[abprs]-[0-9A-Za-z-]{10,}`), []string{"xox"}},
-	{"anthropic-api-key", "Anthropic API key", regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`), []string{"sk-ant-"}},
-	{"openai-api-key", "OpenAI API key", regexp.MustCompile(`\bsk-(?:proj-)?[A-Za-z0-9]{32,}`), []string{"sk-"}},
-	{"google-api-key", "Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`), []string{"AIza"}},
-	{"stripe-secret-key", "Stripe secret key", regexp.MustCompile(`\b[rs]k_live_[0-9A-Za-z]{16,}`), []string{"k_live_"}},
-	{"npm-token", "npm access token", regexp.MustCompile(`\bnpm_[A-Za-z0-9]{36}\b`), []string{"npm_"}},
-	{"private-key", "private key", regexp.MustCompile(`-{5}BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-{5}`), []string{"PRIVATE KEY-----"}},
+	{"github-token", "GitHub token", token(`gh[pousr]_[A-Za-z0-9]{36,}`), []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"}, nil},
+	{"github-pat", "GitHub fine-grained token", token(`github_pat_[A-Za-z0-9_]{60,}`), []string{"github_pat_"}, nil},
+	{"aws-access-key-id", "AWS access key id", token(`(?:AKIA|ASIA)[0-9A-Z]{16}\b`), []string{"AKIA", "ASIA"}, nil},
+	{"slack-token", "Slack token", token(`xox[abprs]-[0-9A-Za-z-]{10,}`), []string{"xox"}, nil},
+	{"anthropic-api-key", "Anthropic API key", token(`sk-ant-[A-Za-z0-9_-]{20,}`), []string{"sk-ant-"}, nil},
+	{"openai-api-key", "OpenAI API key", token(`sk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|(?:proj-)?[A-Za-z0-9]{32,})`), []string{"sk-"}, nil},
+	{"google-api-key", "Google API key", token(`AIza[0-9A-Za-z_-]{34}(?:[0-9A-Za-z_]\b|-\B)`), []string{"AIza"}, nil},
+	{"stripe-secret-key", "Stripe secret key", token(`[rs]k_live_[0-9A-Za-z]{16,}`), []string{"k_live_"}, nil},
+	{"npm-token", "npm access token", token(`npm_[A-Za-z0-9]{36}\b`), []string{"npm_"}, nil},
+	{"age-secret-key", "age secret key", regexp.MustCompile(`(AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{50,})`), []string{"AGE-SECRET-KEY-"}, nil},
+	{"private-key", "private key", regexp.MustCompile(`-{4,5} ?BEGIN [A-Za-z0-9 _-]{0,64}PRIVATE KEY(?: BLOCK)? ?-{4,5}`), []string{"PRIVATE KEY"}, keyFollows},
+	{"putty-private-key", "PuTTY private key", regexp.MustCompile(`PuTTY-User-Key-File-\d+:`), []string{"PuTTY-User-Key-File-"}, puttyKeyFollows},
 }
-
-// interpolationRe matches the ways a config file legitimately spells "the
-// credential is injected here": shell and CI interpolation. A tracked .npmrc
-// carrying `_authToken=${NODE_AUTH_TOKEN}` is the CORRECT state — the very state
-// the incident overwrote — so a line that defers to a variable is never a
-// finding. Flagging it would train people to ignore this check.
-var interpolationRe = regexp.MustCompile(`\$\{[^}]*\}|\$\([^)]*\)|\{\{[^}]*\}\}|<[A-Za-z_][A-Za-z0-9_-]*>`)
 
 // dummyRe matches a credential-shaped string that announces itself as fake:
 // AWS's documented AKIA…EXAMPLE key, a row of Xs, "changeme". It is applied
@@ -248,26 +256,32 @@ func secretsIn(content []byte) []secret {
 	for n := 1; len(rest) > 0; n++ {
 		line, after, _ := bytes.Cut(rest, []byte("\n"))
 		if patterns := patternsIn(line); len(patterns) > 0 {
-			text := interpolationRe.ReplaceAllString(string(line), " ")
 			for _, p := range patterns {
-				at := 0 // where the search for the next private key goes on
-				for _, m := range p.re.FindAllString(text, -1) {
-					if dummyRe.MatchString(m) {
-						continue
+				if p.follows != nil {
+					found = append(found, keysIn(p, n, line, rest)...)
+					continue
+				}
+				// ${NAME} holds no token, but ${NAME:-token} does: so the whole line counts.
+				for _, m := range p.re.FindAllSubmatch(line, -1) {
+					if text := string(m[1]); !dummyRe.MatchString(text) {
+						found = append(found, secret{pattern: p, line: n, text: text, shown: text})
 					}
-					s := secret{pattern: p, line: n, text: m, shown: m}
-					if p.id == "private-key" {
-						// A line can hold several blocks, a certificate before the key.
-						if i := bytes.Index(rest[at:], []byte(m)); i >= 0 {
-							s.text = keyText(rest[at+i:])
-							at += i + len(m)
-						}
-					}
-					found = append(found, s)
 				}
 			}
 		}
 		rest = after
+	}
+	return found
+}
+
+// keysIn finds the private keys whose header is on line, with which rest begins.
+// A word for a made-up value hides none: it could stand beside a real key.
+func keysIn(p *credentialPattern, n int, line, rest []byte) []secret {
+	var found []secret
+	for _, m := range p.re.FindAllIndex(line, -1) {
+		if p.follows(rest[m[1]:]) {
+			found = append(found, secret{pattern: p, line: n, text: keyText(rest[m[0]:], m[1]-m[0]), shown: string(line[m[0]:m[1]])})
+		}
 	}
 	return found
 }
@@ -284,19 +298,9 @@ func patternsIn(content []byte) []*credentialPattern {
 	return out
 }
 
-// keyText tells one private key from another: the header alone, with which from
-// begins, is the same for all. It is the beginning of the key, up to its end.
-func keyText(from []byte) string {
-	const enough = 512
-	if i := bytes.Index(from, []byte("-----END ")); i >= 0 {
-		from = from[:i]
-	}
-	return string(from[:min(len(from), enough)])
-}
-
 // publicPrefixRe is what an issuer puts in front of every credential of a kind.
 // It says which kind it is and nothing about the value.
-var publicPrefixRe = regexp.MustCompile(`^(?:gh[pousr]_|github_pat_|AKIA|ASIA|xox[abprs]-|sk-ant-|sk-proj-|sk-|AIza|[rs]k_live_|npm_)`)
+var publicPrefixRe = regexp.MustCompile(`^(?:gh[pousr]_|github_pat_|AKIA|ASIA|xox[abprs]-|sk-ant-|sk-proj-|sk-|AIza|[rs]k_live_|npm_|AGE-SECRET-KEY-(?:PQ-)?1)`)
 
 // kind names a secret for people: what it is and its public prefix. No character
 // of the value is printed: the text goes to terminals, CI logs and warden's own

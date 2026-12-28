@@ -6,6 +6,51 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-28
+
+v0.60.0 makes the `credentials` step recognise the kinds of private keys and the
+spellings of tokens it missed, and stops reporting a private key where only the header
+line of one is quoted.
+
+**Upgrade notes.** Nobody has to change a configuration, and notes stay as they are.
+
+1. **A push can be stopped that passed before:** one that adds a key or a token
+   listed below. A made-up token in angle brackets, such as `<xoxb-your-bot-token>`, can
+   stop one too. The message says how to get it out.
+2. **To know whether such a key or token was pushed earlier,** scan the history once with
+   your scanner, and revoke what it finds. Look first for age keys, which have no password,
+   and for PGP and PuTTY keys, which can be stored without one.
+
+### Fixed
+
+- **`credentials` recognises the kinds of private keys it missed.** Since v0.19.0 it knew
+  OpenSSH, RSA, EC and DSA keys and `BEGIN PRIVATE KEY`. It missed:
+  - PGP keys (`BEGIN PGP PRIVATE KEY BLOCK`)
+  - PKCS#8 keys with a password (`BEGIN ENCRYPTED PRIVATE KEY`)
+  - cosign keys (`BEGIN ENCRYPTED SIGSTORE PRIVATE KEY`)
+  - SSH2 keys (`---- BEGIN SSH2 ENCRYPTED PRIVATE KEY ----`)
+  - keys with another type in the header, such as `BEGIN ED25519 PRIVATE KEY`
+  - PuTTY keys (`PuTTY-User-Key-File-3`) and age keys (`AGE-SECRET-KEY-1`)
+  - a key inside `{{ }}`, `${ }` or `$( )`
+- **`credentials` recognises tokens in two places where it missed them.** Since v0.19.0
+  it missed the tokens of every issuer it knows (GitHub, npm, AWS, Slack, Stripe, OpenAI,
+  Anthropic, Google):
+  - right behind a line break or another sign that is written out, such as `\n`, `%0A` or
+    `\u000a`
+  - inside `${ }`, `$( )`, `{{ }}` or `< >`, for example as the default of a variable:
+    `${TOKEN:-…}`. The name of a variable alone is no finding, as before.
+
+  A Google key that ends in `-` was missed too. OpenAI project, service account and admin
+  keys that contain `-` or `_` could be missed as well, as tests with made-up values show.
+- **A private key header that is only quoted is no key** (#602). Until now the header line
+  alone was reported, for example in a changelog. Now key text has to follow it, on the
+  same line or the next ones, also with written-out line breaks such as `\n`. When that
+  is not clear, the finding stays.
+
+**Not recognised:** key text that starts more than 10 lines behind its header when there
+is no footer, a header that is itself written differently (`BEGIN%20PRIVATE%20KEY`), and
+a key in a binary format.
+
 ## [0.59.0] - 2026-12-28
 
 v0.59.0 makes the `credentials` step read every new commit of a push, not only the
