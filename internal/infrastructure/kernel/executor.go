@@ -116,6 +116,10 @@ func evidenceFor(res domain.StepResult) []axidomain.EvidenceRecord {
 			"fixed":  res.Fixed,
 		},
 	}}
+	// A repeated step's earlier failures, so the note of a pass shows them (#597).
+	for _, end := range res.FailedAttempts {
+		records = append(records, axidomain.EvidenceRecord{Kind: fmt.Sprintf("%s.failed-attempt", res.Step), Source: string(res.Step), Value: map[string]any{"ended": end}})
+	}
 	if res.Environment != nil && res.Reuse == nil {
 		records = append(records, axidomain.EvidenceRecord{Kind: fmt.Sprintf("%s.environment", res.Step), Source: string(res.Step), Value: *res.Environment})
 	}

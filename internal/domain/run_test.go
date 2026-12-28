@@ -132,3 +132,20 @@ func TestRun_AwaitHumanIsTerminalAndNotARejection(t *testing.T) {
 		t.Errorf("AwaitHuman on a terminal run must error, got %v", err)
 	}
 }
+
+// #597: the run says that a step passed only after it had failed.
+func TestRun_WarnsOfAPassAfterAFailedAttempt(t *testing.T) {
+	run := NewRun("r", PrePush, ResolvedPolicy{Hook: PrePush, Steps: []StepName{StepReview, StepIntent}}, "main")
+	for _, res := range []StepResult{
+		{Step: StepReview, Status: StepPass, FailedAttempts: []string{"exit 3", "exit 1"}},
+		{Step: StepIntent, Status: StepPass},
+	} {
+		if err := run.RecordStep(res); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"review passed on attempt 3; warden repeated it because it failed before (exit 3; exit 1)"}
+	if got := run.Warnings(); len(got) != 1 || got[0] != want[0] {
+		t.Errorf("warnings %q, want %q", got, want)
+	}
+}

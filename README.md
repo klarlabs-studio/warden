@@ -1455,7 +1455,9 @@ with `outcome_reason` saying why. It is not a verdict — `status` is —
 but a `pass` that was `skipped` examined nothing. For an agent step, `executed`
 means warden invoked the agent, whether the call succeeded or failed; `status`
 tells the two apart. A `pass` means the agent exited 0, not that it approved
-anything: the text surfaces say "ran, no verdict read" for it. The final summary's
+anything: the text surfaces say "ran, no verdict read" for it. warden starts an
+agent that fails up to three times; a pass after a failure warns with the exit
+codes and leaves a `<step>.failed-attempt` entry each in the note. The final summary's
 `step_outcomes` (and `step_outcomes` in `warden axi run-trigger`) lists the steps
 that passed without executing.
 

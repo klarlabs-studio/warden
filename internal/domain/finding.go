@@ -208,6 +208,10 @@ type StepResult struct {
 	// QuietFor is how long a failed command printed nothing before it ended
 	// (#531): a hang reads differently from a sudden stop. Local only.
 	QuietFor time.Duration `json:"-"`
+	// FailedAttempts says how each earlier attempt of this step ended, "exit 1",
+	// when warden repeated it after a failure (#597). A pass that has any is not
+	// a clean one: the run warns, and the evidence chain gets one entry each.
+	FailedAttempts []string `json:"-"`
 	// LogPath is the owner-only file holding a failed command's complete
 	// output (#531). Local only: step output can hold anything a test prints,
 	// so it never goes into a note, a status or a comment.

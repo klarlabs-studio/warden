@@ -350,10 +350,15 @@ func (r *Run) StepLabels() map[StepName]string {
 }
 
 // warnFrom says, as a run warning, what a hook manager printed about its hooks
-// (#566), and that a failed step's output could not be kept (#531).
+// (#566), that a step passed only after it had failed (#597), and that a failed
+// step's output could not be kept (#531).
 func (r *Run) warnFrom(res StepResult) {
 	if res.HookReport != "" {
 		r.Warn(res.HookReport)
+	}
+	if n := len(res.FailedAttempts); n > 0 && res.Status == StepPass {
+		r.Warn(fmt.Sprintf("%s passed on attempt %d; warden repeated it because it failed before (%s)",
+			res.Step, n+1, strings.Join(res.FailedAttempts, "; ")))
 	}
 	if res.LogError != "" {
 		r.Warn("could not keep " + string(res.Step) + "'s full output: " + res.LogError)

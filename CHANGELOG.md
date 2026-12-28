@@ -25,6 +25,10 @@ All notable changes to warden are documented here. The format follows
   holds its lock" with exit 75, and a command that failed within a minute was run
   again and passed if a later attempt did. Only golangci-lint's own refusal is
   retried now; a step that a signal ended while it waited names the signal.
+- **An agent step that failed before it passed says so** (#597). warden starts a
+  failing agent up to three times and did not mention the failures when a later
+  attempt passed. The run now warns with the exit codes, and the note's evidence
+  chain has one `<step>.failed-attempt` entry for each.
 
 ## [0.57.0] - 2026-12-27
 
