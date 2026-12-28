@@ -6,6 +6,10 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **`credentials` reads the new commits of a push too.**
+
 ## [0.58.0] - 2026-12-28
 
 v0.58.0 makes pre-commit check what the commit will contain in every form of

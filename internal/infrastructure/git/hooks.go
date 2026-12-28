@@ -3,6 +3,7 @@ package git
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // HookPaths asks Git for both its default shared hook directory and the path
@@ -28,6 +29,27 @@ func (r *Repo) PushURL(remote string) (string, error) {
 		return "", err
 	}
 	return r.run("remote", "get-url", "--push", "--", remote)
+}
+
+// PushTarget is where a push of branch goes: what the push names, or else what
+// git's settings say, as git resolves them. Without a branch nobody knows, and
+// it is empty.
+func (r *Repo) PushTarget(branch, named string) string {
+	if named != "" {
+		return named
+	}
+	if branch == "" {
+		return ""
+	}
+	if set, err := r.run("for-each-ref", "--format=%(push:remotename)", "refs/heads/"+branch); err == nil && strings.TrimSpace(set) != "" {
+		return strings.TrimSpace(set)
+	}
+	if all, err := r.run("remote"); err == nil {
+		if names := strings.Fields(all); len(names) == 1 {
+			return names[0]
+		}
+	}
+	return "origin"
 }
 
 // SameHookPath accepts aliases of an existing directory, but never treats a

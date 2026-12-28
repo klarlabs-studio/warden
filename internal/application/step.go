@@ -84,6 +84,9 @@ type StepContext struct {
 	// Remote is the git remote the run publishes to (usually "origin"). Steps
 	// that reason about the integration point need it to name a remote ref.
 	Remote string
+	// PushTarget is where git's push goes, a remote's name or a URL. Empty means
+	// that nobody knows. A URL can hold a password: never print it.
+	PushTarget string
 	// PRBase is the branch a pull request from here would target
 	// (domain.PRConfig.Base), or "" when the repo does not say. It names the
 	// INTEGRATION point, which is what a rebase should target — as opposed to

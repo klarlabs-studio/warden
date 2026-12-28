@@ -869,6 +869,11 @@ func (s *Service) SetPushTarget(branch, tip string) {
 	s.runner.Settings.ExpectedPushTip = tip
 }
 
+// SetPushRepository says what git's push names as its target, if anything.
+func (s *Service) SetPushRepository(branch, named string) {
+	s.runner.Settings.PushTarget = s.repo.PushTarget(branch, named)
+}
+
 // readNoteOf adapts the repository's hash-verified note read to the runner's
 // NoteReader: the record and the blob id it was read from.
 func readNoteOf(read func(string) (*git.NoteObject, string, error)) application.NoteReader {

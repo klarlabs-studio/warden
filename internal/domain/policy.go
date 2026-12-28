@@ -102,7 +102,8 @@ func (p ResolvedPolicy) CachePaths(s StepName) []string {
 // requires executed at pre-push is never cache-skipped: the note would record
 // it cached, and verify under that profile refuses a cached required step.
 func (p ResolvedPolicy) Cacheable(s StepName) bool {
-	return len(p.CachePaths(s)) > 0 && p.Concurrent(s) && !p.mustExecute(s)
+	// credentials judges the commits of a push, which no input file shows.
+	return s != StepCredentials && len(p.CachePaths(s)) > 0 && p.Concurrent(s) && !p.mustExecute(s)
 }
 
 // mustExecute reports whether the run's profile requires s to execute in this

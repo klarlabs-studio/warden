@@ -33,6 +33,9 @@ type process struct {
 type Push struct {
 	// DryRun says that git pushes nothing.
 	DryRun bool
+	// Repository is what the command line names as the target: a remote's name
+	// or a URL. It is empty when the command line leaves it to git's settings.
+	Repository string
 
 	pid     int
 	started int64
@@ -103,8 +106,8 @@ func walk(pid int, read func(int) (process, error)) (*Push, error) {
 		if err != nil {
 			return nil, fmt.Errorf("process %d: %w", pid, err)
 		}
-		if push, dry := parse(p.argv); push {
-			return &Push{DryRun: dry, pid: pid, started: p.started}, nil
+		if push, dry, repository := parse(p.argv); push {
+			return &Push{DryRun: dry, Repository: repository, pid: pid, started: p.started}, nil
 		}
 		// A gate's own step may run warden again. The push further up is the
 		// outer gate's, not this one's.
@@ -135,52 +138,76 @@ var gitValues = map[string]bool{
 }
 
 // parse reads a command line. push says whether it is a git push, dry whether
-// that is a dry run.
-func parse(argv []string) (push, dry bool) {
+// that is a dry run, repository what it names as the target.
+func parse(argv []string) (push, dry bool, repository string) {
 	switch program(argv) {
 	case "git-push":
-		return true, dryRun(argv[1:])
+		dry, repository = options(argv[1:])
+		return true, dry, repository
 	case "git":
 	default:
-		return false, false
+		return false, false, ""
 	}
 	for i := 1; i < len(argv); i++ {
 		switch arg := argv[i]; {
 		case arg == "push":
-			return true, dryRun(argv[i+1:])
+			dry, repository = options(argv[i+1:])
+			return true, dry, repository
 		case gitValues[arg]:
 			i++
 		case !strings.HasPrefix(arg, "-"):
-			return false, false // another command
+			return false, false, "" // another command
 		}
 	}
-	return false, false
+	return false, false, ""
 }
 
 // pushValues are the options of git push that need a value, which may be the
 // next argument. --force-with-lease and --signed take one only after "=".
 var pushValues = []string{"repo", "receive-pack", "exec", "push-option", "recurse-submodules"}
 
-// dryRun reads the arguments of git push as git does: options count also after
+// options reads the arguments of git push as git does: options count also after
 // the refs, long ones may be shortened, short ones bundled, and the last word
 // wins. git has accepted the command line by the time its hook runs, so a
-// shortened option is not ambiguous.
-func dryRun(args []string) bool {
-	dry := false
+// shortened option is not ambiguous. The first argument that is no option names
+// the repository; --repo does where there is none.
+func options(args []string) (dry bool, repository string) {
+	named, fallback := false, ""
+	name := func(arg string) {
+		if !named {
+			named, repository = true, arg
+		}
+	}
+	defer func() {
+		if !named {
+			repository = fallback
+		}
+	}()
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--" || arg == "--end-of-options":
-			return dry
+			if i+1 < len(args) {
+				name(args[i+1])
+			}
+			return dry, repository
 		case strings.HasPrefix(arg, "--"):
-			name, _, hasValue := strings.Cut(arg[2:], "=")
+			option, value, hasValue := strings.Cut(arg[2:], "=")
 			switch {
-			case shortens(name, "dry-run"):
+			case shortens(option, "dry-run"):
 				dry = true
-			case strings.HasPrefix(name, "no-") && shortens(name, "no-dry-run"):
+			case strings.HasPrefix(option, "no-") && shortens(option, "no-dry-run"):
 				dry = false
-			case !hasValue && needsValue(name):
-				i++
+			case shortens(option, "no-repo") && len(option) > len("no-re"):
+				fallback = ""
+			case needsValue(option):
+				if !hasValue && i+1 < len(args) {
+					i++
+					value = args[i]
+				}
+				if len(option) > len("re") && shortens(option, "repo") {
+					fallback = value
+				}
 			}
 		case strings.HasPrefix(arg, "-"):
 			for j, c := range arg[1:] {
@@ -194,9 +221,11 @@ func dryRun(args []string) bool {
 					break
 				}
 			}
+		default:
+			name(arg)
 		}
 	}
-	return dry
+	return dry, repository
 }
 
 // shortens reports whether git takes name for option: any unique beginning.

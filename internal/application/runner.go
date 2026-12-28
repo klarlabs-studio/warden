@@ -271,6 +271,9 @@ type Settings struct {
 	ExpectedPushTip    string
 	Version            string
 	Remote             string
+	// PushTarget is where git's own push goes: a remote's name or a URL. Empty
+	// means that nobody knows, or that there is no such push.
+	PushTarget string
 	// AttestOnly runs the full gate and writes the provenance note, but does not
 	// move or push the branch.
 	//
@@ -679,7 +682,7 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	}
 	defer func() { _ = wt.Remove() }()
 
-	sc := r.withStream(StepContext{Hook: domain.PrePush, BuildCacheDir: cache.dir, BuildCacheLock: cache.lock, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote, PRBase: cfg.PR.Base, AttestOnly: r.Settings.AttestOnly})
+	sc := r.withStream(StepContext{Hook: domain.PrePush, BuildCacheDir: cache.dir, BuildCacheLock: cache.lock, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, SecurityScan: resolved.SecurityScan, Remote: r.Settings.Remote, PushTarget: r.Settings.PushTarget, PRBase: cfg.PR.Base, AttestOnly: r.Settings.AttestOnly})
 	run = r.newRun(domain.PrePush, resolved, branch)
 	cache.warn(run)
 	if err := r.preflightAuthorship(resolved, branch, seedTip, cfg, wt.Dir()); err != nil {
