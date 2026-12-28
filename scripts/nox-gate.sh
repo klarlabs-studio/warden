@@ -3,9 +3,10 @@
 # (.warden.yaml), so that a push learns here what CI would say later.
 #
 # It runs exactly the nox release pinned below, whatever is on PATH: findings
-# and fingerprints differ between releases. The archive is checked against its
-# sha256 before every run, not only after a download. The scan exits 1 for any
-# finding, so `nox ci-gate` decides, as in CI; any other failure stops here.
+# and fingerprints differ between releases. The archive is downloaded for every
+# run (a second or two; the scan needs the network anyway) and checked against
+# its sha256, so there is no cache to guard. The scan exits 1 for any finding,
+# so `nox ci-gate` decides, as in CI; any other failure stops here.
 # --strict fails a missing baseline too, for which ci-gate only warns.
 #
 # The version and the linux/amd64 sum are also in ci.yml, provenance-main.yml
@@ -29,24 +30,16 @@ sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
+unset CDPATH # it could send the relative cd below into another checkout
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-# Checked and unpacked from a copy of our own, so nothing can change the file
-# in between; the download is moved into place, so a parallel run never reads
-# half of one.
 name="nox_${version}_${plat}.tar.gz"
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/warden-dev/nox"
-if ! cp "$cache/$name" "$work/$name" 2>/dev/null || [ "$(sha256 "$work/$name")" != "$want" ]; then
-	curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "$work/$name" \
-		"https://github.com/nox-hq/nox/releases/download/v${version}/$name" || stop "could not download $name"
-	got="$(sha256 "$work/$name")"
-	[ "$got" = "$want" ] || stop "$name has sha256 $got, want $want"
-	mkdir -p "$cache"
-	new="$(mktemp "$cache/$name.XXXXXX")"
-	cp "$work/$name" "$new" && mv "$new" "$cache/$name"
-fi
+curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o "$work/$name" \
+	"https://github.com/nox-hq/nox/releases/download/v${version}/$name" || stop "could not download $name"
+got="$(sha256 "$work/$name")"
+[ "$got" = "$want" ] || stop "$name has sha256 $got, want $want"
 tar -xzf "$work/$name" -C "$work" nox
 
 "$work/nox" version | head -n 1

@@ -50,34 +50,33 @@ func TestNoxGate_PinsTheVersionCIUses(t *testing.T) {
 	}
 }
 
-// The script with the sums of an archive of our own, in a tree and a cache of
-// its own; curl hands out that archive, or fails when download is false.
+// The script with the sums of an archive of our own, in a tree of its own; curl
+// hands out that archive, or fails when download is false. CDPATH names another
+// tree with a scripts folder, which the script must not scan.
 func TestNoxGate_Verdicts(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a bash script for macOS and Linux")
 	}
 	const writes = `out=; while [ $# -gt 0 ]; do [ "$1" = -output ] && out=$2; shift; done; mkdir -p "$out"; echo '{"findings":[]}' > "$out/findings.json"`
 	nox := func(scan, gate string) string {
-		return "#!/bin/sh\ncase $1 in version) echo nox fake;; scan) " + scan + ";; ci-gate) echo \"gate $*\"; " + gate + ";; esac\n"
+		return "#!/bin/sh\ncase $1 in version) echo nox fake;; scan) " + scan + ";; ci-gate) echo \"gate $* in $(pwd)\"; " + gate + ";; esac\n"
 	}
 	good := nox(writes+"; echo one finding; exit 1", "exit 0")
 	for name, tc := range map[string]struct {
 		nox      string
-		cached   string // what the cache holds beforehand
 		download bool
 		otherSum bool
 		want     int
 		says     string
 	}{
 		"a finding ci-gate accepts passes": {nox: good, download: true, want: 0, says: "gate ci-gate --strict"},
+		"another tree on CDPATH is not it": {nox: good, download: true, want: 0, says: "/repo\n"},
 		"ci-gate decides":                  {nox: nox(writes+"; echo the finding", "exit 1"), download: true, want: 1, says: "the finding"},
 		"a scan without a result fails":    {nox: nox("echo crashed; exit 1", "exit 0"), download: true, want: 1, says: "wrote no findings.json"},
 		"a scan that breaks off fails":     {nox: nox(writes+"; exit 2", "exit 0"), download: true, want: 1, says: "exit 2"},
 		"a scan that is killed fails":      {nox: nox(writes+"; kill -9 $$", "exit 0"), download: true, want: 1, says: "exit 137"},
 		"another archive is refused":       {nox: good, download: true, otherSum: true, want: 1, says: "want 0000"},
 		"no download":                      {nox: good, want: 1, says: "could not download"},
-		"a changed cache is not used":      {nox: good, cached: "something else", download: true, want: 0, says: "nox fake"},
-		"a changed cache, no download":     {nox: good, cached: "something else", want: 1, says: "could not download"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -106,14 +105,10 @@ func TestNoxGate_Verdicts(t *testing.T) {
 				curl = "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && cp '" + root + "/archive' \"$2\"; shift; done\n"
 			}
 			write("bin/curl", curl)
-			if tc.cached != "" {
-				for _, plat := range []string{"darwin_arm64", "darwin_amd64", "linux_amd64", "linux_arm64"} {
-					v := regexp.MustCompile(`(?m)^version=(\S+)$`).FindStringSubmatch(script)[1]
-					write("cache/warden-dev/nox/nox_"+v+"_"+plat+".tar.gz", tc.cached)
-				}
-			}
-			cmd := exec.Command("bash", filepath.Join(root, "repo/scripts/nox-gate.sh"))
-			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"), "XDG_CACHE_HOME="+filepath.Join(root, "cache"))
+			write("other/scripts/empty", "")
+			cmd := exec.Command("bash", "scripts/nox-gate.sh")
+			cmd.Dir = filepath.Join(root, "repo")
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"), "CDPATH="+filepath.Join(root, "other"))
 			out, _ := cmd.CombinedOutput()
 			if code := cmd.ProcessState.ExitCode(); code != tc.want || !strings.Contains(string(out), tc.says) {
 				t.Errorf("exit %d, want %d and %q in:\n%s", code, tc.want, tc.says, out)
