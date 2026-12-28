@@ -816,7 +816,10 @@ func (r *Repo) CommitsSince(ref, adoptionSHA string) ([]string, error) {
 }
 
 // IndexTree returns the tree of what is staged.
-func (r *Repo) IndexTree() (string, error) { return r.run("write-tree") }
+func (r *Repo) IndexTree() (string, error) {
+	out, err := r.runStaged("write-tree")
+	return strings.TrimSpace(out), err
+}
 
 // TreeSHA returns a commit's tree object SHA — its content fingerprint,
 // independent of history or commit metadata. Two commits with the same TreeSHA

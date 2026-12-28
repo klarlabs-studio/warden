@@ -189,9 +189,9 @@ From then on `git commit` / `git push` are gated. Warden's own push runs with
 
 ## How it works
 
-- **pre-commit** (fast, local): seeds a worktree from `HEAD` + staged changes,
-  runs the fast step subset (default: `lint`), and re-applies any auto-fixes to
-  your working tree. Passes → the commit proceeds.
+- **pre-commit** (fast, local): seeds a worktree with what the commit will
+  contain, runs the fast step subset (default: `lint`), and re-applies any
+  auto-fixes to your working tree. Passes → the commit proceeds.
 - **pre-push** (full pipeline): seeds a worktree from the branch tip, runs the
   resolved pipeline (default: `rebase`, then `test`, `lint` and `credentials`
   together; no default step asks an AI),

@@ -32,7 +32,7 @@ func (r *Repo) CreateWorktreeFromHead(materializeDeps bool) (*Worktree, error) {
 	// the worktree so a failure to stage leaves no orphan directory behind.
 	// --binary emits full index lines + base85 hunks so a staged binary file
 	// (an image, a built asset) round-trips through the apply below.
-	stagedDiff, err := runRawIn(r.Dir, "diff", "--cached", "--binary")
+	stagedDiff, err := r.runStaged("diff", "--cached", "--binary")
 	if err != nil {
 		return nil, err
 	}

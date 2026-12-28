@@ -51,6 +51,9 @@ var ErrNotARepository = errors.New("not a git repository")
 type Repo struct {
 	Dir                    string
 	skipDependencyExposure bool
+	// commitIndex is the copy of the index the commit being made is written
+	// from, "" when the repository's own index is meant (UseCommitIndex).
+	commitIndex string
 	// session, while a VerifiedSession is open, is the verified view every
 	// verified walk shares (#459).
 	session *viewSession
@@ -483,7 +486,7 @@ func (r *Repo) EmptyTree() (string, error) {
 // DiffStats shape as DiffStats but only fills Paths and FilesTouched, since the
 // caller needs the path set, not line counts.
 func (r *Repo) StagedPaths() (domain.DiffStats, error) {
-	out, err := runRawIn(r.Dir, changedPathsArgs("--name-only", "--cached")...)
+	out, err := r.runStaged(changedPathsArgs("--name-only", "--cached")...)
 	if err != nil {
 		return domain.DiffStats{}, err
 	}

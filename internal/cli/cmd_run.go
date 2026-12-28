@@ -271,6 +271,16 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
+	// What git is about to commit is in the index it names. Read after the
+	// existing hook, which may stage, and only here: a variable left over from
+	// another hook means nothing to any other run.
+	if index, named := os.LookupEnv("GIT_INDEX_FILE"); named && hook == domain.PreCommit {
+		release, err := svc.Repo().UseCommitIndex(index)
+		if err != nil {
+			return fail(stderr, fmt.Errorf("%w. The commit is stopped; nothing was checked", err))
+		}
+		defer release()
+	}
 	svc.SetAttestOnly(attestOnly)
 	svc.SetPublish(opts.publish)
 	svc.SetStartedByGit(startedByGit())
