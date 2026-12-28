@@ -98,7 +98,7 @@ const (
 	// BlockerNone is the ordinary case: the step ran and rejected the change.
 	BlockerNone Blocker = ""
 	// BlockerContention means the tool refused to start because another process
-	// holds its machine-global lock (golangci-lint, cargo, …). Nothing is wrong
+	// holds its machine-global lock (golangci-lint). Nothing is wrong
 	// with the tree and nothing needs fixing: retrying later is the remedy.
 	BlockerContention Blocker = "contention"
 	// BlockerEnvironment means the command's toolchain or dependencies are not

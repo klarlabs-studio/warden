@@ -1701,10 +1701,10 @@ is the one being pushed) the step passes and says so, rather than failing.
 ### Tools that refuse to run concurrently
 
 Some checkers guard a shared resource with a mutex and refuse to start while
-another copy of themselves is running — `golangci-lint` ("parallel
-golangci-lint is running"), `cargo`'s build lock, and friends. That refusal is
-**not a verdict on your tree**: the check never ran. It is also easy to trigger
-by accident — run the linter in one terminal, commit from another.
+another copy of themselves is running, as `golangci-lint` does ("parallel
+golangci-lint is running"). That refusal is **not a verdict on your tree**: the
+check never ran. It is also easy to trigger by accident — run the linter in one
+terminal, commit from another.
 
 Warden waits it out rather than reporting a lint error that doesn't exist. On a
 recognized contention message the step retries (up to a minute), saying so once:
@@ -1721,8 +1721,10 @@ If the lock is still held when that budget runs out, the gate still fails —
 warden: step lint could not run: another process holds its lock
 ```
 
-Only a narrow set of known contention messages is retried, so a genuine failure
-fails immediately and keeps the tool's own output.
+Only golangci-lint's refusal is retried, so a genuine failure fails immediately
+and keeps the tool's own output. A tool that waits for a lock by itself and then
+runs, as `cargo` does ("Blocking waiting for file lock"), is judged by what it
+finds.
 
 **To stop it recurring with golangci-lint**, add `--allow-parallel-runners` to
 your lint command. That lock exists to keep concurrent runs from corrupting a

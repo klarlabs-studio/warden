@@ -19,6 +19,12 @@ All notable changes to warden are documented here. The format follows
   lines go to one file for the clone, and the old files are still read. A run that
   was stopped now records how long it had waited for its `pre_push_prefix`.
   `warden clean` removes the history of the whole clone.
+- **A failure after a tool waited for a lock is a failure** (#597). warden took
+  cargo's "Blocking waiting for file lock" for a refusal to start, though cargo
+  then runs. Real test failures were reported as "could not run: another process
+  holds its lock" with exit 75, and a command that failed within a minute was run
+  again and passed if a later attempt did. Only golangci-lint's own refusal is
+  retried now; a step that a signal ended while it waited names the signal.
 
 ## [0.57.0] - 2026-12-27
 

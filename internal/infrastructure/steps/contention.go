@@ -8,29 +8,34 @@ import "strings"
 // error that does not exist — and it is usually self-inflicted (run the linter
 // in one terminal, commit from another, get "failed" back).
 //
-// The signatures are matched case-insensitively against the command's combined
-// output. They are deliberately narrow: a false positive would retry a genuine
-// failure and, worse, could soften it into "could not run". Each entry names a
-// message a tool emits *instead of* doing any work.
+// Only a message a tool prints INSTEAD OF working belongs here, and only one
+// whose tool is known: a false positive runs a genuine failure again, passes it
+// if the second attempt happens to pass, and otherwise softens it into "could
+// not run". Left out for that reason (#597):
+//
+//   - cargo's "Blocking waiting for file lock on …": it waits, then runs. What it
+//     finds afterwards is the verdict. Killed while waiting, it is a killed
+//     command like any other, and the step names the signal.
+//   - "Resource temporarily unavailable (os error 11)": also a thread that could
+//     not be started, in the middle of a test run.
+//   - "could not acquire lock", "another instance is already running": no known
+//     tool's refusal, and what the test of a lock prints.
 var contentionSignatures = []string{
-	// golangci-lint, when another invocation holds its lock.
+	// golangci-lint, when another invocation holds its lock. It checks nothing,
+	// prints this at the end of two lines and exits 3.
 	"parallel golangci-lint is running",
-	// cargo / rustup: "Blocking waiting for file lock on build directory".
-	"blocking waiting for file lock",
-	// Common single-instance guards.
-	"another instance is already running",
-	"could not acquire lock",
-	"unable to acquire lock",
-	"resource temporarily unavailable (os error 11)",
 }
 
 // isContention reports whether output shows the command declined to run because
 // another process holds its lock, rather than having run and found a problem.
+// The message must end a line, matched case-insensitively: a task runner may put
+// a prefix before it, but a test that quotes it goes on after it.
 func isContention(output string) bool {
-	lower := strings.ToLower(output)
-	for _, sig := range contentionSignatures {
-		if strings.Contains(lower, sig) {
-			return true
+	for line := range strings.Lines(strings.ToLower(output)) {
+		for _, sig := range contentionSignatures {
+			if strings.HasSuffix(strings.TrimSpace(line), sig) {
+				return true
+			}
 		}
 	}
 	return false
