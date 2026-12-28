@@ -2061,7 +2061,7 @@ npm config set //npm.pkg.github.com/:_authToken "$(gh auth token)"
 `.npmrc` is a **tracked file in most repos**, holding exactly the placeholder
 above. `npm config set` overwrites it in place with the real credential, and the
 next `git add` stages a secret. The whole point of a gate is that its happy path
-can't end in a leak — so warden's built-in `credentials` step refuses the push if
+should not end in a leak — so warden's built-in `credentials` step refuses the push if
 it happens anyway.
 
 ### Dependencies come from your checkout
@@ -2117,23 +2117,32 @@ Two smaller consequences of the same mechanism:
 
 ### The `credentials` step
 
-Runs by default at pre-push. It reads the files your change touched and refuses
-the push if any of them carries something shaped like a live credential —
+Runs by default at pre-push. It reads the files your change touched, and what each
+commit adds that the target of the push does not have yet. It refuses the push if
+any of them carries something shaped like a live credential —
 GitHub/npm/AWS/Slack/Stripe/OpenAI/Anthropic/Google tokens and PEM private keys:
 
 ```
 warden: step credentials failed
-  [high] .npmrc:2 looks like a live GitHub token (first 7 chars…). A tracked file must not
+  [high] .npmrc:2 looks like a live GitHub token (ghp_…). A tracked file must not
          carry a credential — move it to an environment variable …
 ```
+
+A secret that a later commit removed again is found too, because the push would
+publish the commit that added it. The message names that commit and says how to get
+the secret out. Commits on the default branch of any of your remotes are not read,
+and a line says how many. **If that remote is private and the target is public, scan
+the history yourself before the first push.**
 
 Matches are redacted in the output, and lines that defer to a variable
 (`${NODE_AUTH_TOKEN}`, `{{ secrets.X }}`, `$(vault read …)`) or that hold an
 obvious dummy (AWS's documented `AKIA…EXAMPLE` key) are not findings — a check that cries
 wolf gets deleted, and then it catches nothing.
 
-It is deliberately shallow: prefix-tagged token formats only, changed files
-only, no entropy heuristics and no history. For real coverage add
+It is deliberately shallow: prefix-tagged token formats only, no entropy
+heuristics, and only what this push adds. It does not read the history that the
+target or a default branch already has, commit messages, a push of tags alone, or
+files over 1 MiB, which it names. For real coverage add
 `warden recipes gitleaks`. To turn it off, leave `credentials` out of
 `steps.pre_push`.
 

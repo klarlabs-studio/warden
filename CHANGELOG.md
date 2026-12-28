@@ -6,9 +6,32 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-28
+
+v0.59.0 makes the `credentials` step read every new commit of a push, not only the
+files as they are at its end.
+
+**Upgrade notes.** Nobody has to change a configuration, and notes stay as they are.
+
+1. **A push can be stopped that passed before:** one whose new commits hold a secret
+   that a later commit removes. The message names the commit, the file and the line,
+   and says how to get the secret out.
+2. **To know whether such a commit was pushed earlier,** scan the history once with
+   your scanner, and revoke what it finds.
+
 ### Fixed
 
-- **`credentials` reads the new commits of a push too.**
+- **`credentials` reads the new commits of a push too.** Until now it read the changed
+  files as they are at the end of the branch. A secret that one new commit added and a
+  later one removed left with the push unseen. Now each commit that the target of the
+  push does not have yet is read for what it adds. Commits on the default branch of any
+  of your remotes are not read; a line says how many. The step is never cached any
+  more, not even with a `cache:` entry for it, and a gate that passed for one remote is
+  not reused for a push to another.
+- **`credentials` no longer stops reading at a line over 64 KiB,** and it looks at every
+  match in a line. It names the files it did not read because they are over 1 MiB.
+- **A finding shows no character of a secret,** only its kind and the issuer's fixed
+  prefix, such as `ghp_`. Until now it showed the first 7 characters.
 
 ## [0.58.0] - 2026-12-28
 
