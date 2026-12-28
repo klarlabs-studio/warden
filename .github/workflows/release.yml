@@ -278,8 +278,8 @@ jobs:
             release-artifacts/sbom.spdx.json --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NOX_VERSION: "1.75.0"
-          NOX_SHA256: ecc7c32180b6c07066eebc37f8c8f2b0657d59b3176bb835511501de4c73a60a
+          NOX_VERSION: "1.75.2"
+          NOX_SHA256: b36355d94e7d898280844f66b6987a5c1317b9f4d8c3db5fc806aaf0653955cf
 
   # Assemble the per-platform npm packages from the same binaries and publish
   # them + the main wrapper. The wrapper carries no logic — just launches the
