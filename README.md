@@ -189,9 +189,9 @@ From then on `git commit` / `git push` are gated. Warden's own push runs with
 
 ## How it works
 
-- **pre-commit** (fast, local): seeds a worktree from `HEAD` + staged changes,
-  runs the fast step subset (default: `lint`), and re-applies any auto-fixes to
-  your working tree. Passes → the commit proceeds.
+- **pre-commit** (fast, local): seeds a worktree with what the commit will
+  contain, runs the fast step subset (default: `lint`), and re-applies any
+  auto-fixes to your working tree. Passes → the commit proceeds.
 - **pre-push** (full pipeline): seeds a worktree from the branch tip, runs the
   resolved pipeline (default: `rebase`, then `test`, `lint` and `credentials`
   together; no default step asks an AI),
@@ -1455,7 +1455,9 @@ with `outcome_reason` saying why. It is not a verdict — `status` is —
 but a `pass` that was `skipped` examined nothing. For an agent step, `executed`
 means warden invoked the agent, whether the call succeeded or failed; `status`
 tells the two apart. A `pass` means the agent exited 0, not that it approved
-anything: the text surfaces say "ran, no verdict read" for it. The final summary's
+anything: the text surfaces say "ran, no verdict read" for it. warden starts an
+agent that fails up to three times; a pass after a failure warns with the exit
+codes and leaves a `<step>.failed-attempt` entry each in the note. The final summary's
 `step_outcomes` (and `step_outcomes` in `warden axi run-trigger`) lists the steps
 that passed without executing.
 
@@ -1701,10 +1703,10 @@ is the one being pushed) the step passes and says so, rather than failing.
 ### Tools that refuse to run concurrently
 
 Some checkers guard a shared resource with a mutex and refuse to start while
-another copy of themselves is running — `golangci-lint` ("parallel
-golangci-lint is running"), `cargo`'s build lock, and friends. That refusal is
-**not a verdict on your tree**: the check never ran. It is also easy to trigger
-by accident — run the linter in one terminal, commit from another.
+another copy of themselves is running, as `golangci-lint` does ("parallel
+golangci-lint is running"). That refusal is **not a verdict on your tree**: the
+check never ran. It is also easy to trigger by accident — run the linter in one
+terminal, commit from another.
 
 Warden waits it out rather than reporting a lint error that doesn't exist. On a
 recognized contention message the step retries (up to a minute), saying so once:
@@ -1721,8 +1723,10 @@ If the lock is still held when that budget runs out, the gate still fails —
 warden: step lint could not run: another process holds its lock
 ```
 
-Only a narrow set of known contention messages is retried, so a genuine failure
-fails immediately and keeps the tool's own output.
+Only golangci-lint's refusal is retried, so a genuine failure fails immediately
+and keeps the tool's own output. A tool that waits for a lock by itself and then
+runs, as `cargo` does ("Blocking waiting for file lock"), is judged by what it
+finds.
 
 **To stop it recurring with golangci-lint**, add `--allow-parallel-runners` to
 your lint command. That lock exists to keep concurrent runs from corrupting a

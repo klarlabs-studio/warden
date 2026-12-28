@@ -169,3 +169,15 @@ func TestResolveStep_ACommandReplacesTheAgent(t *testing.T) {
 		t.Errorf("without a command: %T, want the AgentStep", without)
 	}
 }
+
+// #597: a pass after a failed attempt shows the failure in the note, whose
+// entries carry their kind in plain text.
+func TestEvidenceFor_FailedAttempts(t *testing.T) {
+	recs := evidenceFor(domain.StepResult{Step: domain.StepReview, Status: domain.StepPass, FailedAttempts: []string{"exit 3", "killed by SIGTERM"}})
+	if len(recs) != 3 || recs[0].Kind != "review.pass" || recs[1].Kind != "review.failed-attempt" || recs[2].Kind != "review.failed-attempt" {
+		t.Fatalf("records %+v", recs)
+	}
+	if want := map[string]any{"ended": "exit 3"}; !reflect.DeepEqual(recs[1].Value, want) {
+		t.Errorf("value %+v, want %+v", recs[1].Value, want)
+	}
+}

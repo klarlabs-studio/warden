@@ -20,11 +20,11 @@ commands:
   # with several gates on the machine the e2e suite was cut off at 604s with no
   # test failed, and internal/service needed 503s. A hang still ends the step.
   test: "go test -race -timeout=30m ./... && WARDEN_E2E=1 go test -timeout=30m -parallel 4 ./e2e/ -count=1"
-  # A config-defined custom step: any step name with a command here runs it —
-  # no code, no installed binary. nox applies the committed .nox/baseline.json,
-  # so only unwaived high/critical findings reach the gate — and of those, only
-  # the ones this change introduced fail it (security_scan.mode, default delta).
-  security-scan: "nox scan . -severity-threshold high"
+  # What CI's "Security (nox)" job runs: the pinned nox release, checked against
+  # its sha256, one scan, and `nox ci-gate` as the judge. The scan's own exit
+  # code misses some of what CI fails on, a nox:ignore that matches nothing any
+  # more for one. This compares with the committed baseline, not with main.
+  security-scan: "bash scripts/nox-gate.sh"
 steps:
   # `credentials` runs FIRST and in BOTH hooks. First because it is the only
   # step whose failure is unrecoverable by re-running: once a secret is in a
@@ -36,18 +36,6 @@ steps:
   pre_commit: [credentials, lint]
   # pre-push mirrors CI order: secrets -> quality -> security -> tests.
   pre_push: [credentials, rebase, lint, security-scan, test]
-security_scan:
-  # The nox pin lives ONCE, centrally, in the shared reusable workflow every
-  # klarlabs repo calls — so a search of THIS repo's workflows finds nothing and
-  # the version-drift check was inert here (#112). This names WHERE the pin is,
-  # never what it is: there is still exactly one copy of the version, in the
-  # workflow that already defines it. Resolution is cached, and any failure
-  # (offline, moved, renamed) degrades to "no pin" — never to a blocked push.
-  #
-  # Requires warden >= 0.20.0: older versions read pin_file as a repo-relative
-  # path and fail the step outright.
-  pin_file: klarlabs-studio/.github/.github/workflows/go-ci.yml@main
-
 risk:
   diff_lines_high: 400
   files_touched_high: 15

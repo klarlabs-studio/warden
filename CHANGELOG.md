@@ -6,19 +6,58 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
+## [0.58.0] - 2026-12-28
 
-- **`warden clean --all` removes the build caches of every worktree of a repository**
-  (#584), and leaves one that a run is using. With `--dry-run` it lists them with
-  size, last use and worktree. `warden status` shows their total size.
+v0.58.0 makes pre-commit check what the commit will contain in every form of
+`git commit`, and fixes a step that failed and could still be reported as passed. It
+also removes the build caches of all worktrees at once, and `warden report` covers
+every worktree of a clone.
+
+**Upgrade notes.** Nobody has to change a configuration, and notes stay as they are.
+
+1. **If you commit with `git commit -a`, `git commit FILE`, `--include`, `--only` or
+   `-p`:** the pre-commit steps of all earlier versions checked the staged content
+   from before, not what was committed. If you run a step only in `pre_commit`, for
+   example `credentials`, scan the history once with your scanner.
+2. **If your steps run cargo or an agent:** a step could fail, be run again and be
+   reported as passed without a word (#597): cargo steps since v0.19.0, agent steps
+   in all earlier versions. A note written before cannot show it. If that matters
+   for a commit, run the step's command on it again.
+3. **If a script reacts to exit code `75`:** warden now waits only for
+   golangci-lint's lock. A tool that refuses to start with "could not acquire
+   lock", "unable to acquire lock", "another instance is already running" or
+   "resource temporarily unavailable (os error 11)" gives a failed step, exit `1`.
+4. **`warden clean` removes the run history of the whole clone,** not only of the
+   worktree it runs in.
 
 ### Fixed
 
+- **Pre-commit checks what the commit will contain, in every form of `git commit`.**
+  With `git commit -a`, `git commit FILE`, `--include`, `--only` and `-p`, git keeps
+  that content in an index of its own. warden read the repository's normal index
+  instead, so the steps saw the content from before. A commit whose content warden
+  cannot read is stopped now.
+- **A failure after a tool waited for a lock is a failure** (#597). warden took
+  cargo's "Blocking waiting for file lock" for a refusal to start, though cargo
+  then runs. Real test failures were reported as "could not run: another process
+  holds its lock" with exit 75, and a command that failed within a minute was run
+  again and passed if a later attempt did. Only golangci-lint's own refusal is
+  retried now; a step that a signal ended while it waited names the signal.
+- **An agent step that failed before it passed says so** (#597). warden starts a
+  failing agent up to three times and did not mention the failures when a later
+  attempt passed. The run now warns with the exit codes, and the note's evidence
+  chain has one `<step>.failed-attempt` entry for each.
 - **`warden report` covers all worktrees of a clone, and all waiting** (#589). Each
   linked worktree had a history of its own, which was lost with the worktree. New
   lines go to one file for the clone, and the old files are still read. A run that
   was stopped now records how long it had waited for its `pre_push_prefix`.
   `warden clean` removes the history of the whole clone.
+
+### Added
+
+- **`warden clean --all` removes the build caches of every worktree of a repository**
+  (#584), and leaves one that a run is using. With `--dry-run` it lists them with
+  size, last use and worktree. `warden status` shows their total size.
 
 ## [0.57.0] - 2026-12-27
 

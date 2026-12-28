@@ -69,7 +69,7 @@ func (s AgentStep) Run(ctx context.Context, sc application.StepContext) (domain.
 				") because a custom agent's environment needs are unknown"), nil
 	}
 
-	out, err := s.invoke(ctx, command, sc)
+	out, failed, err := s.invoke(ctx, command, sc)
 	err = budgeted(sc, err, time.Now())
 	var boundary *domain.AgentBoundaryObservation
 	if sc.AgentBoundary.Active() {
@@ -94,10 +94,11 @@ func (s AgentStep) Run(ctx context.Context, sc application.StepContext) (domain.
 				Fix: &domain.Fix{Command: "# raise the budget in .warden.yaml, e.g. timeouts: { " +
 					string(s.name) + ": \"10m\" }"},
 			}},
-			Summary:       string(s.name) + " timed out",
-			TimedOut:      true,
-			AgentBoundary: boundary,
-			Agent:         sc.Agent,
+			Summary:        string(s.name) + " timed out",
+			TimedOut:       true,
+			AgentBoundary:  boundary,
+			Agent:          sc.Agent,
+			FailedAttempts: failed,
 		}, nil
 	}
 	if err != nil {
@@ -110,18 +111,20 @@ func (s AgentStep) Run(ctx context.Context, sc application.StepContext) (domain.
 				Severity: domain.SeverityMedium,
 				Message:  string(s.name) + " agent (" + sc.Agent + ") failed: " + strings.TrimSpace(err.Error()),
 			}},
-			Summary:       string(s.name) + " failed",
-			AgentBoundary: boundary,
-			Agent:         sc.Agent,
+			Summary:        string(s.name) + " failed",
+			AgentBoundary:  boundary,
+			Agent:          sc.Agent,
+			FailedAttempts: failed,
 		}, nil
 	}
 	return domain.StepResult{
 		Step:   s.name,
 		Status: domain.StepPass,
 		// Exit 0 says the agent ran, not what it concluded (#532).
-		Summary:       string(s.name) + " (" + sc.Agent + "): " + domain.AgentRanLabel + ": " + firstLine(out),
-		AgentBoundary: boundary,
-		Agent:         sc.Agent,
+		Summary:        string(s.name) + " (" + sc.Agent + "): " + domain.AgentRanLabel + ": " + firstLine(out),
+		AgentBoundary:  boundary,
+		Agent:          sc.Agent,
+		FailedAttempts: failed,
 	}, nil
 }
 
@@ -153,8 +156,9 @@ func (s AgentStep) configBlocked(reason, message string) domain.StepResult {
 
 // invoke runs the agent command through a resilience chain: bounded retries with
 // exponential backoff, tripping a circuit breaker on repeated failure so a
-// wedged agent fails fast instead of stalling every step.
-func (s AgentStep) invoke(ctx context.Context, command string, sc application.StepContext) (string, error) {
+// wedged agent fails fast instead of stalling every step. failed says how each
+// attempt before the last one ended.
+func (s AgentStep) invoke(ctx context.Context, command string, sc application.StepContext) (out string, failed []string, err error) {
 	cb := circuitbreaker.New[string](circuitbreaker.Config{
 		MaxRequests: 1,
 		Timeout:     30 * time.Second,
@@ -168,10 +172,11 @@ func (s AgentStep) invoke(ctx context.Context, command string, sc application.St
 		IsRetryable: func(err error) bool {
 			return !errors.Is(err, context.Canceled)
 		},
+		OnRetry: func(_ int, err error) { failed = append(failed, attemptEnd(err)) },
 	})
 	chain := middleware.New[string]().WithCircuitBreaker(cb).WithRetry(r)
 
-	return chain.Execute(ctx, func(ctx context.Context) (string, error) {
+	out, err = chain.Execute(ctx, func(ctx context.Context) (string, error) {
 		// Run through the shell so the configured command may use the agent's
 		// own flags and pipes; a zero exit means the step passed.
 		cmd := exec.CommandContext(ctx, "sh", "-c", command)
@@ -191,6 +196,16 @@ func (s AgentStep) invoke(ctx context.Context, command string, sc application.St
 		out, err := runCaptured(cmd, sc)
 		return string(out), err
 	})
+	return out, failed, err
+}
+
+// attemptEnd says how a failed attempt ended, in the words a failed step uses.
+func attemptEnd(err error) string {
+	res := domain.StepResult{Status: domain.StepFail, ExitCode: exitCode(err), Signal: signalOf(err)}
+	if end := res.EndDescription(); end != "" {
+		return end
+	}
+	return "no exit status"
 }
 
 // expandTemplate substitutes {prompt}, {step}, and {repo} placeholders in an

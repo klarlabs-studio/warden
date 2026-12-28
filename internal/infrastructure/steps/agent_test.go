@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,5 +301,34 @@ func TestAgentStep_FailingBeforeTheDeadlineIsNoTimeout(t *testing.T) {
 	}
 	if res.Status != domain.StepFail || res.TimedOut {
 		t.Errorf("result %+v: want a plain failure, not a timeout", res)
+	}
+}
+
+// #597: warden repeats an agent that fails. A pass after a failed attempt must
+// carry the failure, so that neither the run nor the note shows a clean pass.
+func TestAgentStep_AFailedAttemptIsKeptOnAPass(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("command assumes a POSIX shell")
+	}
+	step := NewAgentStep(domain.StepReview, "review")
+	run := func(command string) domain.StepResult {
+		t.Helper()
+		res, err := step.Run(context.Background(), application.StepContext{
+			WorktreeDir: t.TempDir(), Agent: "faux", AgentCommand: command,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := run(`[ -e seen ] || { touch seen; echo "two problems"; exit 3; }; echo fine`)
+	if res.Status != domain.StepPass || !slices.Equal(res.FailedAttempts, []string{"exit 3"}) {
+		t.Errorf("status %s, failed attempts %q; want a pass that names exit 3", res.Status, res.FailedAttempts)
+	}
+	if res := run("echo fine"); len(res.FailedAttempts) != 0 {
+		t.Errorf("a first pass has no failed attempts, got %q", res.FailedAttempts)
+	}
+	if res := run("exit 4"); res.Status != domain.StepFail || !slices.Equal(res.FailedAttempts, []string{"exit 4", "exit 4"}) {
+		t.Errorf("status %s, failed attempts %q; want the two before the last", res.Status, res.FailedAttempts)
 	}
 }

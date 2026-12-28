@@ -2,7 +2,9 @@ package steps
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -11,13 +13,29 @@ import (
 	"go.klarlabs.de/warden/internal/domain"
 )
 
+// What golangci-lint 2.12.2 and 2.16.0 print, and nothing else, when another
+// copy holds the lock.
+const linterRefusal = "Error: parallel golangci-lint is running\n" +
+	"The command is terminated due to an error: parallel golangci-lint is running\n"
+
+// The shape of a cargo test run that waited for a lock and then ran.
+const cargoWaited = "    Blocking waiting for file lock on package cache\n" +
+	"    Blocking waiting for file lock on build directory\n"
+const cargoFailures = "   Compiling c v0.1.0 (/w/c)\n" +
+	"    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.20s\n" +
+	"     Running unittests src/lib.rs (target/debug/deps/c-1)\n\nrunning 3 tests\n" +
+	"test good ... ok\ntest bad ... FAILED\ntest worse ... FAILED\n\nfailures:\n    bad\n    worse\n\n" +
+	"test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n" +
+	"error: test failed, to rerun pass `--lib`\n"
+
 func TestIsContention(t *testing.T) {
 	contending := []string{
 		"Error: parallel golangci-lint is running",
 		"ERROR: PARALLEL GOLANGCI-LINT IS RUNNING", // matched case-insensitively
-		"Blocking waiting for file lock on build directory",
-		"another instance is already running",
-		"could not acquire lock on /tmp/x",
+		linterRefusal,
+		strings.ReplaceAll(linterRefusal, "\n", "\r\n"),
+		linterRefusal + "make: *** [lint] Error 3\n", // a task runner adds its own line
+		"lint-1  | " + linterRefusal,                 // or a prefix
 	}
 	for _, out := range contending {
 		if !isContention(out) {
@@ -33,11 +51,76 @@ func TestIsContention(t *testing.T) {
 		"FAIL\tgo.klarlabs.de/warden/internal/cli\t0.4s",
 		"level=error msg=\"running is required\"",
 		"lock the mutex before reading the map", // a lint message *about* locks
+		// Printed while working, not instead of it.
+		cargoWaited,
+		cargoWaited + cargoFailures,
+		"thread 'main' panicked: failed to spawn thread: Resource temporarily unavailable (os error 11)",
+		// No single tool's refusal: a test of a lock prints these as well.
+		"--- FAIL: TestLock\n    lock_test.go:9: could not acquire lock on /tmp/x",
+		"unable to acquire lock, trying again",
+		"another instance is already running",
+		// The refusal quoted by something that did run.
+		"    a_test.go:9: got \"Error: parallel golangci-lint is running\", want none",
 	}
 	for _, out := range notContending {
 		if isContention(out) {
 			t.Errorf("isContention(%q) = true, want false", out)
 		}
+	}
+}
+
+// #597: cargo says that it waits for a lock and then runs. The step is judged by
+// what the command found: once, as a failure, with the command's exit code.
+func TestShellStep_AFailureAfterAWaitIsAFailure(t *testing.T) {
+	dir := t.TempDir()
+	runs := filepath.Join(dir, "runs")
+	if err := os.WriteFile(filepath.Join(dir, "log"), []byte(cargoWaited+cargoFailures), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A second attempt would pass, as a flaky test can.
+	script := `echo run >> runs; [ "$(grep -c run runs)" = 1 ] || exit 0; cat log; exit 101`
+	sc := application.StepContext{WorktreeDir: dir, Commands: map[string]string{"test": script}}
+	res, err := NewShellStep(domain.StepTest, "test").Run(context.Background(), sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.StepFail || res.Blocker != domain.BlockerNone || res.Summary != "test failed" {
+		t.Fatalf("status %s, blocker %q, summary %q; want an ordinary failure", res.Status, res.Blocker, res.Summary)
+	}
+	if res.ExitCode != 101 || !res.CommandVerdict {
+		t.Errorf("exit %d, command verdict %v; want 101 and the command's own verdict", res.ExitCode, res.CommandVerdict)
+	}
+	if msg := res.Findings[0].Message; !strings.Contains(msg, "2 failed") || strings.Contains(msg, "Nothing is wrong") {
+		t.Errorf("message must be the test results: %q", msg)
+	}
+	if b, _ := os.ReadFile(runs); strings.Count(string(b), "run") != 1 {
+		t.Errorf("the command ran %d times, want once", strings.Count(string(b), "run"))
+	}
+}
+
+// Killed while it waited, cargo has printed nothing but the waiting line. That
+// says neither that the lock was the end of it nor what the check would have
+// found: the step names the signal and shows the line, and is not run again.
+func TestShellStep_KilledWhileWaitingNamesTheSignal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no signals")
+	}
+	sc := application.StepContext{
+		WorktreeDir: t.TempDir(),
+		Commands:    map[string]string{"test": `echo "    Blocking waiting for file lock on build directory"; kill -TERM $$; sleep 5`},
+	}
+	res, err := NewShellStep(domain.StepTest, "test").Run(context.Background(), sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != domain.StepFail || res.Blocker != domain.BlockerNone {
+		t.Fatalf("status %s, blocker %q; want a failure", res.Status, res.Blocker)
+	}
+	if got := res.EndDescription(); got != "killed by SIGTERM" {
+		t.Errorf("EndDescription = %q, want the signal", got)
+	}
+	if !strings.Contains(res.Findings[0].Message, "waiting for file lock") {
+		t.Errorf("the waiting line must be shown: %q", res.Findings[0].Message)
 	}
 }
 
