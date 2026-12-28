@@ -45,8 +45,16 @@ func TestNoxGate_PinsTheVersionCIUses(t *testing.T) {
 			t.Errorf("%s does not install nox %s %s", path, version[1], sum[1])
 		}
 	}
-	if !strings.Contains(readText(t, "../.warden.yaml"), `security-scan: "bash scripts/nox-gate.sh"`) {
-		t.Error(".warden.yaml does not run scripts/nox-gate.sh as security-scan")
+	var config struct {
+		Commands map[string]string `yaml:"commands"`
+	}
+	if err := yaml.Unmarshal([]byte(readText(t, "../.warden.yaml")), &config); err != nil {
+		t.Fatal(err)
+	}
+	// native-container-reuse.sh runs this suite with the container test profile
+	// in place of the configuration; it has no scan. Nothing else may lack one.
+	if config.Commands["test"] != "/usr/local/bin/warden-linux-test" && config.Commands["security-scan"] != "bash scripts/nox-gate.sh" {
+		t.Errorf(".warden.yaml runs %q as security-scan, not scripts/nox-gate.sh", config.Commands["security-scan"])
 	}
 }
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Controlled integration test: the temporary signer is never a production key.
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "native-container-reuse: line $LINENO stopped it: $BASH_COMMAND" >&2' ERR
 protected=$(realpath "$1")
 source_repo=$(realpath "$2")
 work=$(realpath "$3")
@@ -28,7 +29,7 @@ ci-policy --repo "$PWD" --template "$template" --base "$base" --commit "$sha" \
   --branch reuse-fixture > "$artifacts/policy.json"
 warden key show > "$artifacts/public-key.txt"
 key=$(awk '/^fingerprint: / {print $2}' "$artifacts/public-key.txt")
-[[ "$key" =~ ^[0-9a-f]{16}$ ]] || exit 1
+[[ "$key" =~ ^[0-9a-f]{16}$ ]] || { echo "native-container-reuse: warden key show gave no fingerprint" >&2; exit 1; }
 export WARDEN_JOB_POLICY="$artifacts/policy.json" WARDEN_COMMIT="$sha"
 export WARDEN_PLAN_MODE=enforce WARDEN_TRUSTED_KEYS="$key"
 plan() { bash "$protected/.github/actions/ci-plan.sh"; }
@@ -36,7 +37,13 @@ assert_run() { jq -e '.run_jobs == ["test"] and .reusable_jobs == [] and .eligib
 plan > "$artifacts/before.json"
 assert_run "$artifacts/before.json"
 started=$(date +%s)
-warden run pre-push --attest-only < /dev/null > "$artifacts/gate.log" 2>&1
+warden run pre-push --attest-only < /dev/null > "$artifacts/gate.log" 2>&1 || {
+  code=$?
+  # Names only: the log is test output, and the runner obeys "::" lines in it.
+  grep -aoE '^( *--- FAIL: |FAIL[[:space:]]+)[A-Za-z0-9_./-]+' "$artifacts/gate.log" | head -n 20 >&2 || true
+  echo "native-container-reuse: the gate ended with exit $code; all of its output is gate.log in the artifact" >&2
+  exit "$code"
+}
 elapsed=$(( $(date +%s) - started ))
 # Assert the published artifact, not just the gate's exit status.
 git --git-dir="$work/origin.git" notes --ref=warden show "$sha" > "$artifacts/note.json"
