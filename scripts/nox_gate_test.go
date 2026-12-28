@@ -71,7 +71,9 @@ func TestNoxGate_Verdicts(t *testing.T) {
 	}{
 		"a finding ci-gate accepts passes": {nox: good, download: true, want: 0, says: "gate ci-gate --strict"},
 		"ci-gate decides":                  {nox: nox(writes+"; echo the finding", "exit 1"), download: true, want: 1, says: "the finding"},
-		"a scan without a result fails":    {nox: nox("echo crashed; exit 2", "exit 0"), download: true, want: 1, says: "wrote no findings.json"},
+		"a scan without a result fails":    {nox: nox("echo crashed; exit 1", "exit 0"), download: true, want: 1, says: "wrote no findings.json"},
+		"a scan that breaks off fails":     {nox: nox(writes+"; exit 2", "exit 0"), download: true, want: 1, says: "exit 2"},
+		"a scan that is killed fails":      {nox: nox(writes+"; kill -9 $$", "exit 0"), download: true, want: 1, says: "exit 137"},
 		"another archive is refused":       {nox: good, download: true, otherSum: true, want: 1, says: "want 0000"},
 		"no download":                      {nox: good, want: 1, says: "could not download"},
 		"a changed cache is not used":      {nox: good, cached: "something else", download: true, want: 0, says: "nox fake"},

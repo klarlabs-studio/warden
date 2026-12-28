@@ -4,8 +4,8 @@
 #
 # It runs exactly the nox release pinned below, whatever is on PATH: findings
 # and fingerprints differ between releases. The archive is checked against its
-# sha256 before every run, not only after a download. The scan's exit code is
-# not used (it is non-zero for any finding); `nox ci-gate` decides, as in CI.
+# sha256 before every run, not only after a download. The scan exits 1 for any
+# finding, so `nox ci-gate` decides, as in CI; any other failure stops here.
 # --strict fails a missing baseline too, for which ci-gate only warns.
 #
 # The version and the linux/amd64 sum are also in ci.yml, provenance-main.yml
@@ -44,15 +44,17 @@ if ! cp "$cache/$name" "$work/$name" 2>/dev/null || [ "$(sha256 "$work/$name")" 
 	got="$(sha256 "$work/$name")"
 	[ "$got" = "$want" ] || stop "$name has sha256 $got, want $want"
 	mkdir -p "$cache"
-	cp "$work/$name" "$cache/$name.$$" && mv "$cache/$name.$$" "$cache/$name"
+	new="$(mktemp "$cache/$name.XXXXXX")"
+	cp "$work/$name" "$new" && mv "$new" "$cache/$name"
 fi
 tar -xzf "$work/$name" -C "$work" nox
 
 "$work/nox" version | head -n 1
-"$work/nox" scan . -format json -output "$work/out" >"$work/scan.log" 2>&1 || true
-if [ ! -s "$work/out/findings.json" ]; then
+scan=0
+"$work/nox" scan . -format json -output "$work/out" >"$work/scan.log" 2>&1 || scan=$?
+if [ "$scan" -gt 1 ] || [ ! -s "$work/out/findings.json" ]; then
 	cat "$work/scan.log" >&2
-	stop "the scan wrote no findings.json"
+	stop "the scan ended with exit $scan or wrote no findings.json"
 fi
 if ! "$work/nox" ci-gate --strict --input "$work/out/findings.json" --baseline .nox/baseline.json; then
 	echo "nox-gate: failed. The scan said:" >&2

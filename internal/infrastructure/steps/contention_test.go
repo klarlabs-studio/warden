@@ -74,12 +74,11 @@ func TestIsContention(t *testing.T) {
 func TestShellStep_AFailureAfterAWaitIsAFailure(t *testing.T) {
 	dir := t.TempDir()
 	runs := filepath.Join(dir, "runs")
-	log := filepath.Join(dir, "log")
-	if err := os.WriteFile(log, []byte(cargoWaited+cargoFailures), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "log"), []byte(cargoWaited+cargoFailures), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A second attempt would pass, as a flaky test can.
-	script := `echo run >> ` + runs + `; [ "$(grep -c run ` + runs + `)" = 1 ] || exit 0; cat ` + log + `; exit 101`
+	script := `echo run >> runs; [ "$(grep -c run runs)" = 1 ] || exit 0; cat log; exit 101`
 	sc := application.StepContext{WorktreeDir: dir, Commands: map[string]string{"test": script}}
 	res, err := NewShellStep(domain.StepTest, "test").Run(context.Background(), sc)
 	if err != nil {
