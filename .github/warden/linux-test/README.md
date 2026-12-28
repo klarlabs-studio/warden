@@ -188,10 +188,9 @@ both architectures from `b434168` (amd64
 `sha256:2d57c1935f7b2e37d20df45bfb68b8ba6cb30ef45087fe68009f381301ef0cb9`,
 arm64 `sha256:14a4e58b4ec5a4aaa58e5c81d23c51c36cc22b081f5fba79322b31cf4c65f1b9`).
 Both carry libexpat1 2.5.0-1+deb12u6, read with `dpkg-query` inside each image,
-along with every fix above. The three findings are waived in
-`.nox/baseline.json` as expiring entries (2027-01-02) that cite this run and
-these digests; drop them with the `FROM` bump to a base that ships deb12u6,
-and drop the recipe's pin then too.
+along with every fix above. The three findings were waived in
+`.nox/baseline.json` until nox could read the pin (#512, below). Drop the pin
+with the `FROM` bump to a base that ships deb12u6.
 
 #450 moved the `FROM` to that rebuilt base (`d82c8c8...`, #476), which ships
 the linux, shadow, glibc, util-linux, pam, zlib and libzstd fixes the base
@@ -206,7 +205,12 @@ config ids equal the receipts, and `dpkg-query` inside each reports libexpat1
 2.5.0-1+deb12u6, linux-libc-dev 6.1.195-1, login and passwd
 1:4.13.1+dfsg1-0+deb12u1, libc6 2.36-9+deb12u15 and util-linux
 2.38.1-5+deb12u4. They are now the pinned images. The base still ships expat
-deb12u5, so the expat pin and its waivers stay.
+deb12u5, so the expat pin stays.
+
+Since 1.73.0 nox reads a pinned `apt-get install name=version` in this recipe
+over the base image's packages, so the three expat waivers are gone (#512). nox
+1.75.2 reports the three advisories as high when the pin is taken out of the
+recipe, and not at all with it. An unpinned `apt-get upgrade` does not count.
 
 The base waivers that base made obsolete are gone (#450): 65 entries of
 `.nox/baseline.json`, removed by `scripts/nox_image_waivers.py` from two nox
