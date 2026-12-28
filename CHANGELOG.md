@@ -6,6 +6,11 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A private key header that is only quoted is no key** (#602). `credentials` reported
+  it wherever it stood, for example in a changelog. Now key text has to follow it.
+
 ## [0.59.0] - 2026-12-28
 
 v0.59.0 makes the `credentials` step read every new commit of a push, not only the
