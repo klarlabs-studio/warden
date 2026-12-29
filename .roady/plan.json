@@ -1,0 +1,127 @@
+{
+  "id": "plan-warden-1798473068",
+  "spec_id": "warden",
+  "tasks": [
+    {
+      "id": "task-gh-600",
+      "title": "reattest --check: say before a merge whether reattest would carry the head's gate over",
+      "description": "## What\n\n`warden reattest` carries a pull request head's gate over to the merge commit after the merge. Whether it can is only known then: when it refuses (for example because the runner identity it asks now differs from the one in the head's tree scope), the merge has already happened, and its gate runs in full.\n\nA check that runs before the merge, writes nothing, and says whether `reattest` would find its source would let a caller fix the cause first (gate the head again, repair the runner program) instead of finding out after the merge.\n\n## Proposal\n\n```sh\nwarden reattest --check --source \u003chead\u003e [--tree \u003ctree\u003e]\n```\n\nIt checks what `reattest` checks before it writes anything, and writes nothing itself: no note, no worktree in the clone, no push.\n\n1. The head has a note signed by a trusted key (as `reattest` judges it: `--key` or the roster at the default branch) that carries a tree scope.\n2. The fingerprint `reattest` would compute now equals the scope's: the runner identity (asked now, in this shell, as `reattest` asks it), warden version, policy digest, tools, platform and operator configuration.\n3. The target tree equals the head's tree. `--tree` takes the tree of the merge the forge would make (for example the tree of a pull request's test merge commit), so no local merge is needed. Without it, the check covers points 1, 2 and 4 only and says so.\n4. The commit-scoped steps that would run again, and whether this machine can run them (a signing key, the step's command).\n\n**Output:** each condition as met or not, with the reason `reattest` would give for refusing, and the steps that would run again. `--json` for scripts.\n\n**Exit code:** 0 when nothing stands in the way, non-zero with the first obstacle named.\n\n## What it cannot say\n\n- **The re-run steps' verdicts on the merge.** They read the merge commit, measured from its trusted base, which doesn't exist yet. So the check never says \"would pass\", only \"would find its source and would run these steps again\".\n- **Whether the base moves before the merge.** If it does, the merge's tree changes and point 3 no longer holds.\n\n## Why now\n\nToday the only way to know is to merge and run `reattest`. A refusal costs the full gate that the re-attestation was meant to save, and the cause (most often the runner identity) is only visible afterwards.\n\n## Acceptance\n\n- A head whose runner identity, asked now, differs from its tree scope's: `--check` exits non-zero, names the runner, and writes nothing (the clone's refs, notes and worktrees are unchanged).\n- A head whose scope matches, with `--tree` equal to its tree: exit 0, listing the steps `reattest` would run again.\n- `--tree` naming another tree: non-zero, naming the trees.\n- A head without a tree scope, or with a note no trusted key signed: non-zero, with the same reason `reattest` gives.\n\n\nhttps://claude.ai/code/session_01G8EVVoE5BLLcZpq93PtTqf",
+      "priority": "low",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/600"
+      }
+    },
+    {
+      "id": "task-gh-595",
+      "title": "Speed: could a new worktree start from a copied build cache?",
+      "description": "Split off from #584, whose bug is fixed.\n\nThe first gate in a new worktree builds from scratch. It could start from a copy of another worktree's cache.\n\n- [ ] Measure first: a new worktree with an empty and with a copied cache, same commit, three runs each\n- [ ] Under one minute saved per new worktree: don't build it, close this with the numbers\n- [ ] Otherwise: copy only within one repository, never from a cache in use, and within the shared limit\n\nFirst hint from existing runs: the first gate in a new worktree took 643 s in the test step, later ones 401, 646 and 670 s, so little may be gained.\n\nhttps://claude.ai/code/session_01G8EVVoE5BLLcZpq93PtTqf",
+      "priority": "medium",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/595"
+      }
+    },
+    {
+      "id": "task-gh-592",
+      "title": "Say in version and doctor when a newer release is out",
+      "description": "**Today:** nobody learns from warden itself that a newer release exists. An old version stays in use until somebody happens to look, also when the newer one fixes a security problem.\n\n**Wanted:** `warden version` and, where there is one, the `doctor` command add one line when a newer release exists, for example \"1.5.0 is out, you have 1.4.2\", and say when a release in between contains a security fix.\n\n- [ ] It only tells. It never downloads or installs anything\n- [ ] One setting and one environment variable switch it off\n- [ ] It asks at most once a day and keeps the answer locally; without a network, or when the answer is slow or unreadable, it says nothing and the command works as before\n- [ ] It asks only the public release source and sends nothing about the user, the machine or the project\n- [ ] It never asks in CI, without a terminal, or while warden does its actual work (a gate or a git hook)\n- [ ] The line goes to stderr, so output that other programs read stays the same; JSON output gets a field of its own\n- [ ] \"Up to date\" is said only after a check that worked; otherwise the state is \"not checked\"\n- [ ] A development build and a prerelease are compared correctly, or not at all\n- [ ] The answer from the network is treated as untrusted: only a valid version number is shown\n- [ ] warden does this on its own and needs no other tool for it\n- [ ] The documentation says what is asked, when, and how to switch it off\n\nNot urgent: known bugs come first.\n\nhttps://claude.ai/code/session_01G8EVVoE5BLLcZpq93PtTqf",
+      "priority": "low",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/592"
+      }
+    },
+    {
+      "id": "task-gh-591",
+      "title": "Collect the versions of the tools a check depends on, without a program per project",
+      "description": "**Today:** with `warden.runnerCommand` (0.57.0), a clone names a program of its own that prints the versions its checks depend on. warden keeps only a digest and reuses a result only when it is the same. That works, but every project has to write, review and install such a program outside the repository, and update the copy when it changes.\n\n**Idea:** warden collects the usual part itself. A clone names the tools (`rustc`, `cargo`, `go`, `node`, `git`, `docker`, ...) and the variables that matter, and warden works out the identity the same way everywhere.\n\n- [ ] The list belongs to the clone or the machine, never to the repository under test: a change must not choose its own identity\n- [ ] A tool that is missing is a fact; one that fails or hangs gives no identity, and the gate runs in full\n- [ ] No program from the checkout is started, and no toolchain is downloaded\n- [ ] `warden doctor` shows the list with the versions, and what changed since the last gate\n- [ ] `runnerCommand` stays for what warden cannot know, and both can be used together\n\nNot urgent: known bugs come first.\n\nhttps://claude.ai/code/session_01G8EVVoE5BLLcZpq93PtTqf",
+      "priority": "medium",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/591"
+      }
+    },
+    {
+      "id": "task-gh-563",
+      "title": "Next features after core complete",
+      "description": "After \"core complete\". Each gets its own issue when it starts.\n\n- [ ] Accept proofs for a part of a large repository; sparse working trees\n- [ ] A public demo with a person and an agent\n\n\nhttps://claude.ai/code/session_01G8EVVoE5BLLcZpq93PtTqf",
+      "priority": "low",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/563"
+      }
+    },
+    {
+      "id": "task-gh-555",
+      "title": "Nightly mutation tests for the packages that decide the gate",
+      "description": "## Why\n\nCoverage says which lines ran, not whether a test would notice a mistake. Mutation tests change the program on purpose and see whether a test fails. warden decides whether other changes may go on, so weak tests cost more here than elsewhere. Today the one-line changes are tried by hand in reviews.\n\n## Idea\n\n- A scheduled run at night, not part of the push gate and not on a pull request. At first only the packages that decide: the gate, verify, signing and the config merge.\n- A time limit, low priority, and it takes its turn in the machine's queue.\n- Survivors are listed with file and line. A person or the weekly review picks the ones that matter; they don't become issues by themselves.\n- The opposite counts, too: tests that only repeat what the compiler already guarantees, and slow or flaky fixtures.\n\n## Done when\n\n- [ ] One full run on the chosen packages, with duration, number of survivors and how many are real gaps.\n- [ ] A decision from those numbers: keep it nightly, make it weekly, or drop it.\n\nmnemos already has a mutation workflow to learn from.\n\nSource of the idea: https://tessl.io/blog/the-engineering-loops-that-make-a-software-factory-trustworthy\n\nhttps://claude.ai/code/session_01G8EVVoE5BLLcZpq93PtTqf",
+      "priority": "low",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/555"
+      }
+    },
+    {
+      "id": "task-gh-545",
+      "title": "Document and prove distinct fast-feedback, required verification and scheduled test lanes",
+      "description": "## Intent (P1; validation of existing configuration)\nUse existing pre-commit/pre-push steps, timeout controls, advisory steps (#524), signed notes and staged feedback rather than a new gate engine. Show how a repository can have cheap developer feedback and separately budgeted expensive tests without weakening its required policy.\n\n## Acceptance\n- Publish a small synthetic example and fixture with bounded fast pre-commit feedback, exact-revision required checks, and optional/scheduled expensive integration or test-effectiveness checks. Demonstrate through existing commands before proposing schema changes.\n- Fast/advisory or earlier-revision evidence must never satisfy a required gate. Missing, timed-out, skipped, stale, or changed-policy evidence must not appear as a fresh pass. Preserve profile floors and exact trusted signer policy.\n- Report time and outcome by lane/step; make repeated slowdown distinguishable from assertion failure. Reuse Kiln timing evidence (#192, #190), not a parallel scheduler.\n- A known wrong synthetic candidate fails the intended independent check; a successful agent report alone cannot produce a trusted proof. No fallback to hosted CI or weaker signer.\n- Keep examples local, bounded and opt-in; no activation in existing repositories or mandatory policy changes until reviewed.\n\nSources: [Tessl feedback budgets](https://tessl.io/blog/the-engineering-loops-that-make-a-software-factory-trustworthy); [responsible AI engineering guidelines, QR4 and DV4](https://arxiv.org/abs/2611.28996). This is a dogfood/proof proposal, not a claim that existing profiles lack these capabilities.",
+      "priority": "high",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/545"
+      }
+    },
+    {
+      "id": "task-gh-524",
+      "title": "A command for the review step, and advisory steps",
+      "description": "Run any reviewer before a push, shown to the developer, without letting it\nstop the push. warden stays independent of the tool: the configuration\nnames the command, as npm runs a script. Decided in ADR 0017 (owner,\n2026-12-23).\n\n**Stage 1: pull requests, advisory.** A reviewer workflow in kiln and\nwarden, as in nox. The check isn't required. Findings are review threads.\n(#525)\n\n**Stage 2: two generic changes in warden. Done: on main with #536 (merge e54b10f), not yet released.**\n- `commands.review` (and `intent`, `document`) runs that command instead\n  of the agent. Before, it was silently ignored.\n- `advisory: [step, …]`: a failing exit, a time-out or a missing program\n  of that step is shown with its output and doesn't stop the push.\n  - Never shown as passed: \"review: exit 1, advisory\", \"review: did not\n    run (…), advisory\".\n  - The note and the status record only that it was advisory: no output,\n    no counts.\n  - It never satisfies a required step.\n  - Refused for `credentials` and for steps a profile requires.\n\n```yaml\ncommands:\n  review: \"./scripts/review.sh\"   # any command\nsteps:\n  pre_push: [credentials, lint, test, review]\nadvisory: [review]\n```\n\n**Blocking** is leaving the step out of `advisory`; nothing in warden\nchanges for it.\n\n**What's left, and why this stays open:**\n- **The release that carries `advisory:`.** An older warden refuses a configuration that uses the key, so no product can add it until its machines run that release. The release itself is the owner's decision.\n- **The products' configuration.** After that release, each product that wants the review adds `commands.review`, `review` in `steps.pre_push`, and `advisory: [review]` to its `.warden.yaml`. A repository under the `standard` or `strict` profile gives the command another step name, because those profiles keep `review` for an agent.\n\n**Not in warden:** a preset for a particular tool, parsing its output,\nreusing its earlier results, or recording its version.\n\nhttps://claude.ai/code/session_01G8EVVoE5BLLcZpq93PtTqf",
+      "priority": "medium",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/524"
+      }
+    },
+    {
+      "id": "task-gh-602",
+      "title": "credentials: a quoted private key header without a key is reported as a key",
+      "description": "`credentials` reports a private key wherever the header line of one stands, even when no key follows. A changelog or a page of documentation that quotes the header is stopped, and rewording the text or leaving the step out is the only way past it.\n\n**Seen with v0.59.0.** The rule in `internal/infrastructure/steps/credentials.go` matches the header alone. Each of these is reported:\n\n- the header quoted in a sentence: ``finds `-----BEGIN RSA PRIVATE KEY-----` in docs``\n- the header alone in a code block\n- header, `...`, footer\n\n**Wanted.** A header counts only when key text follows it, on the same line or on the next lines. Escaped line breaks (`\\n` as two characters) count as line breaks.\n\n**A real key must never slip through because of this.** When it is not clear whether key text follows, the finding stays. Forms to test, each in a file of the change and in an earlier commit of the push:\n\n- [ ] PEM over several lines, for each kind of header the step knows\n- [ ] on one line with `\\n`, as in an `.env` file\n- [ ] in JSON, also behind a certificate on the same line\n- [ ] in a YAML block, indented\n- [ ] encrypted, with `Proc-Type` and `DEK-Info` lines and a blank line before the key text\n- [ ] cut off: no footer, or only the first line of key text\n- [ ] with Windows line endings\n- [ ] with something in front of each line: a comment sign, a quotation mark, a `+`\n\nAnd these pass: the three quotes above, and a header at the very end of a file.\n\nTwo keys must still be told apart by their text, so that a new key in place of an old one is found.",
+      "priority": "medium",
+      "estimate": "",
+      "depends_on": [],
+      "feature_id": "",
+      "origin": "issue",
+      "source": {
+        "doc": "https://github.com/klarlabs-studio/warden/issues/602"
+      }
+    }
+  ],
+  "approval_status": "pending",
+  "created_at": "2026-12-28T16:51:08.742113+01:00",
+  "updated_at": "2026-12-28T18:40:21.028368+01:00",
+  "version": 8
+}

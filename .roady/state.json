@@ -1,6 +1,38 @@
 {
   "project_id": "warden",
-  "version": 1,
-  "task_states": {},
-  "updated_at": "2026-08-03T00:15:42.055158+02:00"
+  "version": 12,
+  "task_states": {
+    "task-gh-563": {
+      "status": "pending",
+      "path": "",
+      "elapsed_minutes": 0
+    },
+    "task-gh-591": {
+      "status": "pending",
+      "path": "",
+      "elapsed_minutes": 0
+    },
+    "task-gh-595": {
+      "status": "pending",
+      "path": "",
+      "elapsed_minutes": 0
+    },
+    "task-gh-602": {
+      "status": "done",
+      "path": "",
+      "owner": "agent:warden",
+      "evidence": [
+        "8eb3900ac8f88df78820a2ea3c0e210d4ec251f5"
+      ],
+      "started_at": "2026-12-28T22:08:40.280919+01:00",
+      "completed_at": "2026-12-28T22:08:40.288434+01:00",
+      "elapsed_minutes": 0,
+      "accepted": {
+        "by": "agent:warden",
+        "reason": "merged in #603 and released in v0.60.0",
+        "at": "2026-12-28T22:08:40.810236+01:00"
+      }
+    }
+  },
+  "updated_at": "2026-12-28T22:08:40.810555+01:00"
 }
