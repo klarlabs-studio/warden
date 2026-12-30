@@ -117,9 +117,13 @@ func TestReadProcess(t *testing.T) {
 		}
 		t.Skip("no process can be read here")
 	}
-	args := []string{"-c", "read x", "a name", "", "two  words", "", "-n"}
+	args := []string{"-c", "echo up; read x", "a name", "", "two  words", "", "-n"}
 	cmd := exec.Command("sh", args...)
 	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +131,11 @@ func TestReadProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = in.Close(); _ = cmd.Wait() }()
+	// Start can return while the system still puts the new program in place, when
+	// it has no arguments yet. Its first word says that it runs.
+	if _, err := out.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
 	p, err := readProcess(cmd.Process.Pid)
 	if err != nil || p.parent != os.Getpid() {
 		t.Fatalf("parent %d, err %v; want %d", p.parent, err, os.Getpid())
@@ -152,11 +161,12 @@ func TestGone(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	p, err := readProcess(cmd.Process.Pid)
+	// Not readProcess: its program may not be in place yet (see TestReadProcess).
+	started, _, err := readState(cmd.Process.Pid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	push := &Push{pid: cmd.Process.Pid, started: p.started}
+	push := &Push{pid: cmd.Process.Pid, started: started}
 	if push.Gone() {
 		t.Error("a running process is not gone")
 	}
