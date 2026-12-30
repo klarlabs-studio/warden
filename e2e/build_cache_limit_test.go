@@ -19,7 +19,7 @@ func TestE2E_BuildCacheLimitCoversAllWorktrees(t *testing.T) {
 	h := newHarness(t)
 	h.write("Cargo.toml", "")
 	h.write(".warden.yaml", `
-commands: { test: 'head -c 4096 /dev/zero > "$CARGO_TARGET_DIR/out"; if [ -n "$HOLD" ]; then touch "$HOLD"; until [ -f "$HOLD.go" ]; do sleep 0.05; done; fi' }
+commands: { test: 'head -c 4096 /dev/zero > "$CARGO_TARGET_DIR/out"; if [ -n "$HOLD" ]; then touch "$HOLD"; `+waitLoop(`"$HOLD"`, `"$HOLD.go"`)+`; fi' }
 steps: { pre_commit: [test], pre_push: [test] }
 `)
 	h.git("add", ".")

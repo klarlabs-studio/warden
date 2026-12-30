@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,18 @@ func waitForFile(t *testing.T, path string) {
 		}
 	}
 	t.Fatalf("%s did not appear", path)
+}
+
+// waitLoop is the shell loop of a build that has said started and waits for the
+// file proceed. The shell exits instead once nobody can write that file anymore:
+// with its folder, or with this test process. Killing warden leaves its build
+// running, and a test that is cut off cleans nothing up. Both are words for a shell.
+func waitLoop(started, proceed string) string {
+	wanted := "[ -f " + started + " ]"
+	if runtime.GOOS != "windows" { // whose shell counts processes its own way
+		wanted += fmt.Sprintf(" && kill -0 %d 2>/dev/null", os.Getpid())
+	}
+	return "until [ -f " + proceed + " ]; do { " + wanted + "; } || exit 1; sleep 0.05; done"
 }
 
 // buildCacheRepo is a repository whose HEAD answers 41, which its checks
@@ -85,7 +98,7 @@ func TestE2E_GateJudgesItsOwnBuildWhileAHookRuns(t *testing.T) {
 	t.Parallel()
 	sync := t.TempDir()
 	started, proceed := filepath.Join(sync, "started"), filepath.Join(sync, "proceed")
-	h := buildCacheRepo(t, "touch '"+started+"'; until [ -f '"+proceed+"' ]; do sleep 0.05; done;")
+	h := buildCacheRepo(t, "touch '"+started+"'; "+waitLoop("'"+started+"'", "'"+proceed+"'")+";")
 
 	wait := gateOf(t, h)
 	waitForFile(t, started)
@@ -107,7 +120,7 @@ func TestE2E_GateJudgesItsOwnBuildAfterAWaitInTheQueue(t *testing.T) {
 	sync := t.TempDir()
 	started, proceed := filepath.Join(sync, "started"), filepath.Join(sync, "proceed")
 	queue := filepath.Join(sync, "queue.sh")
-	script := "#!/bin/sh\ntouch '" + started + "'\nuntil [ -f '" + proceed + "' ]; do sleep 0.05; done\nexec \"$@\"\n"
+	script := "#!/bin/sh\ntouch '" + started + "'\n" + waitLoop("'"+started+"'", "'"+proceed+"'") + "\nexec \"$@\"\n"
 	if err := os.WriteFile(queue, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -165,12 +178,12 @@ func TestE2E_GateJudgesItsOwnBuildAfterAKilledRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := buildCacheRepo(t, "touch '"+at("gate")+"'; until [ -f '"+at("gate-go")+"' ]; do sleep 0.05; done;")
+	h := buildCacheRepo(t, "touch '"+at("gate")+"'; "+waitLoop("'"+at("gate")+"'", "'"+at("gate-go")+"'")+";")
 	// The hook run's build has read its source when warden is killed. It runs
 	// as a child of the step's shell, as a compiler does.
 	h.write("slow.sh", `read answer < answer.txt
 touch '`+at("hook")+`'
-until [ -f '`+at("hook-go")+`' ]; do sleep 0.05; done
+`+waitLoop("'"+at("hook")+"'", "'"+at("hook-go")+"'")+`
 echo "$answer" > "$CARGO_TARGET_DIR/answer"
 touch '`+at("hook-done")+`'
 `)
