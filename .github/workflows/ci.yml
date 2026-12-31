@@ -360,8 +360,8 @@ jobs:
       cross-platform: false
       # Named here and not left to the shared workflow's default, so that the
       # local gate can run the same release (scripts/nox-gate.sh).
-      nox-version: "1.75.2"
-      nox-sha256: b36355d94e7d898280844f66b6987a5c1317b9f4d8c3db5fc806aaf0653955cf
+      nox-version: "1.77.0"
+      nox-sha256: 369571813fc5ee661fcece5e6fce3136aca496771e536a5668db7c944035628d
       # Only the protected verifier may supply an exact candidate reuse SHA.
       # A skipped/failed verifier emits nothing and leaves the container running.
       # Only a commit whose modules match the image's source can build offline

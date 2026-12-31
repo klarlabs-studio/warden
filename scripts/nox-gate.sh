@@ -13,16 +13,16 @@
 # and release.yml; scripts/nox_gate_test.go fails when they differ.
 set -euo pipefail
 
-version=1.75.2
+version=1.77.0
 stop() {
 	echo "nox-gate: $*; nothing was checked" >&2
 	exit 1
 }
 case "$(uname -s)/$(uname -m)" in
-Darwin/arm64) plat=darwin_arm64 want=2bce09eb6b04b9d9394cd8a38ab2de27ab18ce19cebaf277c63fb61128aceb60 ;;
-Darwin/x86_64) plat=darwin_amd64 want=d662a89b8b85e4d50648dc339c8cfefdc39f9fd2249b08b6f0237c72eeb7b73c ;;
-Linux/x86_64) plat=linux_amd64 want=b36355d94e7d898280844f66b6987a5c1317b9f4d8c3db5fc806aaf0653955cf ;;
-Linux/aarch64 | Linux/arm64) plat=linux_arm64 want=05c8a453ec178abf2ee2ab46cf1f1572805c2ac5bec36a0c1d2ca7273c3e70d8 ;;
+Darwin/arm64) plat=darwin_arm64 want=3d87fcd99499690e15a824d0813419d53d60689632e86f63c9183c26652d09f9 ;;
+Darwin/x86_64) plat=darwin_amd64 want=5ece7722cf7163b94abc56eb13457aef2f216ee1beeea2de329dca105ed04891 ;;
+Linux/x86_64) plat=linux_amd64 want=369571813fc5ee661fcece5e6fce3136aca496771e536a5668db7c944035628d ;;
+Linux/aarch64 | Linux/arm64) plat=linux_arm64 want=27e24bc07676826629ff23883f9016154f9dd6dffb80b834cd5dff3541bb1ad8 ;;
 *) stop "no nox release for $(uname -s)/$(uname -m)" ;;
 esac
 

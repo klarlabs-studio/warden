@@ -42,14 +42,6 @@
       "created_at": "2026-07-02T19:26:35.649907Z"
     },
     {
-      "fingerprint": "bfe2883db09e0dcf32b8be6adcfcb6385a10ceff29a1df98ae8d4770b33edb06",
-      "rule_id": "SEC-163",
-      "file_path": "internal/application/comment_test.go",
-      "severity": "medium",
-      "reason": "Test fixture is a base64 ed25519 PUBLIC key (comment_test.go, for signer-fingerprint rendering) — public, not a secret; three entropy rules fire on the same line.",
-      "created_at": "2026-07-02T19:26:35.649907Z"
-    },
-    {
       "fingerprint": "c9e50a4cce742cbc5831005695c97808279cafa996b44400d4fa75c12bef2148",
       "rule_id": "TAINT-006",
       "file_path": "scripts/install.ps1",
@@ -66,44 +58,12 @@
       "created_at": "2026-07-06T11:46:27.978056Z"
     },
     {
-      "fingerprint": "e1554234f2648e228852b17f658105d9b0412eb846c77eeb346bc59f1bf71fa3",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "nox 1.7.1 baseline (fingerprints from CI scan; README-prose/IAC-351/install.ps1 false-positives)",
-      "created_at": "2026-07-06T11:46:27.978057Z"
-    },
-    {
-      "fingerprint": "52922952e40b8c5ebd4fef0969dd782d57266e9ecccc4e9bddc9be74f0f6daa2",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "nox 1.7.1 baseline (fingerprints from CI scan; README-prose/IAC-351/install.ps1 false-positives)",
-      "created_at": "2026-07-06T11:46:27.978057Z"
-    },
-    {
       "fingerprint": "8378df7a1d4adb5806616a668bc89e456b48fe9b7212ca5799b5b8eddbe0ae9c",
       "rule_id": "",
       "file_path": "",
       "severity": "",
       "reason": "nox 1.7.1 baseline (fingerprints from CI scan; README-prose/IAC-351/install.ps1 false-positives)",
       "created_at": "2026-07-06T11:46:27.978057Z"
-    },
-    {
-      "fingerprint": "cc3fd855f1a5badf59b08227135b4d796c3509913767ccdb34f1d3cebf0c8984",
-      "rule_id": "IAC-308",
-      "file_path": ".github/workflows/release.yml",
-      "severity": "low",
-      "reason": "Intended: re-run a release for an existing tag (dispatch with --ref vX.Y.Z). Every publishing job runs in the protected release environment, which needs approval.",
-      "created_at": "2026-08-01T07:50:43.42737Z"
-    },
-    {
-      "fingerprint": "3a426f957431089b2582e79f030e4320d98b7097518bd4045248de5f78e29a57",
-      "rule_id": "VULN-001",
-      "file_path": "go.mod",
-      "severity": "info",
-      "reason": "GO-2026-5932 (x/crypto openpgp unmaintained). NOT REACHABLE: warden imports only x/crypto/ssh for SSHSIG verification; x/crypto/openpgp appears 0 times in the dependency graph and govulncheck confirms \"your code doesn't appear to call these\". No fixed version exists — v0.54.0 is latest and the advisory is that the package is unmaintained by design, not a fixable defect. Re-evaluate if warden ever imports openpgp, or if the advisory is superseded.",
-      "created_at": "2026-08-01T13:13:06.595749Z"
     },
     {
       "fingerprint": "603d6538d4e71b7d4058db610cfc0e512f84f3e7f587695a04148e49e25895f7",
@@ -151,42 +111,6 @@
       "created_at": "2026-12-09T20:46:05.574916Z"
     },
     {
-      "fingerprint": "357ed24bc3692929cb8acf56253f4ade1a59731756a635e4019a9c530ef62ef9",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-09T20:46:05.59324Z"
-    },
-    {
-      "fingerprint": "7dda679990b4aa124c5365a91ceace9045002ec50d39969da07539c9ccf02efa",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-09T20:46:05.593241Z"
-    },
-    {
-      "fingerprint": "d97f58aefc27d0cf431dfc000137f4edd7c08db49e3eda3d50f1af841525c4d4",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-09T20:46:05.593242Z"
-    },
-    {
-      "fingerprint": "fcf3a2fa0112cb4a2a4b9ba4b111cebb2bd81229b85e409a4128fe0e07bbf493",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "False positive: workflow_dispatch on a workflow with read-only contents permission and no secrets (ci-shadow, linux-test-contract, linux-test-pilot, native-container-reuse). A manual run can do nothing a pull_request run cannot, so an environment approval would gate nothing.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-09T20:46:05.593243Z"
-    },
-    {
       "fingerprint": "16eaa73b7c95802645b91277f1cdba1b6fbea1b07ac5155081e20d2ee4eda77c",
       "rule_id": "",
       "file_path": "",
@@ -223,33 +147,6 @@
       "created_at": "2026-12-09T22:28:25.258935Z"
     },
     {
-      "fingerprint": "0fe2d0c176ccbcaabc3fa65b88c816fcd0ecb7e3ada4192d1e3dcb467b6565f1",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "False positive (Nox-HQ/nox#1310): internal/infrastructure/steps/shell.go runs a shell step's configured command (commands: in .warden.yaml). Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-19T08:55:08.397212Z"
-    },
-    {
-      "fingerprint": "73d58388f1bd5d990cbb23d660ec365053e2a56f96237b3923a4f103a078637f",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "False positive (Nox-HQ/nox#1310): internal/infrastructure/steps/agent.go runs the configured agent command of an agent step (.warden.yaml). Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-19T08:55:08.457154Z"
-    },
-    {
-      "fingerprint": "31a4ade5c60776bec6670095981a26623526d66a68f2c2efaa798d93205d8e25",
-      "rule_id": "",
-      "file_path": "",
-      "severity": "",
-      "reason": "False positive (Nox-HQ/nox#1310): internal/cli/cmd_watch.go reruns the configured pre-commit commands (.warden.yaml) on save for warden watch. Running it through sh -c is warden's documented contract for configured commands (pipes, globs, \u0026\u0026, like a Makefile recipe or CI run:); the whole string is authored by whoever controls the repository's .warden.yaml, who can already run anything, so there is no lower-trust value to escape or allowlist and an argument vector would break the contract. CMDI-001 exempts task runners by path only.",
-      "owner": "warden-maintainers",
-      "created_at": "2026-12-19T08:55:08.514818Z"
-    },
-    {
       "fingerprint": "1ff78c7a2f40e327e00c1e8a9d6d8bda006a4e3bae122f8b9c8bf552454aa29c",
       "rule_id": "CMDI-001",
       "file_path": "internal/cli/cmd_watch.go",
@@ -274,22 +171,6 @@
       "created_at": "2026-12-26T08:49:46.393884Z"
     },
     {
-      "fingerprint": "452f009610d6f236085ff1955be930c2b51a9d25a5d8acde963c0fde5f0dc201",
-      "rule_id": "IAC-308",
-      "file_path": ".github/workflows/linux-test-image.yml",
-      "severity": "low",
-      "reason": "Intended: the manual start is this workflow's only trigger, and it runs in a protected environment that needs approval (scripts/ci-policy/dispatch_approval_test.go).",
-      "created_at": "2026-12-26T08:50:08.531866Z"
-    },
-    {
-      "fingerprint": "bcb5981e491059aab4e7c82e8078a0406ecbb317e207e8665a314b7d646aa55b",
-      "rule_id": "IAC-308",
-      "file_path": ".github/workflows/tap-credential-check.yml",
-      "severity": "low",
-      "reason": "Intended: the manual start is this workflow's only trigger, and it runs in a protected environment that needs approval (scripts/ci-policy/dispatch_approval_test.go).",
-      "created_at": "2026-12-26T08:50:08.531866Z"
-    },
-    {
       "fingerprint": "bc549bd83bda47b0f1e5c6cb3fc9d67db65f4fbd72cdd30697bdbc6657d167bb",
       "rule_id": "IAC-018",
       "file_path": ".github/workflows/ci.yml",
@@ -312,6 +193,15 @@
       "severity": "medium",
       "reason": "Second occurrence in this file (nox needs one record for each): the goreleaser job signs the checksums and the npm job signs its provenance, both with OIDC. Each job names the permission itself.",
       "created_at": "2026-12-26T08:51:16.182837Z"
+    },
+    {
+      "fingerprint": "e131aa39aebe23a54b80c0301075f4cd5927eeab05183b45b569b023e3dce98b",
+      "rule_id": "TAINT-002",
+      "file_path": "npm/bin/warden.cjs",
+      "severity": "high",
+      "reason": "False positive: the npm launcher hands its own arguments to the warden binary npm installed for this platform. spawnSync gets an argument vector and no shell, and the program's path comes from require.resolve of a package name built from process.platform and process.arch, not from any argument. Forwarding the arguments is all the launcher does.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-31T17:45:56.186553Z"
     }
   ]
 }

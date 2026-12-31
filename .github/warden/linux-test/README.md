@@ -209,7 +209,7 @@ deb12u5, so the expat pin stays.
 
 Since 1.73.0 nox reads a pinned `apt-get install name=version` in this recipe
 over the base image's packages, so the three expat waivers are gone (#512). nox
-1.75.2 reports the three advisories as high when the pin is taken out of the
+1.77.0 reports the three advisories as high when the pin is taken out of the
 recipe, and not at all with it. An unpinned `apt-get upgrade` does not count.
 
 The base waivers that base made obsolete are gone (#450): 65 entries of
