@@ -7,7 +7,7 @@
 // one prebuilt binary plus os/cpu fields, so `npm install` fetches only the
 // matching package. It also rewrites the main package's version + the
 // optionalDependencies to the release version. Node built-ins only.
-import { existsSync, mkdirSync, readdirSync, copyFileSync, chmodSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, copyFileSync, chmodSync, writeFileSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,6 +49,20 @@ function findBinary(t) {
   return null;
 }
 
+// outDir is emptied before it is filled, and it is an argument. It is this
+// script's to delete only when it holds nothing but packages of an earlier run.
+const packageDirs = new Set(TARGETS.map((t) => `warden-${t.platform}-${t.arch}`));
+function holdsOnlyPackages(dir) {
+  if (!existsSync(dir)) return true;
+  if (!statSync(dir).isDirectory()) return false;
+  return readdirSync(dir, { withFileTypes: true }).every(
+    (e) => e.name === ".DS_Store" || (e.isDirectory() && packageDirs.has(e.name)),
+  );
+}
+if (!holdsOnlyPackages(outDir)) {
+  console.error(`refusing to delete ${outDir}: it holds more than this script's packages. Name an empty or a new folder.`);
+  process.exit(1);
+}
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 

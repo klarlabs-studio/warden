@@ -202,6 +202,51 @@
       "reason": "False positive: the npm launcher hands its own arguments to the warden binary npm installed for this platform. spawnSync gets an argument vector and no shell, and the program's path comes from require.resolve of a package name built from process.platform and process.arch, not from any argument. Forwarding the arguments is all the launcher does.",
       "owner": "warden-maintainers",
       "created_at": "2026-12-31T17:45:56.186553Z"
+    },
+    {
+      "fingerprint": "efffd45e45bdf218052ebd23a0a2fc2295219290f6341d868fed455c871b6993",
+      "rule_id": "IAC-155",
+      "file_path": ".github/workflows/nox-remediate.yml",
+      "severity": "medium",
+      "reason": "False positive: a manual start does wait for approval. A job that calls a reusable workflow cannot name an environment, so the separate approve job names it (remediation, which requires a reviewer), and the job that does the work runs only if that one succeeded, or was skipped because the start was the weekly schedule. The cleanup job runs only after the work.",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-31T17:58:10.057619Z"
+    },
+    {
+      "fingerprint": "7b24c3bc131005f7784049201a751972905b1705a0de26db11995a3364a126b0",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "reason": "Harmless: release tooling. The paths are the folders that whoever runs the script chooses, and the release workflow passes none, so it uses the defaults. No path comes from anyone else, and someone who can choose these arguments can already run the script's commands. Emptying the output folder, the one destructive step, is refused for a folder that holds more than the script's own packages (scripts/npm_build_packages_test.go).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-31T17:58:22.404425Z"
+    },
+    {
+      "fingerprint": "3760964c7f2c9a110868bbaa6efed2ce2a760e4300d8255416674498a370d9eb",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "reason": "Harmless: release tooling. The paths are the folders that whoever runs the script chooses, and the release workflow passes none, so it uses the defaults. No path comes from anyone else, and someone who can choose these arguments can already run the script's commands. Emptying the output folder, the one destructive step, is refused for a folder that holds more than the script's own packages (scripts/npm_build_packages_test.go).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-31T17:58:22.404425Z"
+    },
+    {
+      "fingerprint": "9e90d75957950b8c064c08e5fe76b233ecf4bad94beb956c7c9b7c2b85c40151",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "reason": "Harmless: release tooling. The paths are the folders that whoever runs the script chooses, and the release workflow passes none, so it uses the defaults. No path comes from anyone else, and someone who can choose these arguments can already run the script's commands. Emptying the output folder, the one destructive step, is refused for a folder that holds more than the script's own packages (scripts/npm_build_packages_test.go).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-31T17:58:22.404425Z"
+    },
+    {
+      "fingerprint": "e3664b600a6b46cb7499707ec4a87930397f6f2492c48f400356388d66c9697b",
+      "rule_id": "TAINT-004",
+      "file_path": "npm/scripts/build-packages.mjs",
+      "severity": "medium",
+      "reason": "Harmless: release tooling. The paths are the folders that whoever runs the script chooses, and the release workflow passes none, so it uses the defaults. No path comes from anyone else, and someone who can choose these arguments can already run the script's commands. Emptying the output folder, the one destructive step, is refused for a folder that holds more than the script's own packages (scripts/npm_build_packages_test.go).",
+      "owner": "warden-maintainers",
+      "created_at": "2026-12-31T17:58:22.404425Z"
     }
   ]
 }
