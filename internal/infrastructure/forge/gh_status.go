@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -84,8 +85,10 @@ func (g *GH) publish(ctx context.Context, s StatusUpdate) error {
 	if s.TargetURL != "" {
 		args = append(args, "-f", "target_url="+s.TargetURL)
 	}
-	out, err := g.run(ctx, args...)
-	return statusPostError(out, err)
+	// Both streams: gh's "(HTTP 422)", which decides what the failure means,
+	// is on stderr, and the API's own explanation on stdout.
+	out, said, err := g.runSplit(ctx, args...)
+	return statusPostError(strings.TrimSpace(strings.TrimSpace(out)+"\n"+said), err)
 }
 
 // httpStatus is gh's own report of the HTTP answer it got: "(HTTP 422)".

@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -61,9 +62,13 @@ func (s SecurityScanStep) Run(ctx context.Context, sc application.StepContext) (
 				return s.containerVersionFailure(err.Error()), nil
 			}
 			if found {
-				output, _, err := runContainer(ctx, sc, sc.WorktreeDir, shellQuote(scan.Binary)+" version")
+				var answer bytes.Buffer
+				output, _, err := runContainer(ctx, sc, sc.WorktreeDir, shellQuote(scan.Binary)+" version", &answer)
 				_, err = splitCleanup(err) // the version was read; a failed removal does not change it
-				if err != nil || !scanner.SameVersion(string(output), pin.Version) {
+				// stderr is not kept apart from the engine's, so for a scanner
+				// that wrote nothing to stdout the whole output is read.
+				version := scanner.ReportedVersion(answer.String(), string(output))
+				if err != nil || !scanner.SameVersion(version, pin.Version) {
 					return s.containerVersionFailure("scanner in selected image does not report pinned version " + pin.Version), nil
 				}
 			}

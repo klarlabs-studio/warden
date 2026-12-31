@@ -9,6 +9,7 @@ All notable changes to warden are documented here. The format follows
 ### Fixed
 
 - **A hint or a warning from git is no longer read as part of its answer** ([#607](https://github.com/klarlabs-studio/warden/issues/607)). With `GIT_GRAFT_FILE` set, git 2.54 prints a deprecation hint, and warden read it as part of a commit id: the base could not be scanned, every finding counted as new, and the gate failed. The other way round, `rebase` did not recognize a shallow clone and passed it as `skipped`; it now fails it, as it does without the hint. `security-scan` compares only against a full commit id, and refuses a base name git calls ambiguous.
+- **The same for `gh` and for a scanner's version.** An update notice from `gh` could break the CI status, and be reported as the link of the pull request warden had just opened. A warning naming a version was read as the installed scanner's: it could refuse the pinned version, or, in a container, pass another one. warden reads stdout; a scanner that prints its version on stderr only is still read there.
 
 ## [0.60.0] - 2026-12-28
 

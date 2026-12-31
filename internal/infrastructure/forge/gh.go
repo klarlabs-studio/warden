@@ -33,11 +33,16 @@ func (g *GH) Available() bool {
 	return err == nil
 }
 
+// run is gh's answer: its stdout, and only that. gh prints notices, such as
+// that a newer release is out, on stderr beside a correct answer, and read with
+// it they break the JSON or put their own link last (#607). What gh says there
+// belongs to the error.
 func (g *GH) run(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.Dir = g.dir
-	out, err := cmd.CombinedOutput()
-	return strings.TrimSpace(string(out)), err
+	out, said, err := g.runSplit(ctx, args...)
+	if err != nil && said != "" {
+		err = fmt.Errorf("%w: %s", err, said)
+	}
+	return strings.TrimSpace(out), err
 }
 
 // runSplit is run with the two streams kept apart. `gh api --include` writes

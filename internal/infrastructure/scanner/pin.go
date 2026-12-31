@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -230,9 +231,21 @@ func LocalVersion(ctx context.Context, dir, binary string) string {
 	}
 	cmd := exec.CommandContext(ctx, binary, "version")
 	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
 		return ""
 	}
-	return normalizeVersion(string(out))
+	return ReportedVersion(stdout.String(), stderr.String())
+}
+
+// ReportedVersion is the version a `version` command answered with. The answer
+// is its stdout: a warning on stderr can name another version (#607). Only a
+// command that wrote nothing to stdout is read from stderr, for a scanner that
+// prints its version there.
+func ReportedVersion(stdout, stderr string) string {
+	if strings.TrimSpace(stdout) == "" {
+		return normalizeVersion(stderr)
+	}
+	return normalizeVersion(stdout)
 }
