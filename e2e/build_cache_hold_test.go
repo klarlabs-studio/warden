@@ -186,6 +186,7 @@ touch '`+at("hook")+`'
 `+waitLoop("'"+at("hook")+"'", "'"+at("hook-go")+"'")+`
 echo "$answer" > "$CARGO_TARGET_DIR/answer"
 touch '`+at("hook-done")+`'
+sleep 1
 `)
 	config, err := os.ReadFile(filepath.Join(h.dir, ".warden.yaml"))
 	if err != nil {
@@ -216,8 +217,18 @@ touch '`+at("hook-done")+`'
 		t.Fatalf("the gate of a commit that fails its checks exited %d, want 1:\n%s", code, out)
 	}
 
-	// The build has ended, and the cache is free again.
-	if out, code := gateOf(t, h)(); code != 1 || strings.Contains(out, "builds without it") {
-		t.Fatalf("the gate after the build ended exited %d, want 1 and the cache:\n%s", code, out)
+	// The build has written its output, and the cache is free again once the
+	// last process of the killed run has ended, which is a moment later.
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(100 * time.Millisecond) {
+		out, code := gateOf(t, h)()
+		if code != 1 {
+			t.Fatalf("the gate after the build ended exited %d, want 1:\n%s", code, out)
+		}
+		if !strings.Contains(out, "builds without it") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the cache is still held a minute after the build ended:\n%s", out)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -66,11 +67,11 @@ func (RebaseStep) Run(ctx context.Context, sc application.StepContext) (domain.S
 	// Only exit 1 says that, and only in a complete history: in a shallow
 	// clone the common history may simply not be here (#466). git failing
 	// any other way is not an answer, and fails the step.
-	if out, err := gitOut(ctx, sc.WorktreeDir, "merge-base", base, "HEAD"); err != nil {
+	if _, err := gitOut(ctx, sc.WorktreeDir, "merge-base", base, "HEAD"); err != nil {
 		var exit *exec.ExitError
 		switch {
 		case !errors.As(err, &exit) || exit.ExitCode() != 1:
-			return failed("could not find the history this branch shares with " + base + ": " + strings.TrimSpace(out)), nil
+			return failed("could not find the history this branch shares with " + base + ": " + gitSaid(err)), nil
 		case isShallow(ctx, sc.WorktreeDir):
 			return failed(fmt.Sprintf("this is a shallow clone, and the history this branch shares with %s is not in it, so the branch cannot be checked against it. Fetch the history and push again:\n  git fetch --unshallow %s",
 				base, remoteOf(sc))), nil
@@ -102,7 +103,7 @@ func (RebaseStep) Run(ctx context.Context, sc application.StepContext) (domain.S
 		}, nil
 	default:
 		// Fail closed: an unchecked branch is not a branch that merges cleanly.
-		return failed("could not check the branch against " + base + " (git merge-tree --write-tree needs git 2.38 or later): " + strings.TrimSpace(out)), nil
+		return failed("could not check the branch against " + base + " (git merge-tree --write-tree needs git 2.38 or later): " + gitSaid(err)), nil
 	}
 }
 
@@ -217,14 +218,54 @@ func refExists(ctx context.Context, dir, ref string) bool {
 	return err == nil
 }
 
-// gitOut runs git in dir and returns combined output. The environment is
-// scrubbed of git's hook variables: dir is the disposable worktree, and a
-// GIT_INDEX_FILE inherited from the invoking hook points at the live checkout's
-// index — relatively, so it does not even resolve from here (see scrubbedEnv).
+// gitOut runs git in dir and returns what it answered: its stdout, and only
+// that. git prints hints and warnings on stderr beside a correct answer, which
+// read with it turn a commit id into a sentence (#607). When git fails, the
+// error carries what it said (gitSaid).
 func gitOut(ctx context.Context, dir string, args ...string) (string, error) {
+	out, _, err := gitRun(ctx, dir, args...)
+	return out, err
+}
+
+// gitRun is gitOut that also returns stderr. The environment is scrubbed of
+// git's hook variables: dir is the disposable worktree, and a GIT_INDEX_FILE
+// inherited from the invoking hook points at the live checkout's index —
+// relatively, so it does not even resolve from here (see scrubbedEnv). LC_ALL
+// keeps git's words the ones warden knows.
+func gitRun(ctx context.Context, dir string, args ...string) (stdout, stderr string, err error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = scrubbedEnv()
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	cmd.Env = append(scrubbedEnv(), "LC_ALL=C")
+	var out, said bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &said
+	if err := cmd.Run(); err != nil {
+		return out.String(), said.String(), &gitError{err: err, said: strings.TrimSpace(said.String())}
+	}
+	return out.String(), said.String(), nil
+}
+
+// gitError is a git command that failed, with what git said about it. It
+// unwraps to the *exec.ExitError, whose exit code some callers read.
+type gitError struct {
+	err  error
+	said string
+}
+
+func (e *gitError) Error() string {
+	if e.said == "" {
+		return e.err.Error()
+	}
+	return e.err.Error() + ": " + e.said
+}
+
+func (e *gitError) Unwrap() error { return e.err }
+
+// gitSaid is git's own message for a failed command, or how it failed when it
+// said nothing.
+func gitSaid(err error) string {
+	var ge *gitError
+	if errors.As(err, &ge) && ge.said != "" {
+		return ge.said
+	}
+	return err.Error()
 }

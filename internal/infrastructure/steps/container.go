@@ -1,12 +1,14 @@
 package steps
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/csv"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,7 +178,10 @@ func containerProbeContext(ctx context.Context, bin string, args ...string) ([]b
 // Before the command, the image shell reports its initial bounds on the engine
 // output stream. Only the first framed report is accepted; subsequent command
 // output cannot replace it. This trusts the local engine and inspected image.
-func runContainer(ctx context.Context, sc application.StepContext, dir, command string) (out []byte, observed *domain.ContainerObservation, runErr error) {
+//
+// answer, when given, receives the command's stdout alone, without the
+// observation probe's: out mixes in the command's and the engine's stderr.
+func runContainer(ctx context.Context, sc application.StepContext, dir, command string, answer ...*bytes.Buffer) (out []byte, observed *domain.ContainerObservation, runErr error) {
 	selected := sc.Container
 	token := make([]byte, 16)
 	if _, err := rand.Read(token); err != nil {
@@ -205,9 +210,18 @@ func runContainer(ctx context.Context, sc application.StepContext, dir, command 
 	env := selected.Environment
 	var probeStdout probeCapture
 	begin, end := "warden-observation-begin-"+nonce, "warden-observation-end-"+nonce
+	var stdout io.Writer = &probeStdout
+	if len(answer) > 0 {
+		stdout = io.MultiWriter(&probeStdout, answer[0])
+	}
 	defer func() {
 		_, observed = extractObservation(probeStdout.Bytes(), begin, end)
 		out = stripObservationFrame(out, probeStdout.Bytes(), begin, end)
+		if len(answer) > 0 {
+			own := stripObservationFrame(answer[0].Bytes(), probeStdout.Bytes(), begin, end)
+			answer[0].Reset()
+			_, _ = answer[0].Write(own)
+		}
 	}()
 	var stdoutLine func(string)
 	if onOutput := sc.OnOutput; onOutput != nil {
@@ -230,7 +244,7 @@ func runContainer(ctx context.Context, sc application.StepContext, dir, command 
 		"printf '%s\\n' " + shellQuote(begin) + ";\n" + observationProbe("") +
 		"printf '%s\\n' " + shellQuote(end) + ";\n" + command
 	if env.Runtime == "apple" {
-		out, runErr = runAppleContainer(ctx, sc, abs, name, checked, &probeStdout, stdoutLine)
+		out, runErr = runAppleContainer(ctx, sc, abs, name, checked, stdout, stdoutLine)
 		return out, nil, runErr
 	}
 	if selected.Reference == "" {
@@ -259,7 +273,7 @@ func runContainer(ctx context.Context, sc application.StepContext, dir, command 
 	cmd := exec.CommandContext(ctx, selected.Binary, args...)
 	cmd.Env = scrubbedEnv()
 	proc.Isolate(cmd)
-	out, runErr = runCapturedStdout(cmd, sc, &probeStdout, stdoutLine)
+	out, runErr = runCapturedStdout(cmd, sc, stdout, stdoutLine)
 	if ctx.Err() != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

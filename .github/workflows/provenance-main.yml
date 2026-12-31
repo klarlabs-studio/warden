@@ -90,8 +90,8 @@ jobs:
       - name: Install nox
         env:
           # keep in sync with klarlabs-studio/.github .../go-ci.yml
-          NOX_VERSION: "1.75.2"
-          NOX_SHA256: b36355d94e7d898280844f66b6987a5c1317b9f4d8c3db5fc806aaf0653955cf
+          NOX_VERSION: "1.77.0"
+          NOX_SHA256: 369571813fc5ee661fcece5e6fce3136aca496771e536a5668db7c944035628d
         run: |
           set -euo pipefail
           curl -fsSL -o "$RUNNER_TEMP/nox.tar.gz" \
