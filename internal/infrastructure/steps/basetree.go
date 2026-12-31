@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"go.klarlabs.de/warden/internal/domain"
 )
 
 // fallbackBaseRefs are the last-resort refs for a branch with no upstream: the
@@ -33,11 +35,11 @@ var errNoBase = errors.New("no base ref")
 // remote default branch remain as fallbacks.
 func resolveBaseSHA(ctx context.Context, dir, branch, configured string) (string, error) {
 	if configured != "" {
-		sha, err := gitOut(ctx, dir, "merge-base", "HEAD", configured)
+		sha, err := baseCommit(ctx, dir, configured)
 		if err != nil {
-			return "", fmt.Errorf("security_scan.base %q: %s", configured, strings.TrimSpace(sha))
+			return "", fmt.Errorf("security_scan.base %q: %w", configured, err)
 		}
-		return strings.TrimSpace(sha), nil
+		return sha, nil
 	}
 
 	var candidates []string
@@ -55,13 +57,35 @@ func resolveBaseSHA(ctx context.Context, dir, branch, configured string) (string
 	candidates = append(candidates, fallbackBaseRefs...)
 
 	for _, ref := range candidates {
-		if sha, err := gitOut(ctx, dir, "merge-base", "HEAD", ref); err == nil {
-			if s := strings.TrimSpace(sha); s != "" {
-				return s, nil
-			}
+		sha, err := baseCommit(ctx, dir, ref)
+		var ge *gitError
+		if errors.As(err, &ge) {
+			continue // this ref is not there, or shares no history
 		}
+		// An answer that cannot be trusted is not passed over for the next
+		// ref, which could be a different base.
+		return sha, err
 	}
 	return "", errNoBase
+}
+
+// baseCommit is the commit HEAD shares with ref, as a full commit id, or a
+// refusal to compare against anything else. git answers for an ambiguous name
+// with one of the branches or tags it could mean, and warns: a local branch
+// named like the remote one can be HEAD itself, and then nothing is new.
+func baseCommit(ctx context.Context, dir, ref string) (string, error) {
+	out, said, err := gitRun(ctx, dir, "merge-base", "HEAD", ref)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(said, "is ambiguous") {
+		return "", fmt.Errorf("git says the name %q is ambiguous; name the full ref, such as refs/remotes/origin/main, in security_scan.base", ref)
+	}
+	sha := strings.TrimSpace(out)
+	if !domain.IsFullObjectName(sha) {
+		return "", fmt.Errorf("git answered %q for the history shared with %q, which is not a full commit id", sha, ref)
+	}
+	return sha, nil
 }
 
 // upstreamOf resolves a tracking ref to its symbolic name, or "" when there is

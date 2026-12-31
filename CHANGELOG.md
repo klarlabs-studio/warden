@@ -6,6 +6,10 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A hint or a warning from git is no longer read as part of its answer** ([#607](https://github.com/klarlabs-studio/warden/issues/607)). With `GIT_GRAFT_FILE` set, git 2.54 prints a deprecation hint, and warden read it as part of a commit id: the base could not be scanned, every finding counted as new, and the gate failed. The other way round, `rebase` did not recognize a shallow clone and passed it as `skipped`; it now fails it, as it does without the hint. `security-scan` compares only against a full commit id, and refuses a base name git calls ambiguous.
+
 ## [0.60.0] - 2026-12-28
 
 v0.60.0 makes the `credentials` step recognise the kinds of private keys and the
@@ -15,8 +19,8 @@ line of one is quoted.
 **Upgrade notes.** Nobody has to change a configuration, and notes stay as they are.
 
 1. **A push can be stopped that passed before:** one that adds a key or a token
-   listed below. A made-up token in angle brackets, such as `<xoxb-your-bot-token>`, can
-   stop one too. The message says how to get it out.
+   listed below. A made-up token in angle brackets, such as a placeholder behind the
+   `xoxb-` of a Slack bot token, can stop one too. The message says how to get it out.
 2. **To know whether such a key or token was pushed earlier,** scan the history once with
    your scanner, and revoke what it finds. Look first for age keys, which have no password,
    and for PGP and PuTTY keys, which can be stored without one.
