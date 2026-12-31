@@ -6,6 +6,25 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.60.1] - 2026-12-31
+
+v0.60.1 reads the answers of `git`, `gh` and your scanner from their standard output
+only, so a hint or a warning beside an answer no longer changes it. With git 2.54 and
+`GIT_GRAFT_FILE` set, one such hint made `security-scan` count every finding as new,
+and let `rebase` pass a shallow clone it had not checked.
+
+**Upgrade notes.** Nobody has to change a configuration, and notes stay as they are.
+Three things are stricter, and can stop a push that passed before:
+
+1. **A shallow clone that cannot be checked fails `rebase`,** also when git prints a
+   hint. Run `git fetch --unshallow` with your remote.
+2. **A base name that git calls ambiguous is refused,** for example when a local branch
+   is named `origin/main`. Rename that branch, or name the full ref in
+   `security_scan.base`, such as `refs/remotes/origin/main`.
+3. **In a container, the pinned scanner version must be the one the scanner answers
+   with.** A warning that names the pinned version no longer satisfies the pin. Put the
+   pinned version into the image.
+
 ### Fixed
 
 - **A hint or a warning from git is no longer read as part of its answer** ([#607](https://github.com/klarlabs-studio/warden/issues/607)). With `GIT_GRAFT_FILE` set, git 2.54 prints a deprecation hint, and warden read it as part of a commit id: the base could not be scanned, every finding counted as new, and the gate failed. The other way round, `rebase` did not recognize a shallow clone and passed it as `skipped`; it now fails it, as it does without the hint. `security-scan` compares only against a full commit id, and refuses a base name git calls ambiguous.
