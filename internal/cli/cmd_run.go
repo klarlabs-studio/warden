@@ -123,6 +123,9 @@ func cmdRun(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, runUsage)
 		return 2
 	}
+	if domain.IsLane(args[0]) {
+		return cmdRunLane(args[0], args[1:], stdout, stderr)
+	}
 	hook, err := domain.ParseHook(args[0])
 	if err != nil {
 		return fail(stderr, err)

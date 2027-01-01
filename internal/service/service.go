@@ -397,6 +397,11 @@ func (s *Service) CheckWorkingTree(ctx context.Context, base, tree string) (appl
 	return s.runner.CheckWorkingTree(ctx, base, tree)
 }
 
+// RunLane runs the checks of a schedule or release lane (ADR 0025).
+func (s *Service) RunLane(ctx context.Context, lane string) (application.LaneResult, error) {
+	return s.runner.RunLane(ctx, lane)
+}
+
 // Run drives a hook invocation end to end.
 func (s *Service) Run(ctx context.Context, hook domain.Hook) (application.RunResult, error) {
 	// git starts a push gate by naming what it pushes. Without that the gate was

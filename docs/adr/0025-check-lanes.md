@@ -64,8 +64,8 @@ configuration digest.
 
 ## Limits of this slice
 
-- **Warden cannot run the moved checks yet**, nor record their results. The
-  repository's scheduler or release job runs the command itself.
+- **Nothing reads the recorded results yet** (see the second slice below). The
+  first slice could not run the moved checks at all.
 - A command that emulates or cross-tests another platform inside itself runs on
   the machine's platform as far as warden can see. Do not declare a platform for
   it.
@@ -82,6 +82,31 @@ configuration digest.
    does. Passing would let one line of configuration take a check off the push
    without a policy change anybody sees.
 2. **Results of scheduled and release runs go to a notes ref of their own, per
-   platform**, so the push's note is never replaced. Not built yet.
+   platform**, so the push's note is never replaced. Built in the second slice.
 3. **`platforms` also chooses the container platform of its step**, so warden
    runs an emulated check itself and records what ran. Not built yet.
+
+## Second slice: running a lane and keeping its result
+
+`warden run schedule` and `warden run release` are what a scheduler or a
+release job calls. Warden starts neither by itself.
+
+- The steps of the lane run on `HEAD` in a disposable worktree, without the
+  rules of `rules:`, without a cache and without `pre_push_prefix`. A scheduler
+  that has a queue puts the command in it.
+- A step that counts on another platform is named and left to that machine.
+  Where no step is left, the command exits 78: nothing was checked.
+- A pass writes one signed record per platform the steps ran on, to
+  `refs/notes/warden-lane/<os>-<arch>`, and publishes it. No signing key, no
+  run. A failure writes nothing.
+- A commit's note there holds the newest passed run of each lane, so a
+  scheduled run does not replace a release run. Two machines that publish merge
+  their lanes; of the same lane the later run stays.
+- The record names its lane and leaves `commit_sha` empty. No warden, old or
+  new, accepts it as a push's note.
+- The push's note, its ref and the branch are not touched.
+
+Not built yet: a release condition that reads these results (every step of
+`release` passed on the exact commit, signed by a trusted key), and the
+container platform per step. A later run of a lane that fails leaves an earlier
+pass of the same commit in place.

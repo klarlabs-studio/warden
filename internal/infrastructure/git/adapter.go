@@ -91,6 +91,14 @@ func (a *Adapter) WriteNote(sha string, rec domain.RunRecord) error {
 }
 func (a *Adapter) AnchorAttested(sha string) error { return a.repo.AnchorAttested(sha) }
 
+// WriteLaneResult and PushLaneResults implement application.LaneStore.
+func (a *Adapter) WriteLaneResult(sha, platform string, rec domain.RunRecord) error {
+	return a.repo.WriteLaneResult(sha, platform, rec)
+}
+func (a *Adapter) PushLaneResults(remote, platform string) error {
+	return a.repo.PushLaneResults(remote, platform)
+}
+
 // CommitTree implements application.Git.
 func (a *Adapter) CommitTree(rev string) (string, error) { return a.repo.TreeSHA(rev) }
 

@@ -108,6 +108,8 @@ Usage:
   warden hooks enable|disable <hook>          install or remove a hook in this clone (never edits .warden.yaml)
   warden hooks repin [vX.Y.Z]                 re-pin armed hooks to the running release, or the one named
   warden run <pre-commit|pre-push>            run the gate (invoked by hooks)
+  warden run <schedule|release>               run the checks of steps.schedule or steps.release and
+                                              publish a signed result per platform (for a scheduler)
   warden hold --ready FILE                    for a gate prefix (#542): write FILE, hold until stdin closes
   warden policy explain [--hook h] [--branch b] [--paths glob,...] [--chart]
   warden steps list                           list built-in + custom steps
