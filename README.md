@@ -1087,9 +1087,15 @@ platforms:                        # optional
 ```
 
 The push prints `not run here: e2e-freebsd (before a release, counts on
-freebsd/amd64)`, and the commit status and agent surfaces say so too. **Warden
-does not run these checks or record their results yet**: your scheduler or
-release job runs the command.
+freebsd/amd64)`, and the commit status and agent surfaces say so too.
+
+Your scheduler or release job runs them with `warden run schedule` or `warden
+run release`. The result, a failure too, is signed and published to a notes ref
+of its own per
+platform, `refs/notes/warden-lane/<os>-<arch>`, so the push's note is never
+replaced. A step for another platform is left to that machine, and where
+nothing is left the command exits 78. **Nothing reads these results yet**:
+there is no release condition so far.
 
 `platforms:` holds a command step to one `os/arch`, as warden sees it: the
 machine, or the container it runs the command in. The note records it, signed. A

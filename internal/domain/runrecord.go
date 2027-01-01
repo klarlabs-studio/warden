@@ -127,7 +127,16 @@ type RunRecord struct {
 	// StepPlatforms is the platform each step with a declared platform ran on
 	// (Config.Platforms). Signed, and omitempty: a repository that declares
 	// none writes the same note as before.
-	StepPlatforms     map[StepName]string               `json:"step_platforms,omitempty"`
+	StepPlatforms map[StepName]string `json:"step_platforms,omitempty"`
+	// Lane and LaneCommit mark the record of a scheduled or release run
+	// (ADR 0025), which is kept in a notes ref per platform. Such a record
+	// leaves CommitSHA empty, so no warden, old or new, reads it as a push's
+	// note: it would claim the push's checks with another run's.
+	Lane       string `json:"lane,omitempty"`
+	LaneCommit string `json:"lane_commit_sha,omitempty"`
+	// LaneVerdict is how that run ended: LanePassed, LaneFailed or
+	// LaneBlocked. A run that did not pass is recorded too.
+	LaneVerdict       string                            `json:"lane_verdict,omitempty"`
 	Observations      map[StepName]ContainerObservation `json:"observations,omitempty"`
 	Contracts         map[StepName]ExecutionContract    `json:"contracts,omitempty"`
 	MatchedRules      []string                          `json:"matched_rules"`
@@ -331,6 +340,10 @@ func (r RunRecord) Attests(sha string) bool {
 
 // Attestation defects, in the order Attests checks them.
 const (
+	// DefectLaneRecord: the record of a scheduled or release run (ADR 0025).
+	// It says nothing about what a push of the commit checked.
+	DefectLaneRecord = "this is the record of a scheduled or release run, not of a push"
+
 	// DefectNewerFormat: the note is in a format of a later warden. It says
 	// nothing against the commit: this warden is too old to judge it.
 	DefectNewerFormat = "this note is in a newer format; upgrade warden"
@@ -386,6 +399,8 @@ func (r RunRecord) AttestDefect(sha string) string {
 		return DefectNoEvidence
 	case !r.VerifyChain():
 		return DefectChainBroken
+	case r.Lane != "":
+		return DefectLaneRecord
 	case r.CommitSHA == "":
 		// Checked BEFORE the mismatch case: BindsTo is false for both, and
 		// folding them together is what produced "note describes another

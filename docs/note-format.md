@@ -147,6 +147,18 @@ A step in `steps_run` was planned and did not stop the gate. It may have been sk
 | `evidence[].timestamp` | time of the entry, when recorded |
 | `deadlines_ms` | step name → time limit in milliseconds that warden enforced; only under a profile that requires limits |
 
+### Scheduled and release runs
+
+Present only in the record of `warden run schedule` or `warden run release`, in
+`refs/notes/warden-lane/<os>-<arch>` ([ADR 0025](adr/0025-check-lanes.md)).
+Such a record never counts as a push's: its `commit_sha` is empty.
+
+| field | meaning |
+|---|---|
+| `lane` | the list that ran, `schedule` or `release` |
+| `lane_commit_sha` | the commit the run was about |
+| `lane_verdict` | how it ended: `passed`, `failed` or `blocked` |
+
 ### Containers
 
 Present only for steps that ran in a container.

@@ -64,8 +64,8 @@ configuration digest.
 
 ## Limits of this slice
 
-- **Warden cannot run the moved checks yet**, nor record their results. The
-  repository's scheduler or release job runs the command itself.
+- **Nothing reads the recorded results yet** (see the second slice below). The
+  first slice could not run the moved checks at all.
 - A command that emulates or cross-tests another platform inside itself runs on
   the machine's platform as far as warden can see. Do not declare a platform for
   it.
@@ -82,6 +82,41 @@ configuration digest.
    does. Passing would let one line of configuration take a check off the push
    without a policy change anybody sees.
 2. **Results of scheduled and release runs go to a notes ref of their own, per
-   platform**, so the push's note is never replaced. Not built yet.
+   platform**, so the push's note is never replaced. Built in the second slice.
 3. **`platforms` also chooses the container platform of its step**, so warden
    runs an emulated check itself and records what ran. Not built yet.
+
+## Second slice: running a lane and keeping its result
+
+`warden run schedule` and `warden run release` are what a scheduler or a
+release job calls. Warden starts neither by itself.
+
+- The steps of the lane run on `HEAD` in a disposable worktree, without the
+  rules of `rules:`, without a cache and without `pre_push_prefix`. A scheduler
+  that has a queue puts the command in it.
+- A step that counts on another platform is named and left to that machine.
+  Where no step is left, the command exits 78: nothing was checked.
+- A run writes one signed record per platform of its steps, to
+  `refs/notes/warden-lane/<os>-<arch>`, and publishes it. No signing key, no
+  run.
+- **A later run of a lane wins over an earlier one, also when it did not
+  pass**, so a red night is not hidden behind the green one before. The record
+  says `passed`, `failed`, or `blocked` for a run the machine or a question for
+  a person stopped. A step that changed the checked files makes the run
+  `failed`. A run that reaches no verdict (interrupted, or an error of warden's
+  own) writes nothing.
+- The worktree is made by the rule of a push, and drifted packages are recorded
+  as a push records them.
+- A commit's note there holds the newest run of each lane, so a scheduled run
+  does not replace a release run. Two machines that publish merge their lanes;
+  of the same lane the later run stays, and on a tie the one that did not pass.
+- The record names its lane and leaves `commit_sha` empty. No warden, old or
+  new, accepts it as a push's note.
+- The push's note, its ref and the branch are not touched.
+
+Not built yet: a release condition that reads these results (every step of
+`release` passed on the exact commit, signed by a trusted key), and the
+container platform per step. Until the second is built, a lane run in a
+container without `execution.platform` takes the machine's platform when it
+decides which steps are its own: a step declared for the container's platform
+is then named as not run here.
