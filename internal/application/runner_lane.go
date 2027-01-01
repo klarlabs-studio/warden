@@ -54,7 +54,17 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	if r.Signer == nil {
 		return res, errors.New("a scheduled or release result must be signed, and no signing key is available")
 	}
-	cfg, err := r.Configs.Load()
+	head, err := r.Git.HeadSHA()
+	if err != nil {
+		return res, err
+	}
+	// The run is about the commit, so its configuration is the commit's: an
+	// edit in the checkout changes neither the steps nor their commands.
+	load := r.Configs.Load
+	if r.ConfigAt != nil {
+		load = func() (domain.Config, error) { return r.ConfigAt(head) }
+	}
+	cfg, err := load()
 	if err != nil {
 		return res, err
 	}
@@ -85,9 +95,7 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	if err != nil {
 		return res, fmt.Errorf("current branch: %w", err)
 	}
-	if res.Commit, err = r.Git.HeadSHA(); err != nil {
-		return res, err
-	}
+	res.Commit = head
 	diff, err := r.diffForRisk(domain.PrePush, branch, cfg.PR.Base)
 	if err != nil {
 		return res, err

@@ -133,5 +133,29 @@ nothing. A scheduled run uses the cache as a push does. Caches that a tool
 keeps outside warden are that tool's own. Neither lane takes an earlier result
 of a step from the step cache or a prediction.
 
-Not built yet: a release condition that reads these results (every step of
-`release` passed on the exact commit, signed by a trusted key).
+## Release condition
+
+`warden verify --release --commit <sha> --key <fingerprint>` is what a release
+job asks. It is met when every step of `steps.release`, as committed at that
+commit, passed on exactly that commit in a run signed by a pinned key.
+
+- A step with a declared platform needs a pass there. Any other step needs a
+  pass on at least one platform, and no platform may hold a run of it that did
+  not pass.
+- The run as a whole must have passed: a run in which another step failed does
+  not count for the steps that succeeded in it.
+- The keys come from the caller alone. The commit under test names its release
+  steps, not who may vouch for them.
+- The results are read from the clone and the remote together, and the later
+  run counts. A remote that cannot be asked is not met: it may hold a later
+  failure.
+- A lane run reads the configuration committed at the commit, not the file in
+  the checkout.
+
+**How old may a result be?** A result is about one commit and stays true of the
+code, but not of what the run took from outside it (a registry, a scanner's
+rules, a service). A run that is interrupted records nothing, so an earlier
+pass stays. By default no age limit applies, because the right one depends on
+what the steps reach outside the commit; `--max-age` sets one, and a release
+job that wants certainty runs the lane just before it asks. Whether there
+should be a default limit is open for the owner.

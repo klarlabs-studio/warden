@@ -3,6 +3,7 @@ package git
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"go.klarlabs.de/warden/internal/domain"
 )
@@ -63,6 +64,60 @@ func (r *Repo) addLaneNote(notes, sha string, runs map[string]domain.RunRecord) 
 	}
 	_, err = r.run("notes", "--ref="+notes, "add", "-f", "-m", string(payload), sha)
 	return err
+}
+
+// LaneResultsEverywhere are sha's runs of lane by platform, from this clone
+// and the remote together: of a platform both hold, the run that supersedes.
+// A remote that cannot be asked is an error, for it may hold a later run that
+// did not pass.
+func (r *Repo) LaneResultsEverywhere(remote, sha, lane string) (map[string]domain.RunRecord, error) {
+	const prefix = "refs/notes/warden-lane/"
+	out := map[string]domain.RunRecord{}
+	take := func(notes, ref string) error {
+		platform := strings.Replace(strings.TrimPrefix(ref, prefix), "-", "/", 1)
+		runs, err := r.laneRuns(notes, sha)
+		if err != nil {
+			return err
+		}
+		if rec, ok := runs[lane]; ok {
+			if had, ok := out[platform]; !ok || supersedes(rec, had) {
+				out[platform] = rec
+			}
+		}
+		return nil
+	}
+	local, err := r.run("for-each-ref", "--format=%(refname)", prefix)
+	if err != nil {
+		return nil, err
+	}
+	for _, ref := range strings.Fields(local) {
+		if err := take(ref, ref); err != nil {
+			return nil, err
+		}
+	}
+	listed, err := r.run("ls-remote", "--refs", remote, prefix+"*")
+	if err != nil {
+		return nil, fmt.Errorf("git: the lane results of the remote %s cannot be read: %w", remote, err)
+	}
+	for _, line := range strings.Split(listed, "\n") {
+		_, ref, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		incoming, err := scratchNotesRef()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := r.run("fetch", "--force", remote, ref+":"+incoming); err != nil {
+			return nil, fmt.Errorf("git: fetch %s from the remote %s: %w", ref, remote, err)
+		}
+		err = take(incoming, ref)
+		_, _ = r.run("update-ref", "-d", incoming)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // PushLaneResults publishes the platform's ref. When the remote has moved, the

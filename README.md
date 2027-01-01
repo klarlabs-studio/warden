@@ -1101,13 +1101,26 @@ run release`. The result, a failure too, is signed and published to a notes ref
 of its own per
 platform, `refs/notes/warden-lane/<os>-<arch>`, so the push's note is never
 replaced. A step for another platform is left to that machine, and where
-nothing is left the command exits 78. **Nothing reads these results yet**:
-there is no release condition so far.
+nothing is left the command exits 78.
+
+A release job then asks whether the commit may go out:
+
+```bash
+warden verify --release --commit <sha> --key <fingerprint>
+```
+
+It exits 0 when every step of `steps.release`, as committed at that commit,
+passed on exactly that commit in a run signed by a pinned key. A later failure
+takes an earlier pass back, and a remote that cannot be asked is not met.
+`--max-age 72h` also requires the runs to be that recent. A release run is built
+without the build cache.
 
 `platforms:` holds a command step to one `os/arch`, as warden sees it: the
-machine, or the container it runs the command in. The note records it, signed. A
-listed step on another platform is not run and stops the gate, exit 78. An
-advisory step cannot have one.
+machine, or the container it runs the command in. With container execution,
+warden asks the engine for a container of a declared `linux/amd64` or
+`linux/arm64`. The note records the platform, signed. A listed step that cannot
+run on its platform here is not run and stops the gate, exit 78. An advisory
+step cannot have one.
 
 Moving a step out of `steps.pre_push`, or changing its platform, is a policy
 change like dropping it: `verify --against origin/main` names it, and
