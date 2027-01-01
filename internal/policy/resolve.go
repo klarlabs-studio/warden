@@ -7,6 +7,7 @@ package policy
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -99,6 +100,7 @@ func Resolve(cfg domain.Config, in Input) domain.ResolvedPolicy {
 	res.TreeSafeSteps = stepSet(cfg.TreeSafe)
 	res.AdvisorySteps = stepSet(cfg.Advisory)
 	resolveOverlays(&res, matches)
+	resolveLanes(&res, cfg)
 	resolveProfile(&res, cfg)
 	res.Workspaces = resolveWorkspaces(cfg, in.Hook)
 
@@ -106,6 +108,37 @@ func Resolve(cfg domain.Config, in Input) domain.ResolvedPolicy {
 		res.MatchedRules = append(res.MatchedRules, m.name)
 	}
 	return res
+}
+
+// resolveLanes carries the declared platforms into the policy and, for a push,
+// names the checks of steps.schedule and steps.release that it does not run.
+func resolveLanes(res *domain.ResolvedPolicy, cfg domain.Config) {
+	for step, platform := range cfg.Platforms {
+		if res.Platforms == nil {
+			res.Platforms = make(map[domain.StepName]string, len(cfg.Platforms))
+		}
+		res.Platforms[domain.StepName(step)] = platform
+	}
+	if res.Hook != domain.PrePush {
+		return
+	}
+	at := map[domain.StepName]int{}
+	for _, lane := range []string{domain.LaneSchedule, domain.LaneRelease} {
+		for _, s := range cfg.Steps[lane] {
+			if slices.Contains(res.Steps, s) {
+				continue
+			}
+			i, seen := at[s]
+			if !seen {
+				i = len(res.Elsewhere)
+				at[s] = i
+				res.Elsewhere = append(res.Elsewhere, domain.ElsewhereStep{Step: s, Platform: res.Platforms[s]})
+			}
+			if !slices.Contains(res.Elsewhere[i].When, lane) {
+				res.Elsewhere[i].When = append(res.Elsewhere[i].When, lane)
+			}
+		}
+	}
 }
 
 // diagnostics keys Config.Diagnostics by step name, or nil when none is set.

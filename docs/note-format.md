@@ -153,6 +153,7 @@ Present only for steps that ran in a container.
 
 | field | meaning |
 |---|---|
+| `step_platforms` | step name → the `os/arch` a step with a declared platform ran on ([ADR 0025](adr/0025-check-lanes.md)) |
 | `environments` | step name → the environment observed |
 | `environments.<key>.runtime` | container engine |
 | `environments.<key>.image` | image as the configuration names it |

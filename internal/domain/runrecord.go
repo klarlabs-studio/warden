@@ -123,7 +123,11 @@ type RunRecord struct {
 	Agent      map[StepName]string `json:"agent"`
 	StepsRun   []StepName          `json:"steps_run"`
 	// Environments is signed and present only for observed container checks.
-	Environments      map[StepName]ExecutionEnvironment `json:"environments,omitempty"`
+	Environments map[StepName]ExecutionEnvironment `json:"environments,omitempty"`
+	// StepPlatforms is the platform each step with a declared platform ran on
+	// (Config.Platforms). Signed, and omitempty: a repository that declares
+	// none writes the same note as before.
+	StepPlatforms     map[StepName]string               `json:"step_platforms,omitempty"`
 	Observations      map[StepName]ContainerObservation `json:"observations,omitempty"`
 	Contracts         map[StepName]ExecutionContract    `json:"contracts,omitempty"`
 	MatchedRules      []string                          `json:"matched_rules"`

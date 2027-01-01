@@ -22,11 +22,25 @@ func statusDescription(run *domain.Run, rec *domain.RunRecord) string {
 	if rec != nil && rec.Scope != nil && rec.FullScope() {
 		head += ", full scope"
 	}
+	head = nameNotRunHere(head, run.Policy().Elsewhere)
 	steps := run.Policy().Steps
 	if len(steps) == 0 {
 		return head
 	}
 	return head + " (" + domain.DescribeSteps(steps, run.StepLabels()) + ")"
+}
+
+// nameNotRunHere adds to a status head the checks the push does not run. It
+// comes ahead of the step list, which the forge clips from the end.
+func nameNotRunHere(head string, elsewhere []domain.ElsewhereStep) string {
+	if len(elsewhere) == 0 {
+		return head
+	}
+	names := make([]string, len(elsewhere))
+	for i, e := range elsewhere {
+		names[i] = string(e.Step)
+	}
+	return head + ", not run here: " + strings.Join(names, ", ")
 }
 
 // gateStatus is the commit status a passing, published run posts (#520).
@@ -178,6 +192,7 @@ func (r *Runner) buildRecord(kernel Kernel, run *domain.Run, approval domain.App
 		Agent:             run.Policy().Agents,
 		StepsRun:          run.Policy().Steps,
 		Environments:      run.ExecutionEnvironments(),
+		StepPlatforms:     run.StepPlatforms(),
 		Contracts:         run.ExecutionContracts(),
 		MatchedRules:      run.Policy().MatchedRules,
 		EvidenceChainRoot: root,

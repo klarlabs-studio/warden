@@ -6,6 +6,13 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A push names the checks that run at another time** ([#545](https://github.com/klarlabs-studio/warden/issues/545), [ADR 0025](docs/adr/0025-check-lanes.md), proposed). `steps.schedule` and `steps.release` list them; the push, its commit status and the agent surfaces say `not run here`. Warden does not run them yet.
+- **`platforms:` holds a command step to one `os/arch`.** The step is not run elsewhere and stops the gate there (exit 78), the note records the platform, and `verify --against` names a step moved to another one.
+
+Older versions ignore the two `steps:` keys and refuse `platforms:`. A note of a repository that declares a platform does not verify in an older warden.
+
 ## [0.60.1] - 2026-12-31
 
 v0.60.1 reads the answers of `git`, `gh` and your scanner from their standard output

@@ -228,6 +228,15 @@ type Config struct {
 	// AgentTrace configures notarization of an Agent Trace record.
 	AgentTrace AgentTraceConfig `yaml:"agent_trace"`
 
+	// Platforms maps a command step to the one platform its result counts on,
+	// as os/arch ("linux/amd64"). A step that is not named counts wherever it
+	// runs. A named one runs only where it can count: on that platform, or in
+	// a container of it (ADR 0025). The note then records the platform.
+	//
+	// Release first, config second: an older warden refuses this field.
+	// Omitted from the configuration digest when empty.
+	Platforms map[string]string `yaml:"platforms,omitempty" json:"Platforms,omitempty"`
+
 	Rules []Rule `yaml:"rules"`
 }
 
@@ -383,6 +392,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if err := c.validateAdvisory(); err != nil {
+		return err
+	}
+	if err := c.validatePlatforms(); err != nil {
 		return err
 	}
 	for _, n := range c.TreeSafe {

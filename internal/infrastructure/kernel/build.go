@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -121,6 +122,17 @@ func Build(reg application.Registry, policy domain.ResolvedPolicy, sc applicatio
 		if cache != nil && sc.Container == nil && !perWorkspace && policy.Cacheable(name) {
 			cmdSig := policy.Commands[string(name)] + "\x00" + stepSC.AgentCommand
 			step = cachedStep{inner: step, cache: cache, globs: policy.CachePaths(name), command: cmdSig}
+		}
+
+		// A step with a declared platform runs only there (ADR 0025). Only
+		// command steps can declare one, and those run in the container when
+		// there is one.
+		if want := policy.Platforms[name]; want != "" {
+			have := runtime.GOOS + "/" + runtime.GOARCH
+			if sc.Container != nil {
+				have = sc.Container.Environment.Platform
+			}
+			step = steps.NewPlatformStep(step, want, have)
 		}
 
 		// Outermost, so whatever the step or its cache returns is read as

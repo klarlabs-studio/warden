@@ -36,6 +36,9 @@ type ReferenceComparison struct {
 	// the note does not say how they ended, so they meet no requirement.
 	ListedButAdvisory []StepName `json:"listed_but_advisory,omitempty"`
 	Extra             []StepName `json:"-"`
+	// ListedOnOtherPlatform are those of Missing the note lists without
+	// having run them on the platform the reference counts them on.
+	ListedOnOtherPlatform []StepName `json:"listed_on_other_platform,omitempty"`
 }
 
 // CompareToReference names the steps the reference policy runs that the note
@@ -49,7 +52,9 @@ type ReferenceComparison struct {
 // pass that ran. A step that was advisory in the note may have failed, and the
 // note does not say: it counts as missing, unless the reference has it as
 // advisory too or has nothing to run for it. Apart from that, a note without
-// outcomes is compared by name.
+// outcomes is compared by name. Where the reference declares a platform for a
+// step, the note must record a run on it (ADR 0025), so a change that moves a
+// step to another platform is named like one that drops it.
 //
 // carried are the steps that a re-checked note takes from its original (ADR
 // 0013), named by whoever verified both notes. The note itself lists only what
@@ -75,6 +80,7 @@ func CompareToReference(ref ResolvedPolicy, rec RunRecord, carried ...StepName) 
 	for _, add := range []struct{ to, from *[]StepName }{
 		{&out.ListedButSkipped, &there.ListedButSkipped},
 		{&out.ListedButAdvisory, &there.ListedButAdvisory},
+		{&out.ListedOnOtherPlatform, &there.ListedOnOtherPlatform},
 		{&out.Extra, &there.Extra},
 	} {
 		for _, s := range *add.from {
@@ -97,6 +103,11 @@ func compareSteps(ref ResolvedPolicy, rec RunRecord) ReferenceComparison {
 		if rec.wasAdvisory(s) && !ref.AdvisorySteps[s] && ref.NothingToRun(s) == "" {
 			out.Missing = append(out.Missing, s)
 			out.ListedButAdvisory = append(out.ListedButAdvisory, s)
+			continue
+		}
+		if want := ref.Platforms[s]; want != "" && rec.StepPlatforms[s] != want {
+			out.Missing = append(out.Missing, s)
+			out.ListedOnOtherPlatform = append(out.ListedOnOtherPlatform, s)
 			continue
 		}
 		if !out.OutcomesRecorded {

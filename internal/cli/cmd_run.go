@@ -70,7 +70,7 @@ func exitForBlocker(b domain.Blocker) int {
 	switch b {
 	case domain.BlockerContention:
 		return exitContention
-	case domain.BlockerEnvironment, domain.BlockerConfig:
+	case domain.BlockerEnvironment, domain.BlockerConfig, domain.BlockerPlatform:
 		return exitEnvironment
 	default:
 		return 1
@@ -579,8 +579,17 @@ func reportAfterTUI(stdout io.Writer, res application.RunResult) {
 		printFindings(stdout, res.Findings)
 		printFailureLogs(stdout, res)
 	}
+	printElsewhere(stdout, res)
 	printWarnings(stdout, res)
 	noteGitPushError(stdout, res)
+}
+
+// printElsewhere names the checks of a push's result that run at another time.
+// They are on a line of their own, never among the steps that passed.
+func printElsewhere(w io.Writer, res application.RunResult) {
+	if e := res.Policy.Elsewhere; len(e) > 0 {
+		_, _ = fmt.Fprintf(w, "warden: not run here: %s\n", domain.DescribeElsewhere(e))
+	}
 }
 
 // printWarnings surfaces non-fatal notices from a run — currently only a
@@ -875,6 +884,7 @@ func runPrePushExit(res application.RunResult, stdout io.Writer) int {
 		msg = fmt.Sprintf("%s (%s)", msg, domain.DescribeSteps(res.Policy.Steps, res.StepLabels))
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s\n", msg)
+	printElsewhere(stdout, res)
 	printFailureLogs(stdout, res)
 	renderAdvisories(stdout, res)
 	renderTimings(stdout, res.Timings, res.QueuedMS)

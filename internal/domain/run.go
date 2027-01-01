@@ -259,6 +259,20 @@ func (r *Run) ExecutionEnvironments() map[StepName]ExecutionEnvironment {
 	return out
 }
 
+// StepPlatforms is the platform of each step that has a declared one.
+func (r *Run) StepPlatforms() map[StepName]string {
+	var out map[StepName]string
+	for i := range r.results {
+		if res := &r.results[i]; res.Platform != "" {
+			if out == nil {
+				out = make(map[StepName]string)
+			}
+			out[res.Step] = res.Platform
+		}
+	}
+	return out
+}
+
 // ExecutionContracts includes only actual, passing command observations.
 func (r *Run) ExecutionContracts() map[StepName]ExecutionContract {
 	var out map[StepName]ExecutionContract
