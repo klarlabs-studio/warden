@@ -38,8 +38,8 @@ type LaneResult struct {
 }
 
 // RunLane runs the steps listed under steps.<lane> on HEAD in a disposable
-// worktree and writes and publishes one signed record of how it ended per
-// platform of those steps. A run that did not pass is recorded too, so that it
+// worktree and writes and publishes one signed record of how it ended, for the
+// platform of this machine and no other. A run that did not pass is recorded too, so that it
 // replaces an earlier pass. One that reaches no verdict (an error of warden's
 // own, an interrupt) records nothing. RunLane moves no branch, writes no push
 // note and waits for no gate queue: whoever schedules it decides when it runs.
@@ -68,15 +68,29 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	if err != nil {
 		return res, err
 	}
-	host := runtime.GOOS + "/" + runtime.GOARCH
+	host := r.Settings.Host
+	if host == "" {
+		host = runtime.GOOS + "/" + runtime.GOARCH
+	}
 	var steps []domain.StepName
 	for _, s := range cfg.Steps[lane] {
 		want, have := cfg.Platforms[string(s)], host
 		if cfg.Execution.ContainerEnabled() && cfg.Commands[string(s)] != "" {
-			if domain.ContainerPlatform(want) {
-				have = want // the engine is asked for it
-			} else {
-				have = containerPlatform(cfg.Execution)
+			switch {
+			case !domain.ContainerPlatform(want):
+				have = containerPlatform(cfg.Execution, host)
+			case r.ContainerOf != nil:
+				execution := cfg.Execution
+				execution.Platform = want
+				if err := r.ContainerOf(execution); err != nil {
+					// Another machine's: not a result of this one.
+					res.NotHere = append(res.NotHere, domain.ElsewhereStep{Step: s, Platform: want})
+					res.Warnings = append(res.Warnings, fmt.Sprintf("not run here: %s: %v", s, err))
+					continue
+				}
+				have = want
+			default:
+				have = want
 			}
 		}
 		if want != "" && want != have {
@@ -89,7 +103,7 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	case len(cfg.Steps[lane]) == 0:
 		return res, fmt.Errorf("%w: no step is listed under steps.%s", ErrNothingToRunHere, lane)
 	case len(steps) == 0:
-		return res, fmt.Errorf("%w: every step of steps.%s counts on another platform than %s", ErrNothingToRunHere, lane, host)
+		return res, fmt.Errorf("%w: every step of steps.%s counts on a platform that %s cannot run", ErrNothingToRunHere, lane, host)
 	}
 	branch, err := r.Git.CurrentBranch()
 	if err != nil {
@@ -136,7 +150,9 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	if res.Verdict, err = laneVerdict(run, wt, res.Commit); err != nil {
 		return res, err
 	}
+	notes := res.Warnings
 	res.RunResult = r.result(run, "")
+	res.Warnings = append(res.Warnings, notes...)
 
 	record, err := r.buildRecord(kernel, run, domain.ApprovalRef{})
 	if err != nil {
@@ -159,14 +175,15 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	res.Record = record
 	_ = r.Git.AnchorAttested(res.Commit)
 	res.Platforms = platforms
-	for _, platform := range res.Platforms {
-		if err := store.WriteLaneResult(res.Commit, platform, *record); err != nil {
-			return res, fmt.Errorf("the run %s, but its result could not be written: %w", res.Verdict, err)
-		}
-		if err := store.PushLaneResults(r.Settings.Remote, platform); err != nil {
-			res.Unpublished = append(res.Unpublished, strings.TrimSpace(err.Error()))
-		}
+	// This machine's record, and no other's: a run elsewhere never replaces
+	// what this one found, and the release condition reads them all.
+	if err := store.WriteLaneResult(res.Commit, host, *record); err != nil {
+		return res, fmt.Errorf("the run %s, but its result could not be written: %w", res.Verdict, err)
 	}
+	if err := store.PushLaneResults(r.Settings.Remote, host); err != nil {
+		res.Unpublished = append(res.Unpublished, strings.TrimSpace(err.Error()))
+	}
+
 	return res, nil
 }
 
@@ -197,20 +214,21 @@ func laneVerdict(run *domain.Run, wt Worktree, commit string) (string, error) {
 
 // containerPlatform is the platform of a container step that declares none:
 // the configured one, or else linux on the machine's architecture.
-func containerPlatform(e domain.ExecutionConfig) string {
+func containerPlatform(e domain.ExecutionConfig, host string) string {
 	if e.Platform != "" {
 		return e.Platform
 	}
-	return "linux/" + runtime.GOARCH
+	_, arch, _ := strings.Cut(host, "/")
+	return "linux/" + arch
 }
 
-// lanePlatforms is the platform of each step of the run, and the platforms the
-// record goes to. A step that ran in a container has its environment; one that
-// was not reached ran nowhere, and counts for the platform it would have had,
-// so that a failure replaces the pass on that platform.
+// lanePlatforms is the platform each step of the run ran on, and those
+// platforms. A step that ran in a container has its environment; one that was
+// not reached ran nowhere, and counts for the platform it would have had, so
+// that the run's failure counts there.
 func lanePlatforms(cfg domain.Config, record *domain.RunRecord, host string) (of map[domain.StepName]string, platforms []string) {
 	// What the engine gave a step that declares nothing says more than a guess.
-	unreached := containerPlatform(cfg.Execution)
+	unreached := containerPlatform(cfg.Execution, host)
 	for s := range record.Environments {
 		if cfg.Platforms[string(s)] == "" {
 			unreached = record.Environments[s].Platform

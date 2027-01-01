@@ -1,6 +1,7 @@
 package git
 
 import (
+	"strings"
 	"testing"
 
 	"go.klarlabs.de/warden/internal/domain"
@@ -123,5 +124,44 @@ func TestLaneResults_TwoClonesPublishIntoOneNote(t *testing.T) {
 	at := &Repo{Dir: bare}
 	if got := lanesOf(t, at, sha, amd); len(got) != 2 || got["release"] != "r1" || got["schedule"] != "s1" {
 		t.Errorf("remote = %v", got)
+	}
+}
+
+// A machine's later run that leaves a step out does not make its earlier
+// result go away; one that covers it does.
+func TestLaneResults_KeepTheNewestResultOfEveryStep(t *testing.T) {
+	r := &Repo{Dir: newTestRepo(t)}
+	sha, err := r.HeadSHA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := func(id, at string, steps ...domain.StepName) domain.RunRecord {
+		rec := domain.RunRecord{Lane: "release", RunID: id, Timestamp: at, StepPlatforms: map[domain.StepName]string{}}
+		for _, s := range steps {
+			rec.StepPlatforms[s] = amd
+		}
+		return rec
+	}
+	setupBareRemote(t, r.Dir)
+	ids := func() string {
+		t.Helper()
+		runs, err := r.LaneResultsEverywhere("origin", sha, "release")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, rec := range runs {
+			out = append(out, rec.RunID)
+		}
+		return strings.Join(out, " ")
+	}
+	mustWriteLane(t, r, sha, amd, of("both", "2027-01-01T10:00:00Z", "e2e", "unit"))
+	mustWriteLane(t, r, sha, amd, of("unit", "2027-01-01T11:00:00Z", "unit"))
+	if got := ids(); got != "unit both" {
+		t.Errorf("after a run of unit alone: %q", got)
+	}
+	mustWriteLane(t, r, sha, amd, of("again", "2027-01-01T12:00:00Z", "e2e", "unit"))
+	if got := ids(); got != "again" {
+		t.Errorf("after a run of both: %q", got)
 	}
 }

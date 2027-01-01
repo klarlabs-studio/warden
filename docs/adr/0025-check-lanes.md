@@ -96,20 +96,22 @@ release job calls. Warden starts neither by itself.
   that has a queue puts the command in it.
 - A step that counts on another platform is named and left to that machine.
   Where no step is left, the command exits 78: nothing was checked.
-- A run writes one signed record per platform of its steps, to
-  `refs/notes/warden-lane/<os>-<arch>`, and publishes it. No signing key, no
-  run.
-- **A later run of a lane wins over an earlier one, also when it did not
-  pass**, so a red night is not hidden behind the green one before. The record
+- A run writes one signed record, of the machine it ran on, to
+  `refs/notes/warden-lane/<os>-<arch>` of that machine, and publishes it. It
+  never writes another platform's. Each step in the record carries the
+  platform it ran on. No signing key, no run.
+- **A later result of a step on a platform wins over an earlier one, also when
+  it did not pass**, so a red night is not hidden behind the green one before. The record
   says `passed`, `failed`, or `blocked` for a run the machine or a question for
   a person stopped. A step that changed the checked files makes the run
   `failed`. A run that reaches no verdict (interrupted, or an error of warden's
   own) writes nothing.
 - The worktree is made by the rule of a push, and drifted packages are recorded
   as a push records them.
-- A commit's note there holds the newest run of each lane, so a scheduled run
-  does not replace a release run. Two machines that publish merge their lanes;
-  of the same lane the later run stays, and on a tie the one that did not pass.
+- A commit's note there holds, by lane, every run of that platform's machines
+  that still holds the newest result of a step on a platform, so a run that
+  left a step out does not take the step's earlier result away. In the same
+  second, the run that did not pass counts.
 - The record names its lane and leaves `commit_sha` empty. No warden, old or
   new, accepts it as a push's note.
 - The push's note, its ref and the branch are not touched.
@@ -119,11 +121,12 @@ release job calls. Warden starts neither by itself.
 - **`platforms` chooses the container platform of its step.** With container
   execution the engine is asked for a container of the declared `linux/amd64`
   or `linux/arm64`, whatever `execution.platform` says, and the environment
-  that ran is recorded. Where the engine cannot give it, the step is not run,
-  counts as blocked, and says why.
+  that ran is recorded. Where the engine cannot give it, the step is not run:
+  a push stops, as for any step of another platform; a lane run names it as
+  `not run here` with the reason, records nothing about it and runs the rest.
 - A container step that a lane run never reached, with no `execution.platform`,
-  is filed under `linux` on the machine's architecture, so that a failure
-  replaces the pass there.
+  is filed under `linux` on the machine's architecture, so that the run's
+  failure counts there.
 
 **Should a release run go without the build cache? Yes, and it does.** The
 cache that warden keeps per clone (compiler output, not step results) is what
@@ -139,16 +142,17 @@ of a step from the step cache or a prediction.
 job asks. It is met when every step of `steps.release`, as committed at that
 commit, passed on exactly that commit in a run signed by a pinned key.
 
-- A step with a declared platform needs a pass there. Any other step needs a
-  pass on at least one platform, and no platform may hold a run of it that did
-  not pass.
+- The records of every machine are read together, and each step on each
+  platform stands as its newest run there says.
+- A step with a declared platform needs its pass there. Any other step needs a
+  pass on at least one platform, and is unmet while the newest result on any
+  platform is not one.
 - The run as a whole must have passed: a run in which another step failed does
   not count for the steps that succeeded in it.
 - The keys come from the caller alone. The commit under test names its release
   steps, not who may vouch for them.
-- The results are read from the clone and the remote together, and the later
-  run counts. A remote that cannot be asked is not met: it may hold a later
-  failure.
+- The results are read from the clone and the remote together. A remote that
+  cannot be asked is not met: it may hold a later failure.
 - A lane run reads the configuration committed at the commit, not the file in
   the checkout.
 

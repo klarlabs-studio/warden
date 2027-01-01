@@ -13,6 +13,7 @@ type laneGit struct {
 	*fakeGit
 	dependencyFree []string
 	written        []domain.RunRecord
+	platforms      []string
 }
 
 func (g *laneGit) SeedDependencyFreeWorktree(_ domain.Hook, ref string) (Worktree, error) {
@@ -26,7 +27,8 @@ func (g *laneGit) SnapshotDiffStats(string, string) (domain.DiffStats, error) {
 	return domain.DiffStats{}, nil
 }
 
-func (g *laneGit) WriteLaneResult(_, _ string, rec domain.RunRecord) error {
+func (g *laneGit) WriteLaneResult(_, platform string, rec domain.RunRecord) error {
+	g.platforms = append(g.platforms, platform)
 	g.written = append(g.written, rec)
 	return nil
 }

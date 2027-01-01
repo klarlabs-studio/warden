@@ -3,6 +3,8 @@ package domain
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +49,7 @@ func TestJudgeRelease(t *testing.T) {
 		"no run at all":       {func(m map[string]RunRecord) { delete(m, arm) }, "unit: no release run"},
 		"a failed run":        {func(m map[string]RunRecord) { m[arm] = releaseRun(LaneFailed, arm, "unit") }, "unit: failed"},
 		"a blocked run":       {func(m map[string]RunRecord) { m[arm] = releaseRun(LaneBlocked, arm, "unit") }, "unit: blocked"},
-		"another platform":    {func(m map[string]RunRecord) { delete(m, amd); m[arm] = releaseRun(LanePassed, arm, "e2e", "unit") }, "e2e: no release run on linux/amd64"},
+		"another platform":    {func(m map[string]RunRecord) { delete(m, amd); m[arm] = releaseRun(LanePassed, arm, "e2e", "unit") }, "e2e: no release run of this commit has it on linux/amd64"},
 		"a skipped step":      {func(m map[string]RunRecord) { m[arm].StepOutcomes["unit"] = StepObservation{Outcome: StepSkipped} }, "unit: skipped"},
 		"another commit":      {func(m map[string]RunRecord) { r := m[arm]; r.LaneCommit = "c0"; m[arm] = r }, "unit: not a release run of this commit"},
 		"a schedule run":      {func(m map[string]RunRecord) { r := m[arm]; r.Lane = LaneSchedule; m[arm] = r }, "unit: not a release run of this commit"},
@@ -60,7 +62,7 @@ func TestJudgeRelease(t *testing.T) {
 			for platform, rec := range runs {
 				runs[platform] = signedForTest(rec) // the change is the signer's
 			}
-			got := JudgeRelease(question(trusted), runs)
+			got := JudgeRelease(question(trusted), slices.Collect(maps.Values(runs)))
 			var unmet []string
 			for _, s := range got {
 				if !s.Met {
@@ -84,11 +86,63 @@ func TestJudgeRelease(t *testing.T) {
 	}
 	old := question(trusted)
 	old.MaxAge, old.Now = time.Hour, time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
-	if got := JudgeRelease(old, both()); got[0].Met || !strings.Contains(got[0].Why, "older than") {
+	if got := JudgeRelease(old, slices.Collect(maps.Values(both()))); got[0].Met || !strings.Contains(got[0].Why, "older than") {
 		t.Errorf("too old: %+v", got[0])
 	}
-	got := JudgeRelease(question(func(*RunRecord) bool { return false }), both())
+	got := JudgeRelease(question(func(*RunRecord) bool { return false }), slices.Collect(maps.Values(both())))
 	if got[0].Met || !strings.Contains(got[0].Why, "trusted") {
 		t.Errorf("untrusted: %+v", got[0])
+	}
+}
+
+// hostRun is what one machine recorded: each step on the platform it ran on.
+func hostRun(at, verdict string, of map[StepName]string) RunRecord {
+	rec := releaseRun(verdict, "")
+	rec.Timestamp, rec.StepPlatforms = at, of
+	for s := range of {
+		rec.StepsRun = append(rec.StepsRun, s)
+		rec.StepOutcomes[s] = StepObservation{Outcome: StepExecuted}
+	}
+	slices.Sort(rec.StepsRun)
+	return signedForTest(rec)
+}
+
+// A step and platform stand as the newest run of them says, whichever machine
+// made it.
+func TestJudgeRelease_AcrossMachines(t *testing.T) {
+	const amd, arm = "linux/amd64", "linux/arm64"
+	const first, later = "2027-01-01T10:00:00Z", "2027-01-01T11:00:00Z"
+	q := ReleaseQuestion{Commit: "c1", Steps: []StepName{"e2e", "unit"}, Platforms: map[string]string{"e2e": amd}, Trusted: func(*RunRecord) bool { return true }}
+	unmet := func(runs ...RunRecord) string {
+		var out []string
+		for _, s := range JudgeRelease(q, runs) {
+			if !s.Met {
+				out = append(out, string(s.Step)+" "+s.Platform)
+			}
+		}
+		return strings.Join(out, ", ")
+	}
+	// amd64 fails unit; later an arm64 machine passes, running e2e as amd64.
+	got := unmet(
+		hostRun(first, LaneFailed, map[StepName]string{"e2e": amd, "unit": amd}),
+		hostRun(later, LanePassed, map[StepName]string{"e2e": amd, "unit": arm}),
+	)
+	if got != "unit "+amd {
+		t.Errorf("a failure elsewhere: unmet %q", got)
+	}
+	// arm64 cannot provide amd64: its record holds unit alone.
+	onArm := hostRun(later, LanePassed, map[StepName]string{"unit": arm})
+	if got := unmet(onArm); got != "e2e "+amd {
+		t.Errorf("without the amd64 machine: unmet %q", got)
+	}
+	if got := unmet(hostRun(first, LanePassed, map[StepName]string{"e2e": amd, "unit": amd}), onArm); got != "" {
+		t.Errorf("with it: unmet %q", got)
+	}
+	// A later pass of the same step and platform takes a failure back.
+	if got := unmet(
+		hostRun(first, LaneFailed, map[StepName]string{"e2e": amd, "unit": amd}),
+		hostRun(later, LanePassed, map[StepName]string{"e2e": amd, "unit": amd}),
+	); got != "" {
+		t.Errorf("run again: unmet %q", got)
 	}
 }

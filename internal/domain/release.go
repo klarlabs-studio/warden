@@ -30,28 +30,35 @@ type ReleaseQuestion struct {
 	Now    time.Time
 }
 
-// JudgeRelease judges the release steps of a commit by the release run each
-// platform holds for it (ADR 0025). A step with a declared platform needs a
-// pass there. Any other step needs a pass somewhere, and no platform may hold
-// a run of it that did not pass.
-func JudgeRelease(q ReleaseQuestion, runs map[string]RunRecord) []ReleaseStep {
+// JudgeRelease judges the release steps of a commit by the release runs every
+// machine recorded for it (ADR 0025): each step on each platform stands as the
+// newest run of it there says. A step with a declared platform needs its pass
+// there. A step without one needs a pass somewhere, and no platform's newest
+// result of it may be anything else.
+func JudgeRelease(q ReleaseQuestion, runs []RunRecord) []ReleaseStep {
 	var out []ReleaseStep
 	for _, step := range q.Steps {
 		want := q.Platforms[string(step)]
-		found := false
-		for _, platform := range slices.Sorted(maps.Keys(runs)) {
-			rec := runs[platform]
-			if (want != "" && platform != want) || rec.StepPlatforms[step] != platform {
+		newest := map[string]RunRecord{}
+		for i := range runs {
+			rec := runs[i]
+			platform := rec.StepPlatforms[step]
+			if platform == "" || (want != "" && platform != want) {
 				continue
 			}
-			found = true
+			if had, ok := newest[platform]; !ok || Supersedes(rec, had) {
+				newest[platform] = rec
+			}
+		}
+		for _, platform := range slices.Sorted(maps.Keys(newest)) {
+			rec := newest[platform]
 			why := q.unmet(step, &rec)
 			out = append(out, ReleaseStep{Step: step, Platform: platform, Met: why == "", Why: why, At: rec.Timestamp})
 		}
-		if !found {
+		if len(newest) == 0 {
 			why := "no release run of this commit has it"
 			if want != "" {
-				why = "no release run on " + want + " of this commit has it"
+				why = "no release run of this commit has it on " + want
 			}
 			out = append(out, ReleaseStep{Step: step, Platform: want, Why: why})
 		}

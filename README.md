@@ -1098,10 +1098,10 @@ freebsd/amd64)`, and the commit status and agent surfaces say so too.
 
 Your scheduler or release job runs them with `warden run schedule` or `warden
 run release`. The result, a failure too, is signed and published to a notes ref
-of its own per
-platform, `refs/notes/warden-lane/<os>-<arch>`, so the push's note is never
-replaced. A step for another platform is left to that machine, and where
-nothing is left the command exits 78.
+of the machine that ran it, `refs/notes/warden-lane/<os>-<arch>`, so the push's
+note is never replaced and no machine's run replaces another platform's. A step
+this machine cannot run is named and left to another one, and where nothing is
+left the command exits 78.
 
 A release job then asks whether the commit may go out:
 

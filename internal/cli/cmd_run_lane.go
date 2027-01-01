@@ -33,6 +33,7 @@ func cmdRunLane(lane string, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "warden: not run here: %s (counts on %s)\n", e.Step, e.Platform)
 	}
 	if errors.Is(err, application.ErrNothingToRunHere) {
+		printWarnings(stdout, application.RunResult{Warnings: res.Warnings})
 		_, _ = fmt.Fprintf(stderr, "warden: %v\n", err)
 		return exitEnvironment
 	}
