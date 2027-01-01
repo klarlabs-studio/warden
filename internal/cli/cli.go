@@ -123,7 +123,8 @@ Usage:
   warden verify --range base..head [--require-signed] [--key fp] [--json]  gate every commit in a range
   warden attest [--commit c] [--key fp]       emit a commit's provenance as an in-toto statement (SLSA/sigstore interop)
                                               (--read-only: fetch and write nothing, run nothing the
-                                              checkout's Git configuration names)
+                                              checkout's Git configuration names; Git settings passed in
+                                              the environment, as with GIT_CONFIG_COUNT, are ignored on purpose)
   warden reattest [--commit c] [--push]       re-attest a squash-merge commit from the tree-identical validated commit
   warden reattest --all [--branch b] [--push] sweep a branch: re-attest every recoverable squash-merge gap
   warden reattest --all --dry-run             show what the sweep would do, writing nothing

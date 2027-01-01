@@ -31,3 +31,19 @@ func TestReadOnly_RefusesAnythingButReading(t *testing.T) {
 		t.Error("the environment was not restored")
 	}
 }
+
+// Settings the caller passes in the environment do not hold either, and come
+// back afterwards.
+func TestReadOnly_IgnoresSettingsFromTheEnvironment(t *testing.T) {
+	r := &Repo{Dir: newTestRepo(t)}
+	t.Setenv("GIT_CONFIG_PARAMETERS", "'core.fsmonitor'='/bin/false'")
+	restore := ReadOnly()
+	got, err := r.run("config", "--get", "core.fsmonitor")
+	restore()
+	if err != nil || got != "false" {
+		t.Errorf("core.fsmonitor = %q %v", got, err)
+	}
+	if os.Getenv("GIT_CONFIG_PARAMETERS") != "'core.fsmonitor'='/bin/false'" {
+		t.Error("the environment was not restored")
+	}
+}

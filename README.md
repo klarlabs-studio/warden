@@ -687,7 +687,9 @@ warden attest --read-only --key <fingerprint>   # in a checkout you only want to
 notes the clone already holds: nothing is fetched or written, and no program the
 checkout's Git configuration names is run. The signature is checked as always.
 Trust comes from `--key` and `--retired-key` alone, never from the checkout's
-`.warden.yaml`, and `--sign` is not available.
+`.warden.yaml`, and `--sign` is not available. Git settings passed in the
+environment (`GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`) are ignored, on
+purpose.
 
 A warden note already says *"a verifier ran a policy against this thing, here's
 the result"* — which is exactly what a **VSA** says. SLSA defines VSA at the

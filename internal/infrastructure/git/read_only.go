@@ -44,9 +44,9 @@ func ReadOnly() (restore func()) {
 		env["GIT_CONFIG_KEY_"+strconv.Itoa(i)], env["GIT_CONFIG_VALUE_"+strconv.Itoa(i)] = s[0], s[1]
 	}
 	var undo []func()
-	for name, value := range env {
+	// keep has restore put name back as it is now.
+	keep := func(name string) {
 		before, had := os.LookupEnv(name)
-		_ = os.Setenv(name, value)
 		undo = append(undo, func() {
 			if had {
 				_ = os.Setenv(name, before)
@@ -54,6 +54,13 @@ func ReadOnly() (restore func()) {
 			}
 			_ = os.Unsetenv(name)
 		})
+	}
+	// Settings passed in the environment would override the ones above.
+	keep("GIT_CONFIG_PARAMETERS")
+	_ = os.Unsetenv("GIT_CONFIG_PARAMETERS")
+	for name, value := range env {
+		keep(name)
+		_ = os.Setenv(name, value)
 	}
 	readOnly.Store(true)
 	done := false
