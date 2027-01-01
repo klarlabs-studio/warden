@@ -430,7 +430,7 @@ func (r *Runner) CheckWorkingTree(ctx context.Context, base, tree string) (RunRe
 	// No BuildCacheDir: these checks run in containers, which never see it.
 	sc := r.withStream(StepContext{Hook: domain.PreCommit, WorktreeDir: wt.Dir(), Branch: branch, Diff: diff, Commands: resolved.Commands, Remote: r.Settings.Remote})
 	run := r.newRun(domain.PreCommit, resolved, branch)
-	if _, err := r.runValidation(ctx, run, resolved, sc, nil, wt, nil); err != nil {
+	if _, err := r.runValidation(ctx, run, resolved, sc, nil, wt, nil, nil); err != nil {
 		return RunResult{}, err
 	}
 	if run.IsTerminal() {
@@ -606,7 +606,7 @@ func (r *Runner) runPreCommit(ctx context.Context, resolved domain.ResolvedPolic
 	run = r.newRun(domain.PreCommit, resolved, branch)
 	cache.warn(run)
 
-	_, err = r.runValidation(ctx, run, resolved, sc, nil, wt, nil)
+	_, err = r.runValidation(ctx, run, resolved, sc, nil, wt, nil, nil)
 	cache.release()
 	if err != nil {
 		return RunResult{}, err
@@ -790,19 +790,51 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	sels.trustedKeys = cfg.TrustedKeys
 	// The user's gate prefix (#542) admits the steps and is let go when they
 	// are over: it never runs them, and nothing it does decides the result.
-	release, err := r.enterGateQueue(ctx, run, sc.AttestOnly)
-	if err != nil {
-		return RunResult{}, err
+	// Steps the repository calls light run before it is entered (ADR 0026).
+	gate, light, held := slotSchedule(resolved, r.GateQueue != nil && !sc.AttestOnly)
+	for _, h := range held {
+		run.Warn(fmt.Sprintf("%s is listed in light_steps but waits for the gate queue: %s", h.Step, h.Why))
 	}
-	defer release()
-	// Asked after the wait, which can take long enough for an upgrade.
-	asked := r.observeRunner(ctx, run.Hook(), seedTip)
-	if err := r.expectRunner(asked); err != nil {
-		return RunResult{}, err
+	defer gate.leave() // also when a later step or check fails
+	// The runner is asked before the first step and again after a wait, which
+	// can take long enough for an upgrade.
+	var asked runnerSetting
+	if gate.at > 0 || len(gate.batches) == 0 {
+		asked = r.observeRunner(ctx, run.Hook(), seedTip)
+		if err := r.expectRunner(asked); err != nil {
+			return RunResult{}, err
+		}
 	}
-	kernel, err := r.runValidation(ctx, run, resolved, sc, push, wt, sels)
-	release()
+	gate.enter = func() error {
+		var mark gateMark
+		if gate.at > 0 {
+			var err error
+			if mark, err = r.markGate(seedTip, wt, cfg); err != nil {
+				return err
+			}
+		}
+		letGo, err := r.enterGateQueue(ctx, run, sc.AttestOnly)
+		if err != nil {
+			return err
+		}
+		gate.release = letGo
+		now := r.observeRunner(ctx, run.Hook(), seedTip)
+		if err := r.expectRunner(now); err != nil {
+			return err
+		}
+		if gate.at == 0 {
+			asked = now
+			return nil
+		}
+		if err := r.unchangedSince(mark, wt); err != nil {
+			return fmt.Errorf("%w; nothing was published or pushed and no note was written", err)
+		}
+		return nil
+	}
+	kernel, err := r.runValidation(ctx, run, resolved, sc, push, wt, sels, gate)
+	gate.leave()
 	cache.release()
+	warnSlowLightSteps(run, light)
 	if err != nil {
 		return RunResult{}, err
 	}

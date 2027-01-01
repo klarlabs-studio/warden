@@ -237,6 +237,14 @@ type Config struct {
 	// Omitted from the configuration digest when empty.
 	Platforms map[string]string `yaml:"platforms,omitempty" json:"Platforms,omitempty"`
 
+	// LightSteps names the pre-push steps that need no slot in the user's gate
+	// queue (ADR 0026). They run first, and the queue is entered for the rest
+	// only when they pass. None by default.
+	//
+	// Release first, config second: an older warden refuses this field.
+	// Omitted from the configuration digest when empty.
+	LightSteps []string `yaml:"light_steps,omitempty" json:"LightSteps,omitempty"`
+
 	Rules []Rule `yaml:"rules"`
 }
 
@@ -396,6 +404,11 @@ func (c Config) Validate() error {
 	}
 	if err := c.validatePlatforms(); err != nil {
 		return err
+	}
+	for _, n := range c.LightSteps {
+		if !StepName(n).Valid() {
+			return fmt.Errorf("invalid step name %q in light_steps", n)
+		}
 	}
 	for _, n := range c.TreeSafe {
 		if !StepName(n).Valid() {

@@ -75,6 +75,12 @@ func (c Config) OverlayOnto(base Config) Config {
 		out.Advisory = c.Advisory
 	}
 
+	// LightSteps takes steps out of the gate queue, so it does not accumulate
+	// either, and an explicit empty list takes the base's away.
+	if c.LightSteps != nil {
+		out.LightSteps = c.LightSteps
+	}
+
 	// Risk merges field-by-field: a child that sets only one threshold must not
 	// discard the base's other threshold (a whole-struct replace would zero the
 	// sibling field and silently reset it to the built-in default).

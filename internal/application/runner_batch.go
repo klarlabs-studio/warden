@@ -12,7 +12,7 @@ import (
 // state. Independent (read-only) steps run concurrently in batches; steps that
 // write the worktree stay sequential barriers (see scheduleBatches). It returns
 // the kernel so the caller can resolve the push gate.
-func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved domain.ResolvedPolicy, sc StepContext, push PushFunc, wt Worktree, sels *workspaceSelections) (Kernel, error) {
+func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved domain.ResolvedPolicy, sc StepContext, push PushFunc, wt Worktree, sels *workspaceSelections, gate *slotGate) (Kernel, error) {
 	// Per-step worktree isolation: steps in a parallel batch each run in their own
 	// ephemeral worktree cloned from the canonical one, so a step's writes can't
 	// race a sibling. The registry maps a step to its worktree during a batch; an
@@ -36,12 +36,29 @@ func (r *Runner) runValidation(ctx context.Context, run *domain.Run, resolved do
 	if err != nil {
 		return nil, err
 	}
-	plan := resolved.Batches()
+	// Without a gate there is no queue to enter.
+	if gate == nil {
+		gate = &slotGate{batches: resolved.Batches(), at: -1}
+	}
+	plan := gate.batches
 	clock := newTimingRecorder(r.now, plan)
 	// Recorded on every exit, an error included: a run that died mid-batch
 	// still spent the time up to the error.
-	defer func() { run.RecordTimings(clock.timings()) }()
+	unstarted := false // the queue refused the run before its first step
+	defer func() {
+		if !unstarted {
+			run.RecordTimings(clock.timings())
+		}
+	}()
 	for i, batch := range plan {
+		if i == gate.at {
+			waited := clock.now()
+			if err := gate.enter(); err != nil {
+				unstarted = i == 0
+				return nil, err
+			}
+			clock.waited(waited)
+		}
 		start := clock.batchStarted()
 		err := r.prepareWorkspaces(sels, sc.Hook, resolved, batch, wt)
 		if err == nil {

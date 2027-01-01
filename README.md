@@ -1901,6 +1901,24 @@ Host github.com
   ServerAliveInterval 60
 ```
 
+#### Steps that need no slot (`light_steps`)
+
+A repository can name the checks that take seconds, so that their answer does
+not wait for the queue:
+
+```yaml
+steps:
+  pre_push: [credentials, rebase, lint, security-scan, test]
+light_steps: [credentials, rebase, lint, security-scan]
+```
+
+They run first, and the queue is entered for the rest only when they pass. A
+step that can change files, or comes after a waiting step that does, runs with
+the rest, and the run says why. After the wait, a moved branch, a changed
+configuration or a withdrawn push ends the run without a note. A light step
+that takes more than two minutes is named. None is light by default, and
+without a queue nothing changes ([ADR 0026](docs/adr/0026-light-steps-before-the-queue.md)).
+
 ### Where the time goes
 
 warden keeps one line per gate run on your machine, and `warden report` reads

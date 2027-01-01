@@ -74,6 +74,9 @@ type ResolvedPolicy struct {
 	// Elsewhere are the checks the repository runs on a schedule or before a
 	// release that a push does not run. Set for pre-push only.
 	Elsewhere []ElsewhereStep `json:"Elsewhere,omitempty"`
+	// LightSteps are the steps the config says need no slot in the gate queue
+	// (Config.LightSteps). SlotSplit decides which of them really go first.
+	LightSteps map[StepName]bool `json:"LightSteps,omitempty"`
 	// Profile is the compliance profile in force, or nil when the config names
 	// none. The JSON tag keeps the MCP policy_explain output of an unprofiled
 	// repo exactly as it was.
