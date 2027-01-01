@@ -1055,8 +1055,9 @@ new is needed for it:
 - **Optional lane:** `advisory:` steps run on every push and are shown, and
   never decide it. They never read as passed, and `verify --requirements`
   and `--min-profile` refuse them as required steps (ADR 0017).
-- **Scheduled lane:** a runner such as Kiln runs `warden run pre-push
-  --attest-only` on its own schedule. warden has no scheduler.
+- **Scheduled lane:** a scheduler of yours calls `warden run schedule` (see
+  below), or `warden run pre-push --attest-only` for the push's own checks.
+  warden has no scheduler.
 - **Checks at another time:** `steps.schedule` and `steps.release` list checks
   a push does not run. The push names them as `not run here`, never as passed,
   and moving a check there from `steps.pre_push` is judged like dropping it
@@ -1118,8 +1119,7 @@ takes an earlier pass back, and a remote that cannot be asked is not met.
 Without `--against`, the list of release steps comes from the commit itself, so
 a release job should give `--against origin/main`: every step of that branch's
 `steps.release` must then have passed too, and a branch that cannot be read is
-not met. A release run is built
-without the build cache.
+not met. A release run is built without the build cache.
 
 `platforms:` holds a command step to one `os/arch`, as warden sees it: the
 machine, or the container it runs the command in. With container execution,
