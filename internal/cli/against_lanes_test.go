@@ -20,9 +20,9 @@ func lanesIn(push, release, schedule string) string {
 		"release: [e2e]", "release: ["+release+"]", "schedule: [fuzz]", "schedule: ["+schedule+"]").Replace(targetLanes)
 }
 
-// branchWith commits yaml on a branch off main and gates it, returning the
-// commit and the key that signed its note.
-func branchWith(t *testing.T, yaml string) (head, key string) {
+// branchWith commits yaml on a branch off main and gates it, returning the key
+// that signed its note.
+func branchWith(t *testing.T, yaml string) (key string) {
 	t.Helper()
 	laneRepo(t, targetLanes)
 	gitHere(t, "checkout", "-q", "-b", "change")
@@ -31,7 +31,7 @@ func branchWith(t *testing.T, yaml string) (head, key string) {
 	if code, out, errb := run("run", "pre-push", "--attest-only"); code != 0 {
 		t.Fatalf("gate: %d %s%s", code, out, errb)
 	}
-	head = gitHere(t, "rev-parse", "HEAD")
+	head := gitHere(t, "rev-parse", "HEAD")
 	svc, err := newService(autoApprover{})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func branchWith(t *testing.T, yaml string) (head, key string) {
 	if err != nil || rec == nil {
 		t.Fatalf("no note: %v", err)
 	}
-	return head, rec.SignerFingerprint()
+	return rec.SignerFingerprint()
 }
 
 // verify --against names what the target lists for a release or a schedule and
@@ -58,7 +58,7 @@ func TestVerifyAgainst_CoversTheReleaseAndScheduleLists(t *testing.T) {
 		"a step added":              {lanesIn("unit", "e2e, unit", "fuzz"), nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, key := branchWith(t, tc.yaml)
+			key := branchWith(t, tc.yaml)
 			code, out, errb := run("verify", "--against", "main", "--key", key)
 			if code != 0 {
 				t.Fatalf("report: %d %s%s", code, out, errb)
@@ -93,7 +93,7 @@ func TestVerifyAgainst_CoversTheReleaseAndScheduleLists(t *testing.T) {
 func TestVerifyRelease_Against(t *testing.T) {
 	release := func(t *testing.T, yaml string) (key string) {
 		t.Helper()
-		_, key = branchWith(t, yaml)
+		key = branchWith(t, yaml)
 		if code, out, errb := run("run", "release"); code != 0 {
 			t.Fatalf("release: %d %s%s", code, out, errb)
 		}
@@ -109,7 +109,7 @@ func TestVerifyRelease_Against(t *testing.T) {
 		"the list emptied":      lanesIn("unit", "", "fuzz"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, key := branchWith(t, yaml)
+			key := branchWith(t, yaml)
 			run("run", "release") // nothing to run where the list is empty
 			if code, out := verify(key, "--against", "main"); code != 1 || !strings.Contains(out, "unmet e2e") {
 				t.Errorf("%d %s", code, out)

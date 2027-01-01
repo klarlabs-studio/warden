@@ -9,9 +9,6 @@ All notable changes to warden are documented here. The format follows
 ### Added
 
 - **`verify --against` also covers the release and schedule lists**, and `verify --release` accepts `--against`.
-
-### Added
-
 - **`warden verify --release`** asks whether a commit may be released: every step of `steps.release` passed on it, in runs signed by a `--key`. `--max-age` limits how old those runs may be.
 - **`platforms:` chooses the container platform** of its step. A release run is built without the build cache.
 
