@@ -65,3 +65,66 @@ func (c Config) validatePlatforms() error {
 	}
 	return nil
 }
+
+// UnlistedLaneSteps are the steps ref lists for a release or a schedule that
+// own no longer lists there, each with the lanes it left: removed, or moved
+// elsewhere. Release first, in ref's order.
+func UnlistedLaneSteps(ref, own Config) []ElsewhereStep {
+	var out []ElsewhereStep
+	at := map[StepName]int{}
+	for _, lane := range []string{LaneRelease, LaneSchedule} {
+		for _, step := range ref.Steps[lane] {
+			if slices.Contains(own.Steps[lane], step) {
+				continue
+			}
+			i, ok := at[step]
+			if !ok {
+				i, at[step] = len(out), len(out)
+				out = append(out, ElsewhereStep{Step: step})
+			}
+			out[i].When = append(out[i].When, lane)
+		}
+	}
+	return out
+}
+
+// LanePlatform is a step that ref and own both list for a release or a
+// schedule and count on different platforms; "" is any platform.
+type LanePlatform struct {
+	Step      StepName `json:"step"`
+	Lanes     []string `json:"lanes"`
+	Reference string   `json:"reference_platform,omitempty"`
+	Platform  string   `json:"platform,omitempty"`
+}
+
+// LaneChanges are what own's release and schedule lists hold less of than
+// ref's (ADR 0025).
+type LaneChanges struct {
+	Unlisted     []ElsewhereStep
+	Replatformed []LanePlatform
+}
+
+// Count is how many changes there are to name.
+func (c LaneChanges) Count() int { return len(c.Unlisted) + len(c.Replatformed) }
+
+// CompareLanes compares own's release and schedule lists with ref's, release
+// first, in ref's order.
+func CompareLanes(ref, own Config) LaneChanges {
+	out := LaneChanges{Unlisted: UnlistedLaneSteps(ref, own)}
+	at := map[StepName]int{}
+	for _, lane := range []string{LaneRelease, LaneSchedule} {
+		for _, step := range ref.Steps[lane] {
+			want, have := ref.Platforms[string(step)], own.Platforms[string(step)]
+			if want == have || !slices.Contains(own.Steps[lane], step) {
+				continue
+			}
+			i, ok := at[step]
+			if !ok {
+				i, at[step] = len(out.Replatformed), len(out.Replatformed)
+				out.Replatformed = append(out.Replatformed, LanePlatform{Step: step, Reference: want, Platform: have})
+			}
+			out.Replatformed[i].Lanes = append(out.Replatformed[i].Lanes, lane)
+		}
+	}
+	return out
+}

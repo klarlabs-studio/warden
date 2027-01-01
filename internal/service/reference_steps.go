@@ -35,7 +35,7 @@ func (s *Service) ReferenceSteps(ref, commitSHA string, rec *domain.RunRecord, c
 	if refSHA == commitSHA {
 		return domain.ReferenceComparison{Ref: ref, SHA: refSHA, Own: true}, nil
 	}
-	policy, err := s.referencePolicy(refSHA, commitSHA)
+	policy, lanes, err := s.referencePolicy(refSHA, commitSHA)
 	if err != nil {
 		return domain.ReferenceComparison{Ref: ref, SHA: refSHA, Error: err.Error()}, nil
 	}
@@ -45,29 +45,35 @@ func (s *Service) ReferenceSteps(ref, commitSHA string, rec *domain.RunRecord, c
 	}
 	cmp := domain.CompareToReference(policy, note, carried...)
 	cmp.Ref, cmp.SHA = ref, refSHA
+	cmp.Unlisted, cmp.Replatformed = lanes.Unlisted, lanes.Replatformed
 	return cmp, nil
 }
 
 // referencePolicy is the pre-push policy the config at refSHA resolves to for
 // the change from merge-base(commit, ref) to commit. A reference config that
 // will not load is an error, never "no steps": a broken file must not make
-// every note look complete.
-func (s *Service) referencePolicy(refSHA, commitSHA string) (domain.ResolvedPolicy, error) {
+// every note look complete. lanes is how the commit's own release and schedule
+// lists differ from the reference's.
+func (s *Service) referencePolicy(refSHA, commitSHA string) (policy domain.ResolvedPolicy, lanes domain.LaneChanges, err error) {
 	cfg, err := config.ResolveAtRef(func(rel string) ([]byte, bool, error) {
 		return s.repo.FileAtRef(refSHA, rel)
 	})
 	if err != nil {
-		return domain.ResolvedPolicy{}, fmt.Errorf("read the reference policy at %s: %w", short12(refSHA), err)
+		return policy, lanes, fmt.Errorf("read the reference policy at %s: %w", short12(refSHA), err)
 	}
 	base, err := s.repo.MergeBaseOf(commitSHA, refSHA)
 	if err != nil {
-		return domain.ResolvedPolicy{}, fmt.Errorf("no merge base of %s and the reference: %w", short12(commitSHA), err)
+		return policy, lanes, fmt.Errorf("no merge base of %s and the reference: %w", short12(commitSHA), err)
 	}
 	diff, err := s.repo.DiffStatsBetween(base, commitSHA)
 	if err != nil {
-		return domain.ResolvedPolicy{}, fmt.Errorf("diff of %s against the merge base: %w", short12(commitSHA), err)
+		return policy, lanes, fmt.Errorf("diff of %s against the merge base: %w", short12(commitSHA), err)
 	}
-	return application.EffectivePolicy(cfg, domain.PrePush, "", diff), nil
+	own, _, err := s.configurationAt(commitSHA)
+	if err != nil {
+		return policy, lanes, fmt.Errorf("read the configuration of %s: %w", short12(commitSHA), err)
+	}
+	return application.EffectivePolicy(cfg, domain.PrePush, "", diff), domain.CompareLanes(cfg, own), nil
 }
 
 func short12(sha string) string {
