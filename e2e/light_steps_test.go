@@ -12,10 +12,10 @@ import (
 // one that passes them starts it before the heavy check, and one note covers
 // both halves (ADR 0026).
 func TestE2E_LightStepsRunBeforeTheQueue(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the queue is a shell script")
 	}
-	t.Parallel()
 	sync := t.TempDir()
 	order := filepath.Join(sync, "order")
 	queue := filepath.Join(sync, "queue.sh")
