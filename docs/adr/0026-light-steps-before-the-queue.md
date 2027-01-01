@@ -1,6 +1,6 @@
 # ADR 0026 — Light steps run before the gate queue
 
-- Status: **Proposed**
+- Status: **Accepted (owner, 2027-01-01)**
 - Date: 2027-01-01
 - Issue: #545
 
@@ -66,9 +66,10 @@ says so and asks to take it out of `light_steps`.
   before the gate stops.
 - A warden older than this refuses `light_steps`.
 
-## Open, for the owner
+## Decided by the owner on 2027-01-01
 
-| Question | Recommendation |
-|---|---|
-| May a user refuse light steps on their machine? | Not yet. Add a user setting when somebody needs it. |
-| Is two minutes the right limit, and should it be a setting? | Keep it fixed until a repository has a reason. |
+1. **Light steps are off by default.**
+2. **A user cannot refuse them on their machine yet.** A user setting is added
+   when somebody needs it.
+3. **The limit of two minutes is fixed**, not a setting, until a repository has
+   a reason.
