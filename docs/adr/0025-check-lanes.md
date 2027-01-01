@@ -1,6 +1,6 @@
 # ADR 0025 — A check says when it runs and where its result counts
 
-- Status: **Proposed**
+- Status: **Accepted (owner, 2027-01-01)**
 - Date: 2027-01-01
 - Issue: #545
 
@@ -76,10 +76,12 @@ configuration digest.
 - An older verifier drops `step_platforms` and then reports a signature that
   does not verify. Only repositories that declare a platform write it.
 
-## Open, for the owner
+## Decided by the owner on 2027-01-01
 
-| Question | Recommendation |
-|---|---|
-| A listed step on another platform: stop, or pass and say "not run here"? | Stop (built). Passing would let one line of configuration take a check off the push without a policy change anybody sees. |
-| Where do results of the other lanes go? One note per commit holds one run. | A notes ref of their own, one entry per platform, so the push's note is never replaced. Then `warden run schedule`, `warden run release` and a release condition for `verify` that wants every `release` step green on the exact commit. |
-| One container platform per repository cannot serve two platforms. | Let `platforms` choose the container platform per step, so warden runs an emulated check itself and records what ran. |
+1. **A listed step on another platform stops the push**, as the first slice
+   does. Passing would let one line of configuration take a check off the push
+   without a policy change anybody sees.
+2. **Results of scheduled and release runs go to a notes ref of their own, per
+   platform**, so the push's note is never replaced. Not built yet.
+3. **`platforms` also chooses the container platform of its step**, so warden
+   runs an emulated check itself and records what ran. Not built yet.
