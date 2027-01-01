@@ -104,6 +104,9 @@ func gitCmd(dir string, args ...string) *exec.Cmd {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	cmd.Env = ScrubHookEnv(os.Environ())
+	if err := refusedReadOnly(args); err != nil {
+		cmd.Err = err // Start fails with it
+	}
 	return cmd
 }
 

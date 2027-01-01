@@ -73,6 +73,23 @@ type Service struct {
 	// statusLimits, when set, replaces the time limits of status publish's
 	// network calls: a test seam, nil in production.
 	statusLimits *statusLimits
+	// readOnly is set by NewReadOnly: verify reads what is in the clone.
+	readOnly bool
+}
+
+// NewReadOnly opens the repository containing startDir to judge the notes it
+// holds, for a checkout the caller only wants to read. Nothing is fetched or
+// written, no program the checkout's Git configuration names is run, and
+// neither a signer nor the forge is set up. Every git of the process is held
+// to that until restore is called.
+func NewReadOnly(startDir, version string) (svc *Service, restore func(), err error) {
+	restore = git.ReadOnly()
+	repo, err := git.Open(startDir)
+	if err != nil {
+		restore()
+		return nil, nil, err
+	}
+	return &Service{repo: repo, configs: config.NewRepository(repo.Dir), version: version, remote: DefaultRemote, readOnly: true}, restore, nil
 }
 
 // isAncestor reports whether a is b or an ancestor of b: over verified

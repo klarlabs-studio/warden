@@ -159,7 +159,9 @@ func (s *Service) Verify(commitish string, trustedKeys ...string) (VerifyResult,
 // attestations. Verify itself keeps the strict default, so every existing caller
 // means exactly what it meant before this existed.
 func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trustedKeys ...string) (VerifyResult, error) {
-	_ = s.repo.FetchNotes(s.remote) // best-effort; provenance is a side-channel
+	if !s.readOnly {
+		_ = s.repo.FetchNotes(s.remote) // best-effort; provenance is a side-channel
+	}
 
 	sha, err := s.repo.ResolveSHA(commitish)
 	if err != nil {
