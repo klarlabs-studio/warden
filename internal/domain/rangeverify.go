@@ -130,7 +130,9 @@ type CommitVerdict struct {
 	// ReferenceUnlisted are the checks BASE lists for a release or a schedule
 	// that the commit no longer lists there.
 	ReferenceUnlisted []ElsewhereStep `json:"lane_steps_missing_from_reference,omitempty"`
-	ReferenceError    string          `json:"reference_error,omitempty"`
+	// ReferenceReplatformed are those both list, on different platforms.
+	ReferenceReplatformed []LanePlatform `json:"lane_steps_on_other_platform,omitempty"`
+	ReferenceError        string         `json:"reference_error,omitempty"`
 	// ReferenceOutcomesRecorded is set when the commit was compared with
 	// BASE: false when its note records no step outcomes, so it was compared
 	// by step name only.

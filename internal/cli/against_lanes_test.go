@@ -24,7 +24,13 @@ func lanesIn(push, release, schedule string) string {
 // that signed its note.
 func branchWith(t *testing.T, yaml string) (key string) {
 	t.Helper()
-	laneRepo(t, targetLanes)
+	return branchFrom(t, targetLanes, yaml)
+}
+
+// branchFrom is branchWith with target committed on main.
+func branchFrom(t *testing.T, target, yaml string) (key string) {
+	t.Helper()
+	laneRepo(t, target)
 	gitHere(t, "checkout", "-q", "-b", "change")
 	writeConfig(t, ".", yaml)
 	gitHere(t, "commit", "-q", "--allow-empty", "--no-verify", "-am", "change")
@@ -140,4 +146,47 @@ func TestVerifyRelease_Against(t *testing.T) {
 			t.Errorf("empty: %d %s", code, out)
 		}
 	})
+}
+
+// A step that stays in its list and counts on another platform is named with
+// both, and --require-reference-steps fails on it. The advice is not to run
+// the checks: running them again would end the same way.
+func TestVerifyAgainst_NamesAnotherPlatformOfAListedStep(t *testing.T) {
+	on := func(platform string) string {
+		if platform == "" {
+			return targetLanes
+		}
+		return targetLanes + "platforms:\n  e2e: " + platform + "\n"
+	}
+	for name, tc := range map[string]struct {
+		target, commit string
+		want           string // "": nothing to name
+	}{
+		"changed":   {"linux/amd64", "linux/arm64", "e2e (release: linux/amd64 on the target, linux/arm64 here)"},
+		"added":     {"", "linux/arm64", "e2e (release: any platform on the target, linux/arm64 here)"},
+		"removed":   {"linux/amd64", "", "e2e (release: linux/amd64 on the target, any platform here)"},
+		"unchanged": {"linux/amd64", "linux/amd64", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			key := branchFrom(t, on(tc.target), on(tc.commit))
+			if code, out, errb := run("verify", "--against", "main", "--key", key); code != 0 || !strings.Contains(out, tc.want) {
+				t.Errorf("report: %d\n%s%s", code, out, errb)
+			}
+			for _, args := range [][]string{{"--against", "main"}, {"--range", "main..HEAD"}} {
+				code, out, errb := run(append(append([]string{"verify"}, args...), "--require-reference-steps", "--key", key)...)
+				if tc.want == "" {
+					if code != 0 || strings.Contains(out+errb, "another platform") {
+						t.Errorf("%v: %d\n%s%s", args, code, out, errb)
+					}
+					continue
+				}
+				if code != 1 || !strings.Contains(out, tc.want) || strings.Contains(out, "run the checks") || strings.Contains(out, "did not run a step") {
+					t.Errorf("%v: %d\n%s%s", args, code, out, errb)
+				}
+				if args[0] == "--against" && !strings.Contains(out, "restore the target's lists and platforms, or have the change reviewed") {
+					t.Errorf("advice:\n%s", out)
+				}
+			}
+		})
+	}
 }

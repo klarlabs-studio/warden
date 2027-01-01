@@ -173,6 +173,8 @@ read from the target's tip and from the commit's own configuration (ADR 0020).
   commit no longer lists there is named, whether it was removed or moved. With
   `--require-reference-steps` it fails, as a dropped push step does. `--range`
   does the same against its BASE.
+- A step that stays in its list and gets, loses or changes its `platforms:`
+  entry is named with both platforms, and fails the same way.
 - `verify --release --against REF` also requires every step of the target's
   `steps.release` to have passed, on the platform the target counts it on. A
   target that cannot be read is not met.

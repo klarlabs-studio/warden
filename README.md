@@ -1131,7 +1131,7 @@ step cannot have one.
 Moving a step out of `steps.pre_push`, or changing its platform, is a policy
 change like dropping it: `verify --against origin/main` names it, and
 `--require-reference-steps` refuses it.
-`verify --against` also covers the release and schedule lists
+`verify --against` also covers the release and schedule lists and their platforms
 ([ADR 0025](docs/adr/0025-check-lanes.md)).
 
 ### Tree-scoped proofs

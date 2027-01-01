@@ -39,6 +39,8 @@ type ReferenceComparison struct {
 	// Unlisted are the steps the reference lists for a release or a schedule
 	// that the commit's configuration no longer lists there (ADR 0025).
 	Unlisted []ElsewhereStep `json:"-"`
+	// Replatformed are those both list, on different platforms.
+	Replatformed []LanePlatform `json:"-"`
 	// ListedOnOtherPlatform are those of Missing the note lists without
 	// having run them on the platform the reference counts them on.
 	ListedOnOtherPlatform []StepName `json:"listed_on_other_platform,omitempty"`

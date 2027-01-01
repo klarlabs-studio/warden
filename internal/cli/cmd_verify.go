@@ -194,7 +194,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		}
 		reference = &cmp
 	}
-	referenceMissing := *requireReference && reference != nil && (len(reference.Missing)+len(reference.Unlisted) > 0 || reference.Error != "")
+	referenceMissing := *requireReference && reference != nil && (len(reference.Missing)+laneChanges(*reference) > 0 || reference.Error != "")
 
 	containerRefused := len(requiredContainerSteps) > 0 && (!res.Validated || !res.Trusted || res.External || res.Record == nil || !res.Record.ContainerChecks(requiredContainerSteps, *containerImageID))
 	if containerRefused {
@@ -236,6 +236,10 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 			next := "; run the checks"
 			if n := len(reference.ListedButAdvisory); n > 0 && n == len(reference.Missing) {
 				next = "" // the line says what to do; the same checks would end the same way
+			}
+			if len(reference.Missing) == 0 && reference.Error == "" {
+				// Only the lists or their platforms: no run changes those.
+				next = "; restore the target's lists and platforms, or have the change reviewed"
 			}
 			_, _ = fmt.Fprintf(stdout, "unverified %s — %s: %s%s\n", short(res.SHA), referenceReason(*reference), referenceLine(*reference), next)
 		case proofKey == domain.ProofKeyTree, proofKey == domain.ProofKeyEquivalent:
@@ -613,7 +617,11 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 	fails := res.Failures()
 	for i := range fails {
 		v := &fails[i]
-		_, _ = fmt.Fprintf(w, "  ✗ %s — %s\n", short(v.SHA), reasonHint(v.Reason))
+		hint := reasonHint(v.Reason)
+		if v.Reason == domain.ReasonReferenceSteps && len(v.ReferenceMissing) == 0 {
+			hint = "a release or schedule check differs from the target, and --require-reference-steps was given"
+		}
+		_, _ = fmt.Fprintf(w, "  ✗ %s — %s\n", short(v.SHA), hint)
 		for _, f := range v.ProfileFailures {
 			_, _ = fmt.Fprintf(w, "      %s\n", f)
 		}
@@ -633,7 +641,7 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 	// named, so the green below is never read as "ran everything the target
 	// runs" (ADR 0020). It decides nothing without --require-reference-steps.
 	for i := range res.Commits {
-		if v := res.Commits[i]; v.OK() && (len(v.ReferenceMissing)+len(v.ReferenceUnlisted) > 0 || v.ReferenceError != "") {
+		if v := res.Commits[i]; v.OK() && (len(v.ReferenceMissing)+len(v.ReferenceUnlisted)+len(v.ReferenceReplatformed) > 0 || v.ReferenceError != "") {
 			_, _ = fmt.Fprintf(w, "  ! %s\n", short(v.SHA))
 			printRangeReference(w, "      ", res.BaseRef, v)
 		}
@@ -888,7 +896,8 @@ type verifyExport struct {
 	ReferenceMissing []domain.StepName           `json:"steps_missing_from_reference,omitempty"`
 	ReferenceExtra   []domain.StepName           `json:"steps_not_in_reference,omitempty"`
 	// ReferenceUnlisted is CommitVerdict's field for one commit.
-	ReferenceUnlisted []domain.ElsewhereStep `json:"lane_steps_missing_from_reference,omitempty"`
+	ReferenceUnlisted     []domain.ElsewhereStep `json:"lane_steps_missing_from_reference,omitempty"`
+	ReferenceReplatformed []domain.LanePlatform  `json:"lane_steps_on_other_platform,omitempty"`
 	// Timings are the step durations the note records (#432), and whether
 	// they carry a valid signature by the note's own key. Metadata: neither
 	// affects validated, trusted or the exit code.
@@ -1001,7 +1010,7 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	if reference != nil {
 		out.Reference = reference
 		out.ReferenceMissing, out.ReferenceExtra = reference.Missing, reference.Extra
-		out.ReferenceUnlisted = reference.Unlisted
+		out.ReferenceUnlisted, out.ReferenceReplatformed = reference.Unlisted, reference.Replatformed
 	}
 	if referenceMissing {
 		out.Failures = append(out.Failures, string(referenceReason(*reference))+": "+referenceLine(*reference))
@@ -1057,7 +1066,7 @@ func printReference(w io.Writer, ref *domain.ReferenceComparison) {
 	if !ref.OutcomesRecorded {
 		_, _ = fmt.Fprintln(w, "  outcomes not recorded: compared by step name only, so a step listed but skipped reads as run")
 	}
-	if len(ref.Missing)+len(ref.Unlisted) > 0 {
+	if len(ref.Missing)+laneChanges(*ref) > 0 {
 		_, _ = fmt.Fprintf(w, "  %s\n", referenceLine(*ref))
 	}
 	if len(ref.Extra) > 0 {
@@ -1069,7 +1078,7 @@ func referenceLine(ref domain.ReferenceComparison) string {
 	if ref.Error != "" {
 		return "no comparison: " + ref.Error
 	}
-	lanes := unlistedLine(ref.Unlisted)
+	lanes := lanesLine(ref)
 	if len(ref.Missing) == 0 {
 		return lanes
 	}
@@ -1102,17 +1111,35 @@ func referenceLine(ref domain.ReferenceComparison) string {
 	return line
 }
 
-// unlistedLine names the release and schedule checks the commit no longer
-// lists, "" when there are none.
-func unlistedLine(steps []domain.ElsewhereStep) string {
-	if len(steps) == 0 {
-		return ""
+func laneChanges(ref domain.ReferenceComparison) int {
+	return len(ref.Unlisted) + len(ref.Replatformed)
+}
+
+// lanesLine names the release and schedule checks the commit no longer lists
+// or counts on another platform, "" when there are none.
+func lanesLine(ref domain.ReferenceComparison) string {
+	var lines []string
+	if len(ref.Unlisted) > 0 {
+		parts := make([]string, len(ref.Unlisted))
+		for i, e := range ref.Unlisted {
+			parts[i] = fmt.Sprintf("%s (%s)", e.Step, strings.Join(e.When, ", "))
+		}
+		lines = append(lines, "checks the target lists that this commit no longer lists there: "+strings.Join(parts, ", "))
 	}
-	parts := make([]string, len(steps))
-	for i, e := range steps {
-		parts[i] = fmt.Sprintf("%s (%s)", e.Step, strings.Join(e.When, ", "))
+	if len(ref.Replatformed) > 0 {
+		platform := func(p string) string {
+			if p == "" {
+				return "any platform"
+			}
+			return p
+		}
+		parts := make([]string, len(ref.Replatformed))
+		for i, e := range ref.Replatformed {
+			parts[i] = fmt.Sprintf("%s (%s: %s on the target, %s here)", e.Step, strings.Join(e.Lanes, ", "), platform(e.Reference), platform(e.Platform))
+		}
+		lines = append(lines, "checks the target counts on another platform: "+strings.Join(parts, ", "))
 	}
-	return "checks the target lists that this commit no longer lists there: " + strings.Join(parts, ", ")
+	return strings.Join(lines, "; ")
 }
 
 // targetName is the target branch as the caller named it. A CI job often has
@@ -1134,8 +1161,8 @@ func printRangeReference(w io.Writer, indent, base string, v domain.CommitVerdic
 	if v.ReferenceOutcomesRecorded != nil && !*v.ReferenceOutcomesRecorded {
 		_, _ = fmt.Fprintf(w, "%soutcomes not recorded: compared by step name only, so a step listed but skipped reads as run\n", indent)
 	}
-	if len(v.ReferenceMissing)+len(v.ReferenceUnlisted) > 0 {
-		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Ref: base, Unlisted: v.ReferenceUnlisted, Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped, ListedButAdvisory: v.ReferenceAdvisory, ListedOnOtherPlatform: v.ReferenceOtherPlatform}))
+	if len(v.ReferenceMissing)+len(v.ReferenceUnlisted)+len(v.ReferenceReplatformed) > 0 {
+		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Ref: base, Unlisted: v.ReferenceUnlisted, Replatformed: v.ReferenceReplatformed, Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped, ListedButAdvisory: v.ReferenceAdvisory, ListedOnOtherPlatform: v.ReferenceOtherPlatform}))
 	}
 	if len(v.ReferenceExtra) > 0 {
 		_, _ = fmt.Fprintf(w, "%ssteps this note ran that the target policy does not: %s\n", indent, domain.JoinSteps(v.ReferenceExtra))
