@@ -6,23 +6,51 @@ All notable changes to warden are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.61.0] - 2027-01-01
+
+v0.61.0 lets a repository say which checks run at a push, which run on a schedule or
+before a release, and on which platform a result counts. A release job can ask
+whether a commit may be released, quick checks can run before the gate queue, and a
+tool can read a checkout's provenance without changing it.
+
+**Upgrade notes.** Nobody has to change a configuration. Everything new starts with a
+setting, a command or a flag that you add.
+
+One exception: if your `.warden.yaml` already lists steps under `steps.schedule` or
+`steps.release` (older versions ignored them), they now count. The push and its commit
+status name the ones they did not run as `not run here`, and `verify --against` or
+`--range` names those the target lists and a commit no longer does, which
+`--require-reference-steps` turns into a failure. Otherwise no push and no `verify`
+that passed before is refused now.
+
+To use the new settings, in this order:
+
+1. **Upgrade every machine that runs or verifies the gate,** CI pins included, then
+   run `warden hooks repin v0.61.0` in each clone. Older versions refuse
+   `platforms:` and `light_steps:`, and cannot verify the note of a repository that
+   declares a platform. Without a declared platform, notes are as before.
+2. **Then add what you want:**
+
+| setting, command or flag | default | what it does |
+|---|---|---|
+| `steps.schedule`, `steps.release` | none | checks a push does not run; `warden run schedule` or `warden run release` runs them |
+| `platforms:` | none: a result counts wherever the step ran | holds a command step to one `os/arch`; for two platforms, name two steps |
+| `light_steps:` | none: every step waits for the queue | pre-push steps that run before the queue of `pre_push_prefix` |
+| `warden run schedule`, `warden run release` | not run by itself | warden has no scheduler: your scheduler or release job calls them |
+| `warden verify --release` | off | needs `--key`; exit 0 only when the release condition is met |
+| `--against` (with `--release`) | off: the release steps are read from the commit itself | also requires every release step of the target branch; give it in a release job |
+| `--max-age` (with `--release`) | `0`: any age | how old the runs that count may be, such as `72h` |
+| `warden attest --read-only` | off | reads a checkout without changing it |
+
 ### Added
 
-- **`verify --against` also covers the release and schedule lists**, and `verify --release` accepts `--against`.
-- **`warden verify --release`** asks whether a commit may be released: every step of `steps.release` passed on it, in runs signed by a `--key`. `--max-age` limits how old those runs may be.
-- **`platforms:` chooses the container platform** of its step. A release run is built without the build cache.
-
-### Changed
-
-- `warden run schedule|release` reads the configuration committed at the commit it checks.
-
-- **`warden run schedule` and `warden run release`** run those checks and publish a signed result, passed or not, to `refs/notes/warden-lane/<os>-<arch>` of the machine that ran them, apart from the push's note ([ADR 0025](docs/adr/0025-check-lanes.md)).
-- **`warden attest --read-only`** for a checkout you only want to read. Nothing is fetched or written, no program the checkout's Git configuration names is run, and the signature is checked as always. Trust comes from `--key` and `--retired-key` alone; `--sign` is not available.
-- **Light steps run before the gate queue** ([#545](https://github.com/klarlabs-studio/warden/issues/545), [ADR 0026](docs/adr/0026-light-steps-before-the-queue.md)). `light_steps:` names the pre-push steps that need no slot; the queue of `pre_push_prefix` is entered for the rest only when they pass. None by default. Older versions refuse the key.
-- **A push names the checks that run at another time** ([#545](https://github.com/klarlabs-studio/warden/issues/545), [ADR 0025](docs/adr/0025-check-lanes.md)). `steps.schedule` and `steps.release` list them; the push, its commit status and the agent surfaces say `not run here`.
-- **`platforms:` holds a command step to one `os/arch`.** The step is not run elsewhere and stops the gate there (exit 78), the note records the platform, and `verify --against` names a step moved to another one.
-
-Older versions ignore the two `steps:` keys and refuse `platforms:`. A note of a repository that declares a platform does not verify in an older warden.
+- **`verify --against` also covers the release and schedule lists** and their platforms ([ADR 0025](docs/adr/0025-check-lanes.md)). It names a check the target lists that the commit no longer lists there, or counts on another platform; `--require-reference-steps` fails on it, and `--range` does the same against its BASE.
+- **Checks at another time** ([#545](https://github.com/klarlabs-studio/warden/issues/545), [ADR 0025](docs/adr/0025-check-lanes.md)). `steps.schedule` and `steps.release` list checks a push does not run. The push, its commit status and the agent surfaces say `not run here`, never passed, and `verify --against` names a step moved there from the push.
+- **`warden run schedule` and `warden run release`** run those checks on the checked-out commit, with the configuration committed in it. Each publishes a signed result, passed or not, to `refs/notes/warden-lane/<os>-<arch>` of the machine that ran it, apart from the push's note. A signing key is required. A step this machine cannot run is named and left to another one; with nothing left to run, the command exits 78. A release run is built without the build cache.
+- **`warden verify --release --commit <sha> --key <fingerprint>`** asks whether a commit may be released: every step of `steps.release`, as that commit lists them, passed on exactly that commit in runs signed by a pinned key. It reads the results of every machine, per step and platform the newest one counts, and a remote that cannot be asked is not met. Without `--against` the list of release steps comes from the commit itself, so a release job should give `--against origin/main`: every release step of that branch must then have passed too, and a branch that cannot be read is not met.
+- **`platforms:` holds a command step to one `os/arch`.** With container execution, warden asks the engine for a `linux/amd64` or `linux/arm64` container. A push stops where a listed step cannot run on its platform (exit 78), the note records the platform, and `verify --against` names a step moved to another one.
+- **Light steps run before the gate queue** ([ADR 0026](docs/adr/0026-light-steps-before-the-queue.md)). `light_steps:` names the pre-push steps that need no slot; the queue is entered for the rest only when they pass. A step that can change files still waits, and warden warns when a light step takes more than two minutes.
+- **`warden attest --read-only`** for a checkout you only want to read. Nothing is fetched or written, no program the checkout's Git configuration names is run, and the signature is checked as always. Trust comes from `--key` and `--retired-key` alone, never from the checkout's `.warden.yaml`; `--sign` is not available, and Git settings passed in the environment are ignored, on purpose.
 
 ## [0.60.1] - 2026-12-31
 
