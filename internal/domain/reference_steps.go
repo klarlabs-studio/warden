@@ -36,6 +36,9 @@ type ReferenceComparison struct {
 	// the note does not say how they ended, so they meet no requirement.
 	ListedButAdvisory []StepName `json:"listed_but_advisory,omitempty"`
 	Extra             []StepName `json:"-"`
+	// Unlisted are the steps the reference lists for a release or a schedule
+	// that the commit's configuration no longer lists there (ADR 0025).
+	Unlisted []ElsewhereStep `json:"-"`
 	// ListedOnOtherPlatform are those of Missing the note lists without
 	// having run them on the platform the reference counts them on.
 	ListedOnOtherPlatform []StepName `json:"listed_on_other_platform,omitempty"`

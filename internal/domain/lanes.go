@@ -65,3 +65,25 @@ func (c Config) validatePlatforms() error {
 	}
 	return nil
 }
+
+// UnlistedLaneSteps are the steps ref lists for a release or a schedule that
+// own no longer lists there, each with the lanes it left: removed, or moved
+// elsewhere. Release first, in ref's order.
+func UnlistedLaneSteps(ref, own Config) []ElsewhereStep {
+	var out []ElsewhereStep
+	at := map[StepName]int{}
+	for _, lane := range []string{LaneRelease, LaneSchedule} {
+		for _, step := range ref.Steps[lane] {
+			if slices.Contains(own.Steps[lane], step) {
+				continue
+			}
+			i, ok := at[step]
+			if !ok {
+				i, at[step] = len(out), len(out)
+				out = append(out, ElsewhereStep{Step: step})
+			}
+			out[i].When = append(out[i].When, lane)
+		}
+	}
+	return out
+}

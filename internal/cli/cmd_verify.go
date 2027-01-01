@@ -27,7 +27,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	containerImageID := fs.String("container-image-id", "", "require this inspected sha256 image ID for --container-steps")
 	minProfile := fs.String("min-profile", "", "require conformance to at least this compliance profile (permissive, standard, strict), recomputed from the note's signed observations (a single commit needs --key; a --range also enforces its base ref's profile)")
 	commit := fs.String("commit", "HEAD", "commit to verify")
-	against := fs.String("against", "", "name the steps the note did not run that the policy at the tip of this target branch runs for the same change (ADR 0020), e.g. origin/main; --range uses its BASE. "+
+	against := fs.String("against", "", "name the steps the note did not run that the policy at the tip of this target branch runs for the same change (ADR 0020), e.g. origin/main, and the release and schedule checks it lists that the commit no longer does; --range uses its BASE. "+
+		"With --release, the target's release steps must have passed too. "+
 		"Compares step names and, where the note records them, outcomes: a step kept by name whose command does nothing (unit: \"true\") and an advisory step that failed are not detected")
 	requireReference := fs.Bool("require-reference-steps", false, "fail when the note did not run a step the target policy runs, or when no comparison could be made (needs --against or --range). "+
 		"On the target tip itself nothing is compared, so a run on the target after the merge does not fail. A note without recorded step outcomes is compared by name alone, so a step it lists but skipped passes. "+
@@ -52,7 +53,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	trustedAnchor := fs.String("trusted-anchor", "", "with --proof-key tree or equivalent: the full id of the reviewed commit reuse is judged against (#460), in place of <remote>/HEAD, /main or /master, which warden reads as the repository has them and cannot verify; read hash-verified. --json reports trusted_anchor with its source: caller, or the ref read")
 	pushBase := fs.String("push-base", "", "with --proof-key tree: the full id of the commit the push diff is measured from (#460), in place of the remote branch refs, which warden cannot verify; it must be an ancestor of the commit. --json reports push_base with its source: caller, the ref read, or empty tree")
 	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, and --json reports proven_note_hash_verified: true, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
-	release := fs.Bool("release", false, "ask whether the commit may be released: every step of steps.release, as committed there, passed on it in a run signed by a --key (required), read from this clone and the remote (ADR 0025)")
+	release := fs.Bool("release", false, "ask whether the commit may be released: every step of steps.release, as committed there, passed on it in a run signed by a --key (required), read from this clone and the remote (ADR 0025). Without --against the list of release steps comes from the commit itself, so a release job should give --against")
 	maxAge := fs.Duration("max-age", 0, "with --release: how old the run that counts may be, e.g. 72h; 0 is any age")
 	var retiredPins retiredKeyPins
 	fs.Var(&retiredPins, "retired-key", retiredKeyUsage)
@@ -68,7 +69,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stderr, "warden: "+msg)
 			return 2
 		}
-		return runVerifyRelease(*commit, splitList(*keys), *maxAge, *jsonOut, *quiet, stdout, stderr)
+		return runVerifyRelease(*commit, *against, splitList(*keys), *maxAge, *jsonOut, *quiet, stdout, stderr)
 	}
 	proofKey, err := domain.ParseProofKey(*proofKeyFlag)
 	if err != nil {
@@ -193,7 +194,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 		}
 		reference = &cmp
 	}
-	referenceMissing := *requireReference && reference != nil && (len(reference.Missing) > 0 || reference.Error != "")
+	referenceMissing := *requireReference && reference != nil && (len(reference.Missing)+len(reference.Unlisted) > 0 || reference.Error != "")
 
 	containerRefused := len(requiredContainerSteps) > 0 && (!res.Validated || !res.Trusted || res.External || res.Record == nil || !res.Record.ContainerChecks(requiredContainerSteps, *containerImageID))
 	if containerRefused {
@@ -632,7 +633,7 @@ func printRange(w io.Writer, res service.RangeVerifyResult) {
 	// named, so the green below is never read as "ran everything the target
 	// runs" (ADR 0020). It decides nothing without --require-reference-steps.
 	for i := range res.Commits {
-		if v := res.Commits[i]; v.OK() && (len(v.ReferenceMissing) > 0 || v.ReferenceError != "") {
+		if v := res.Commits[i]; v.OK() && (len(v.ReferenceMissing)+len(v.ReferenceUnlisted) > 0 || v.ReferenceError != "") {
 			_, _ = fmt.Fprintf(w, "  ! %s\n", short(v.SHA))
 			printRangeReference(w, "      ", res.BaseRef, v)
 		}
@@ -886,6 +887,8 @@ type verifyExport struct {
 	Reference        *domain.ReferenceComparison `json:"reference,omitempty"`
 	ReferenceMissing []domain.StepName           `json:"steps_missing_from_reference,omitempty"`
 	ReferenceExtra   []domain.StepName           `json:"steps_not_in_reference,omitempty"`
+	// ReferenceUnlisted is CommitVerdict's field for one commit.
+	ReferenceUnlisted []domain.ElsewhereStep `json:"lane_steps_missing_from_reference,omitempty"`
 	// Timings are the step durations the note records (#432), and whether
 	// they carry a valid signature by the note's own key. Metadata: neither
 	// affects validated, trusted or the exit code.
@@ -998,6 +1001,7 @@ func printVerifyJSON(stdout, stderr io.Writer, res service.VerifyResult, claim s
 	if reference != nil {
 		out.Reference = reference
 		out.ReferenceMissing, out.ReferenceExtra = reference.Missing, reference.Extra
+		out.ReferenceUnlisted = reference.Unlisted
 	}
 	if referenceMissing {
 		out.Failures = append(out.Failures, string(referenceReason(*reference))+": "+referenceLine(*reference))
@@ -1053,7 +1057,7 @@ func printReference(w io.Writer, ref *domain.ReferenceComparison) {
 	if !ref.OutcomesRecorded {
 		_, _ = fmt.Fprintln(w, "  outcomes not recorded: compared by step name only, so a step listed but skipped reads as run")
 	}
-	if len(ref.Missing) > 0 {
+	if len(ref.Missing)+len(ref.Unlisted) > 0 {
 		_, _ = fmt.Fprintf(w, "  %s\n", referenceLine(*ref))
 	}
 	if len(ref.Extra) > 0 {
@@ -1064,6 +1068,10 @@ func printReference(w io.Writer, ref *domain.ReferenceComparison) {
 func referenceLine(ref domain.ReferenceComparison) string {
 	if ref.Error != "" {
 		return "no comparison: " + ref.Error
+	}
+	lanes := unlistedLine(ref.Unlisted)
+	if len(ref.Missing) == 0 {
+		return lanes
 	}
 	parts := make([]string, len(ref.Missing))
 	for i, s := range ref.Missing {
@@ -1088,7 +1096,23 @@ func referenceLine(ref domain.ReferenceComparison) string {
 		line += "; " + domain.JoinSteps(ref.ListedButAdvisory) + are + " advisory in this change and required on " + target +
 			": make " + them + " again, or change the rule on " + target + " first"
 	}
+	if lanes != "" {
+		line += "; " + lanes
+	}
 	return line
+}
+
+// unlistedLine names the release and schedule checks the commit no longer
+// lists, "" when there are none.
+func unlistedLine(steps []domain.ElsewhereStep) string {
+	if len(steps) == 0 {
+		return ""
+	}
+	parts := make([]string, len(steps))
+	for i, e := range steps {
+		parts[i] = fmt.Sprintf("%s (%s)", e.Step, strings.Join(e.When, ", "))
+	}
+	return "checks the target lists that this commit no longer lists there: " + strings.Join(parts, ", ")
 }
 
 // targetName is the target branch as the caller named it. A CI job often has
@@ -1110,8 +1134,8 @@ func printRangeReference(w io.Writer, indent, base string, v domain.CommitVerdic
 	if v.ReferenceOutcomesRecorded != nil && !*v.ReferenceOutcomesRecorded {
 		_, _ = fmt.Fprintf(w, "%soutcomes not recorded: compared by step name only, so a step listed but skipped reads as run\n", indent)
 	}
-	if len(v.ReferenceMissing) > 0 {
-		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Ref: base, Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped, ListedButAdvisory: v.ReferenceAdvisory, ListedOnOtherPlatform: v.ReferenceOtherPlatform}))
+	if len(v.ReferenceMissing)+len(v.ReferenceUnlisted) > 0 {
+		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Ref: base, Unlisted: v.ReferenceUnlisted, Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped, ListedButAdvisory: v.ReferenceAdvisory, ListedOnOtherPlatform: v.ReferenceOtherPlatform}))
 	}
 	if len(v.ReferenceExtra) > 0 {
 		_, _ = fmt.Fprintf(w, "%ssteps this note ran that the target policy does not: %s\n", indent, domain.JoinSteps(v.ReferenceExtra))

@@ -1114,7 +1114,11 @@ warden verify --release --commit <sha> --key <fingerprint>
 It exits 0 when every step of `steps.release`, as committed at that commit,
 passed on exactly that commit in a run signed by a pinned key. A later failure
 takes an earlier pass back, and a remote that cannot be asked is not met.
-`--max-age 72h` also requires the runs to be that recent. A release run is built
+`--max-age 72h` also requires the runs to be that recent.
+Without `--against`, the list of release steps comes from the commit itself, so
+a release job should give `--against origin/main`: every step of that branch's
+`steps.release` must then have passed too, and a branch that cannot be read is
+not met. A release run is built
 without the build cache.
 
 `platforms:` holds a command step to one `os/arch`, as warden sees it: the
@@ -1126,7 +1130,8 @@ step cannot have one.
 
 Moving a step out of `steps.pre_push`, or changing its platform, is a policy
 change like dropping it: `verify --against origin/main` names it, and
-`--require-reference-steps` refuses it
+`--require-reference-steps` refuses it.
+`verify --against` also covers the release and schedule lists
 ([ADR 0025](docs/adr/0025-check-lanes.md)).
 
 ### Tree-scoped proofs

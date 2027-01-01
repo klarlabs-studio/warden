@@ -163,3 +163,18 @@ pass stays. By default no age limit applies, because the right one depends on
 what the steps reach outside the commit; `--max-age` sets one, and a release
 job that wants certainty runs the lane just before it asks. Whether there
 should be a default limit is open for the owner.
+
+## The lists against the target
+
+`verify --against` also covers the release and schedule lists. The lists are
+read from the target's tip and from the commit's own configuration (ADR 0020).
+
+- A step the target lists under `steps.release` or `steps.schedule` that the
+  commit no longer lists there is named, whether it was removed or moved. With
+  `--require-reference-steps` it fails, as a dropped push step does. `--range`
+  does the same against its BASE.
+- `verify --release --against REF` also requires every step of the target's
+  `steps.release` to have passed, on the platform the target counts it on. A
+  target that cannot be read is not met.
+- Without `--against`, the list of release steps comes from the commit itself.
+  A release job should give `--against`.

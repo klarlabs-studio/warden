@@ -494,7 +494,7 @@ func (s *Service) withReferenceSteps(v domain.CommitVerdict, rec *domain.RunReco
 	if rec == nil || opts.referenceSHA == "" || opts.referenceSHA == sha {
 		return v
 	}
-	policy, err := s.referencePolicy(opts.referenceSHA, sha)
+	policy, unlisted, err := s.referencePolicy(opts.referenceSHA, sha)
 	if err != nil {
 		v.ReferenceError = err.Error()
 		if opts.RequireReferenceSteps {
@@ -506,9 +506,10 @@ func (s *Service) withReferenceSteps(v domain.CommitVerdict, rec *domain.RunReco
 	v.ReferenceMissing, v.ReferenceSkipped, v.ReferenceExtra = cmp.Missing, cmp.ListedButSkipped, cmp.Extra
 	v.ReferenceAdvisory = cmp.ListedButAdvisory
 	v.ReferenceOtherPlatform = cmp.ListedOnOtherPlatform
+	v.ReferenceUnlisted = unlisted
 	recorded := cmp.OutcomesRecorded
 	v.ReferenceOutcomesRecorded = &recorded
-	if opts.RequireReferenceSteps && len(cmp.Missing) > 0 {
+	if opts.RequireReferenceSteps && len(cmp.Missing)+len(unlisted) > 0 {
 		v.Reason = domain.ReasonReferenceSteps
 	}
 	return v
