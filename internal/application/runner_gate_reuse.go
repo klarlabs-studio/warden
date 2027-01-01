@@ -176,9 +176,11 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 		msg = "checks passed; provenance incomplete; git push stopped before publication (" + msg + ")"
 	}
 	res := RunResult{
-		Hook:             domain.PrePush,
-		Outcome:          domain.OutcomePassed,
-		Record:           rec,
+		Hook:    domain.PrePush,
+		Outcome: domain.OutcomePassed,
+		Record:  rec,
+		// Only what this push does not run: the result lists no steps.
+		Policy:           domain.ResolvedPolicy{Elsewhere: resolved.Elsewhere},
 		Message:          msg,
 		Provenance:       provenance,
 		GitCompletesPush: true,
@@ -187,7 +189,7 @@ func (r *Runner) reuseGate(ctx context.Context, resolved domain.ResolvedPolicy, 
 	}
 	if cfg.Status.IsEnabled() {
 		var warn string
-		res.Status, warn = r.publishStatus(ctx, cfg.Status, provenance, seedTip, StatusSuccess, reusedStatusDescription(rec))
+		res.Status, warn = r.publishStatus(ctx, cfg.Status, provenance, seedTip, StatusSuccess, reusedStatusDescription(rec, resolved.Elsewhere...))
 		if warn != "" {
 			res.Warnings = append(res.Warnings, warn)
 		}
@@ -220,10 +222,10 @@ func (r *Runner) authorshipStillHolds(resolved domain.ResolvedPolicy, cfg domain
 // reusedStatusDescription describes the reused note's own steps, never the
 // current policy's: a step the note records as cached or skipped is not
 // shown as run, and "reused" says no step ran now.
-func reusedStatusDescription(rec *domain.RunRecord) string {
-	head := "warden gate passed, reused"
+func reusedStatusDescription(rec *domain.RunRecord, elsewhere ...domain.ElsewhereStep) string {
+	const head = "warden gate passed, reused"
 	if len(rec.StepsRun) == 0 {
-		return head
+		return describeStatus(head, elsewhere, "")
 	}
 	notes := map[domain.StepName]string{}
 	for step, obs := range rec.StepOutcomes {
@@ -237,9 +239,12 @@ func reusedStatusDescription(rec *domain.RunRecord) string {
 	}
 	if rec.StepOutcomes == nil {
 		// Without recorded outcomes the note does not say which steps ran.
-		return head + " (steps as recorded in the note)"
+		if len(elsewhere) == 0 {
+			return head + " (steps as recorded in the note)"
+		}
+		return describeStatus(head, elsewhere, "") + "; steps as recorded in the note"
 	}
-	return head + " (" + domain.DescribeSteps(rec.StepsRun, notes) + ")"
+	return describeStatus(head, elsewhere, domain.DescribeSteps(rec.StepsRun, notes))
 }
 
 // recordGatePass saves the pass after a passing pre-push whose note was

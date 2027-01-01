@@ -405,6 +405,9 @@ func axiRunTrigger(f facade, args []string, stdout, stderr io.Writer) int {
 		"blocker":   summary.Blocker,
 		"retryable": summary.Retryable,
 	}
+	if len(summary.NotRunHere) > 0 {
+		fields["not_run_here"] = domain.DescribeElsewhere(summary.NotRunHere)
+	}
 	if st := summary.Status; st != nil {
 		status := map[string]any{"state": st.State}
 		if st.Reason != "" {

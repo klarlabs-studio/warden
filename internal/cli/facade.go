@@ -77,6 +77,7 @@ func runSummary(res application.RunResult) mcpserver.RunSummary {
 		Hook:         string(res.Hook),
 		Steps:        res.Policy.Steps,
 		StepOutcomes: res.StepNotes,
+		NotRunHere:   res.Policy.Elsewhere,
 		Findings:     res.Findings,
 		Message:      res.Message,
 		// Carry the blocker through: the run already decided whether the

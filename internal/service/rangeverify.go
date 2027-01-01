@@ -505,6 +505,7 @@ func (s *Service) withReferenceSteps(v domain.CommitVerdict, rec *domain.RunReco
 	cmp := domain.CompareToReference(policy, *rec, v.Carried...)
 	v.ReferenceMissing, v.ReferenceSkipped, v.ReferenceExtra = cmp.Missing, cmp.ListedButSkipped, cmp.Extra
 	v.ReferenceAdvisory = cmp.ListedButAdvisory
+	v.ReferenceOtherPlatform = cmp.ListedOnOtherPlatform
 	recorded := cmp.OutcomesRecorded
 	v.ReferenceOutcomesRecorded = &recorded
 	if opts.RequireReferenceSteps && len(cmp.Missing) > 0 {

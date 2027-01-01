@@ -118,13 +118,16 @@ type RunSummary struct {
 	// skipped because no agent was configured — with why. A step in Steps but
 	// absent here executed. Without it an agent reads a skipped review in
 	// Steps as a review that ran.
-	StepOutcomes  map[domain.StepName]domain.OutcomeNote `json:"step_outcomes,omitempty"`
-	Findings      []domain.Finding                       `json:"findings"`
-	Message       string                                 `json:"message"`
-	RunID         string                                 `json:"run_id,omitempty"`
-	Provenance    string                                 `json:"provenance,omitempty"`
-	PushPerformed bool                                   `json:"push_performed"`
-	Warnings      []string                               `json:"warnings,omitempty"`
+	StepOutcomes map[domain.StepName]domain.OutcomeNote `json:"step_outcomes,omitempty"`
+	// NotRunHere are the checks the repository runs on a schedule or before a
+	// release. This run says nothing about them.
+	NotRunHere    []domain.ElsewhereStep `json:"not_run_here,omitempty"`
+	Findings      []domain.Finding       `json:"findings"`
+	Message       string                 `json:"message"`
+	RunID         string                 `json:"run_id,omitempty"`
+	Provenance    string                 `json:"provenance,omitempty"`
+	PushPerformed bool                   `json:"push_performed"`
+	Warnings      []string               `json:"warnings,omitempty"`
 	// Status is what became of the warden/gate commit status of a passing
 	// run (ADR 0015 §1). Absent when no status was meant to be posted.
 	Status *GateStatus `json:"status,omitempty"`

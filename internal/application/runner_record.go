@@ -22,11 +22,29 @@ func statusDescription(run *domain.Run, rec *domain.RunRecord) string {
 	if rec != nil && rec.Scope != nil && rec.FullScope() {
 		head += ", full scope"
 	}
-	steps := run.Policy().Steps
-	if len(steps) == 0 {
+	return describeStatus(head, run.Policy().Elsewhere, domain.DescribeSteps(run.Policy().Steps, run.StepLabels()))
+}
+
+// describeStatus is a status head with the steps that ran. Without checks that
+// run elsewhere they follow in parentheses. With them, both lists are named,
+// so that a step that ran never reads as one that did not; those not run come
+// first, because the forge clips from the end.
+func describeStatus(head string, elsewhere []domain.ElsewhereStep, steps string) string {
+	if len(elsewhere) == 0 {
+		if steps == "" {
+			return head
+		}
+		return head + " (" + steps + ")"
+	}
+	names := make([]string, len(elsewhere))
+	for i, e := range elsewhere {
+		names[i] = string(e.Step)
+	}
+	head += "; not run here: " + strings.Join(names, ", ")
+	if steps == "" {
 		return head
 	}
-	return head + " (" + domain.DescribeSteps(steps, run.StepLabels()) + ")"
+	return head + "; steps: " + steps
 }
 
 // gateStatus is the commit status a passing, published run posts (#520).
@@ -178,6 +196,7 @@ func (r *Runner) buildRecord(kernel Kernel, run *domain.Run, approval domain.App
 		Agent:             run.Policy().Agents,
 		StepsRun:          run.Policy().Steps,
 		Environments:      run.ExecutionEnvironments(),
+		StepPlatforms:     run.StepPlatforms(),
 		Contracts:         run.ExecutionContracts(),
 		MatchedRules:      run.Policy().MatchedRules,
 		EvidenceChainRoot: root,

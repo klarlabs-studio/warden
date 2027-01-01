@@ -76,6 +76,9 @@ func printPolicy(w io.Writer, p domain.ResolvedPolicy) {
 		}
 	}
 	_, _ = fmt.Fprintln(w)
+	if len(p.Elsewhere) > 0 {
+		_, _ = fmt.Fprintf(w, "not run here:    %s\n", domain.DescribeElsewhere(p.Elsewhere))
+	}
 
 	// Schedule: show which steps run concurrently vs. as sequential barriers, so
 	// the effect of `parallel` and auto-fix budgets is visible.

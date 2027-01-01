@@ -112,6 +112,8 @@ func TestVerifyNoteWithoutWarden(t *testing.T) {
 		{name: "ssh edited after signing", sign: signSSH, tamper: func(r *domain.RunRecord) { r.StepsRun = append(r.StepsRun, "review") }, want: noteRefused},
 		{name: "ed25519 edited after signing", sign: signEd, tamper: func(r *domain.RunRecord) { r.StepsRun = append(r.StepsRun, "review") }, want: noteRefused},
 		{name: "another trusted key", sign: signEd, key: "0123456789abcdef", want: noteRefused},
+		// Says where a step ran; takes nothing from the claim.
+		{name: "step platforms", edit: func(r *domain.RunRecord) { r.StepPlatforms = map[domain.StepName]string{"test": "linux/amd64"} }, sign: signEd, want: noteVerified},
 		{name: "unsigned", sign: func(*domain.RunRecord) {}, key: "0123456789abcdef", want: noteRefused},
 		{name: "made for another commit", edit: func(r *domain.RunRecord) { r.CommitSHA = other }, sign: signEd, want: noteRefused},
 		{name: "names no commit", edit: func(r *domain.RunRecord) { r.CommitSHA = "" }, sign: signEd, want: noteRefused},

@@ -1048,6 +1048,10 @@ new is needed for it:
   and `--min-profile` refuse them as required steps (ADR 0017).
 - **Scheduled lane:** a runner such as Kiln runs `warden run pre-push
   --attest-only` on its own schedule. warden has no scheduler.
+- **Checks at another time:** `steps.schedule` and `steps.release` list checks
+  a push does not run. The push names them as `not run here`, never as passed,
+  and moving a check there from `steps.pre_push` is judged like dropping it
+  (see below).
 
 [`examples/lanes/run.sh`](examples/lanes/run.sh) builds a throwaway
 repository (its own HOME, config directory and key; nothing outside it is
@@ -1066,6 +1070,36 @@ touched) and shows each state a reader of the result can meet:
 
 The rows in bold are gaps today, kept visible on purpose. The same scenes
 run as `TestGoldenFleet_LanesShowEachStateAsItIsToday`.
+
+### Checks at another time, and their platform
+
+A slow check can leave the push without reading as passed:
+
+```yaml
+commands:
+  test: "go test ./..."
+  e2e-freebsd: "./scripts/e2e.sh"
+steps:
+  pre_push: [test]
+  release: [e2e-freebsd]          # or schedule:
+platforms:                        # optional
+  e2e-freebsd: freebsd/amd64
+```
+
+The push prints `not run here: e2e-freebsd (before a release, counts on
+freebsd/amd64)`, and the commit status and agent surfaces say so too. **Warden
+does not run these checks or record their results yet**: your scheduler or
+release job runs the command.
+
+`platforms:` holds a command step to one `os/arch`, as warden sees it: the
+machine, or the container it runs the command in. The note records it, signed. A
+listed step on another platform is not run and stops the gate, exit 78. An
+advisory step cannot have one.
+
+Moving a step out of `steps.pre_push`, or changing its platform, is a policy
+change like dropping it: `verify --against origin/main` names it, and
+`--require-reference-steps` refuses it
+([ADR 0025](docs/adr/0025-check-lanes.md)).
 
 ### Tree-scoped proofs
 

@@ -1065,6 +1065,9 @@ func referenceLine(ref domain.ReferenceComparison) string {
 		if slices.Contains(ref.ListedButAdvisory, s) {
 			parts[i] += " (advisory, so it may have failed)"
 		}
+		if slices.Contains(ref.ListedOnOtherPlatform, s) {
+			parts[i] += " (no run on the platform it counts on)"
+		}
 	}
 	line := "steps the target policy runs that this note did not: " + strings.Join(parts, ", ")
 	if len(ref.ListedButAdvisory) > 0 {
@@ -1099,7 +1102,7 @@ func printRangeReference(w io.Writer, indent, base string, v domain.CommitVerdic
 		_, _ = fmt.Fprintf(w, "%soutcomes not recorded: compared by step name only, so a step listed but skipped reads as run\n", indent)
 	}
 	if len(v.ReferenceMissing) > 0 {
-		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Ref: base, Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped, ListedButAdvisory: v.ReferenceAdvisory}))
+		_, _ = fmt.Fprintf(w, "%s%s\n", indent, referenceLine(domain.ReferenceComparison{Ref: base, Missing: v.ReferenceMissing, ListedButSkipped: v.ReferenceSkipped, ListedButAdvisory: v.ReferenceAdvisory, ListedOnOtherPlatform: v.ReferenceOtherPlatform}))
 	}
 	if len(v.ReferenceExtra) > 0 {
 		_, _ = fmt.Fprintf(w, "%ssteps this note ran that the target policy does not: %s\n", indent, domain.JoinSteps(v.ReferenceExtra))

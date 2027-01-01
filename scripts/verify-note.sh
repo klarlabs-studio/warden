@@ -98,7 +98,7 @@ esac
 #    claim. A re-attestation, an external run, a partial scope, or a field newer
 #    than this script needs more than is checked here.
 other=$(jq -r "$clean"'keys_unsorted - ["run_id", "timestamp", "warden_version", "commit_sha",
-  "covers_from", "agent", "steps_run", "environments", "observations", "contracts",
+  "covers_from", "agent", "steps_run", "environments", "step_platforms", "observations", "contracts",
   "matched_rules", "evidence_chain_root", "evidence", "deadlines_ms", "dependencies",
   "dependencies_drifted", "agent_trace", "profile", "step_outcomes", "approval",
   "authorship", "timings", "tree_scope", "public_key", "signature", "algorithm"]

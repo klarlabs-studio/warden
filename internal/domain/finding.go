@@ -110,6 +110,9 @@ const (
 	// profile requires to run has no agent or command to run it. Retrying
 	// changes nothing; the config must change.
 	BlockerConfig Blocker = "config"
+	// BlockerPlatform means the step's result counts on one platform only,
+	// and this run is on another. Retrying here changes nothing.
+	BlockerPlatform Blocker = "platform"
 )
 
 // Retryable reports whether re-running the same step unchanged could plausibly
@@ -123,6 +126,7 @@ var blockerReasons = map[Blocker]string{
 	BlockerContention:  "another process holds its lock",
 	BlockerEnvironment: "its toolchain or dependencies are not installed",
 	BlockerConfig:      "its compliance profile cannot run it as configured",
+	BlockerPlatform:    "its result counts on another platform",
 }
 
 // Reason is the short human explanation of why the step never ran, or "" for
@@ -136,6 +140,9 @@ const RuleStepTimeout = "step/timeout"
 // StepResult is the normalized outcome of running one step, whether native or
 // subprocess-backed.
 type StepResult struct {
+	// Platform is the platform the step ran on, set only for a step with a
+	// declared one.
+	Platform    string
 	Environment *ExecutionEnvironment
 	Contract    *ExecutionContract
 	Reuse       *ExecutionReuse

@@ -68,6 +68,12 @@ type ResolvedPolicy struct {
 	// AdvisorySteps are steps whose result never stops the push
 	// (Config.Advisory, ADR 0017).
 	AdvisorySteps map[StepName]bool `json:"AdvisorySteps,omitempty"`
+	// Platforms maps a step to the one platform its result counts on
+	// (Config.Platforms).
+	Platforms map[StepName]string `json:"Platforms,omitempty"`
+	// Elsewhere are the checks the repository runs on a schedule or before a
+	// release that a push does not run. Set for pre-push only.
+	Elsewhere []ElsewhereStep `json:"Elsewhere,omitempty"`
 	// Profile is the compliance profile in force, or nil when the config names
 	// none. The JSON tag keeps the MCP policy_explain output of an unprofiled
 	// repo exactly as it was.
@@ -103,7 +109,9 @@ func (p ResolvedPolicy) CachePaths(s StepName) []string {
 // it cached, and verify under that profile refuses a cached required step.
 func (p ResolvedPolicy) Cacheable(s StepName) bool {
 	// credentials judges the commits of a push, which no input file shows.
-	return s != StepCredentials && len(p.CachePaths(s)) > 0 && p.Concurrent(s) && !p.mustExecute(s)
+	// A platform step is never skipped from the cache: a pass there does not
+	// say which platform it ran on.
+	return s != StepCredentials && p.Platforms[s] == "" && len(p.CachePaths(s)) > 0 && p.Concurrent(s) && !p.mustExecute(s)
 }
 
 // mustExecute reports whether the run's profile requires s to execute in this
