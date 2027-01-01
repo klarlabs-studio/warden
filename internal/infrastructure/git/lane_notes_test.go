@@ -60,6 +60,44 @@ func TestLaneResults_AreKeptPerPlatformAndLane(t *testing.T) {
 	}
 }
 
+// Of two machines' runs of one lane the later stays, and on a tie the one
+// that did not pass.
+func TestLaneResults_TheLaterRunOfALaneStays(t *testing.T) {
+	for name, tc := range map[string]struct{ at, want string }{
+		"the failure is later": {"2027-01-01T10:00:02Z", "red"},
+		"the same second":      {"2027-01-01T10:00:01Z", "red"},
+		"the failure is older": {"2027-01-01T10:00:00Z", "green"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := newTestRepo(t)
+			first := &Repo{Dir: dir}
+			bare := setupBareRemote(t, dir)
+			other := t.TempDir()
+			gitRun(t, other, "clone", "-q", bare, ".")
+			gitRun(t, other, "config", "user.email", "warden-test")
+			gitRun(t, other, "config", "user.name", "t")
+			second := &Repo{Dir: other}
+			sha, err := first.HeadSHA()
+			if err != nil {
+				t.Fatal(err)
+			}
+			red := domain.RunRecord{Lane: "release", RunID: "red", LaneVerdict: domain.LaneFailed, Timestamp: tc.at}
+			green := domain.RunRecord{Lane: "release", RunID: "green", LaneVerdict: domain.LanePassed, Timestamp: "2027-01-01T10:00:01Z"}
+			mustWriteLane(t, first, sha, amd, red)
+			if err := first.PushLaneResults("origin", amd); err != nil {
+				t.Fatal(err)
+			}
+			mustWriteLane(t, second, sha, amd, green)
+			if err := second.PushLaneResults("origin", amd); err != nil {
+				t.Fatal(err)
+			}
+			if got := lanesOf(t, &Repo{Dir: bare}, sha, amd)["release"]; got != tc.want {
+				t.Errorf("remote keeps %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 // Two machines that ran different lanes of one commit both keep their result.
 func TestLaneResults_TwoClonesPublishIntoOneNote(t *testing.T) {
 	dir := newTestRepo(t)

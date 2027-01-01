@@ -890,8 +890,8 @@ func (r *Runner) runPrePush(ctx context.Context, resolved domain.ResolvedPolicy,
 	// A worktree that exposed no dependencies from the checkout ran on none of
 	// them: drift against the checkout would be a claim about packages the
 	// run never used.
-	if r.DepDrift != nil && shaErr == nil && r.exposesCheckoutDeps() {
-		record.DependenciesDrifted = r.DepDrift.DetectDepDrift(sc.WorktreeDir, finalSHA)
+	if shaErr == nil {
+		r.attachDrift(record, sc.WorktreeDir, finalSHA)
 	}
 	if shaErr == nil {
 		record.CommitSHA = finalSHA
@@ -1259,17 +1259,32 @@ func autoApproval() Decision {
 }
 
 func (r *Runner) seedWorktree(hook domain.Hook, branch string, p domain.ResolvedPolicy) (Worktree, error) {
+	return r.seedWorktreeAt(hook, r.seedRef(branch), p)
+}
+
+// seedWorktreeAt is the one rule for what a run's worktree holds, for a hook
+// and for a lane run: a container check, and a named commit, get the tree
+// alone, without the packages installed in the checkout.
+func (r *Runner) seedWorktreeAt(hook domain.Hook, ref string, p domain.ResolvedPolicy) (Worktree, error) {
 	if p.Execution.ContainerEnabled() || !r.exposesCheckoutDeps() {
 		git, ok := r.Git.(DependencyFreeGit)
 		if !ok {
 			return nil, fmt.Errorf("git adapter cannot create dependency-free worktrees")
 		}
-		return git.SeedDependencyFreeWorktree(hook, r.seedRef(branch))
+		return git.SeedDependencyFreeWorktree(hook, ref)
 	}
 	if hook == domain.PreCommit {
 		return r.Git.SeedWorktreeFromHead(p.MaterializeDeps)
 	}
-	return r.Git.SeedWorktreeFromBranch(r.seedRef(branch), p.MaterializeDeps)
+	return r.Git.SeedWorktreeFromBranch(ref, p.MaterializeDeps)
+}
+
+// attachDrift records the installed packages that did not match the commit's
+// lockfiles, where the worktree exposed the checkout's.
+func (r *Runner) attachDrift(record *domain.RunRecord, worktreeDir, sha string) {
+	if r.DepDrift != nil && r.exposesCheckoutDeps() {
+		record.DependenciesDrifted = r.DepDrift.DetectDepDrift(worktreeDir, sha)
+	}
 }
 
 // exposesCheckoutDeps reports whether a host worktree may expose the

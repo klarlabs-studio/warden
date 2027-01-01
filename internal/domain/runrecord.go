@@ -132,8 +132,11 @@ type RunRecord struct {
 	// (ADR 0025), which is kept in a notes ref per platform. Such a record
 	// leaves CommitSHA empty, so no warden, old or new, reads it as a push's
 	// note: it would claim the push's checks with another run's.
-	Lane              string                            `json:"lane,omitempty"`
-	LaneCommit        string                            `json:"lane_commit_sha,omitempty"`
+	Lane       string `json:"lane,omitempty"`
+	LaneCommit string `json:"lane_commit_sha,omitempty"`
+	// LaneVerdict is how that run ended: LanePassed, LaneFailed or
+	// LaneBlocked. A run that did not pass is recorded too.
+	LaneVerdict       string                            `json:"lane_verdict,omitempty"`
 	Observations      map[StepName]ContainerObservation `json:"observations,omitempty"`
 	Contracts         map[StepName]ExecutionContract    `json:"contracts,omitempty"`
 	MatchedRules      []string                          `json:"matched_rules"`

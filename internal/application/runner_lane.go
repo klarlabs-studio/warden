@@ -28,6 +28,9 @@ type LaneResult struct {
 	Commit string
 	// NotHere are the lane's steps that count on another platform.
 	NotHere []domain.ElsewhereStep
+	// Verdict is how the run ended: domain.LanePassed, LaneFailed or
+	// LaneBlocked. Empty when the run reached no verdict.
+	Verdict string
 	// Platforms are those a result was written for; Unpublished says why one
 	// of them did not reach the remote.
 	Platforms   []string
@@ -35,9 +38,11 @@ type LaneResult struct {
 }
 
 // RunLane runs the steps listed under steps.<lane> on HEAD in a disposable
-// worktree and, when they pass, writes and publishes one signed record per
-// platform they ran on. It moves no branch, writes no push note and waits for
-// no gate queue: whoever schedules it decides when it runs.
+// worktree and writes and publishes one signed record of how it ended per
+// platform of those steps. A run that did not pass is recorded too, so that it
+// replaces an earlier pass. One that reaches no verdict (an error of warden's
+// own, an interrupt) records nothing. RunLane moves no branch, writes no push
+// note and waits for no gate queue: whoever schedules it decides when it runs.
 func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err error) {
 	defer r.boundBuildCache()
 	store, ok := r.Git.(LaneStore)
@@ -94,7 +99,7 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 
 	cache := r.holdBuildCache(resolved) // before the worktree exists
 	defer cache.release()
-	wt, err := r.Git.SeedWorktreeFromBranch(res.Commit, resolved.MaterializeDeps)
+	wt, err := r.seedWorktreeAt(domain.PrePush, res.Commit, resolved)
 	if err != nil {
 		return res, fmt.Errorf("seed worktree: %w", err)
 	}
@@ -107,21 +112,10 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	if err != nil {
 		return res, err
 	}
-	if run.IsTerminal() { // a step failed
-		res.RunResult = r.result(run, "")
-		return res, nil
+	if ctx.Err() != nil {
+		return res, ctx.Err() // interrupted: no verdict on the commit
 	}
-	if run.RequiresApproval() {
-		return res, errors.New("a step asks for a person's approval, which a scheduled or release run cannot give; nothing was recorded")
-	}
-	head, err := wt.HeadSHA()
-	if err != nil {
-		return res, err
-	}
-	if dirty, err := wt.TrackedDirty(); err != nil || dirty || head != res.Commit {
-		return res, errors.Join(errors.New("a step changed the commit or its files, so the result is not about the commit; nothing was recorded"), err)
-	}
-	if err := run.Pass(); err != nil {
+	if res.Verdict, err = laneVerdict(run, wt, res.Commit); err != nil {
 		return res, err
 	}
 	res.RunResult = r.result(run, "")
@@ -130,20 +124,14 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	if err != nil {
 		return res, err
 	}
-	record.Lane, record.LaneCommit = lane, res.Commit
+	record.Lane, record.LaneCommit, record.LaneVerdict = lane, res.Commit, res.Verdict
 	record.StepOutcomes = run.StepOutcomes()
-	record.StepPlatforms = map[domain.StepName]string{}
-	platforms := map[string]bool{}
-	for _, s := range record.StepsRun {
-		platform := host
-		if env, ok := record.Environments[s]; ok {
-			platform = env.Platform
-		}
-		record.StepPlatforms[s], platforms[platform] = platform, true
-	}
+	var platforms []string
+	record.StepPlatforms, platforms = lanePlatforms(cfg, record, host)
 	if r.SBOM != nil {
 		record.Dependencies = r.SBOM.Collect(wt.Dir(), res.Commit)
 	}
+	r.attachDrift(record, wt.Dir(), res.Commit)
 	if reason := r.sign(record); reason != "" {
 		return res, fmt.Errorf("the result could not be signed, so nothing was recorded: %s", reason)
 	}
@@ -152,14 +140,62 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	}
 	res.Record = record
 	_ = r.Git.AnchorAttested(res.Commit)
-	res.Platforms = slices.Sorted(maps.Keys(platforms))
+	res.Platforms = platforms
 	for _, platform := range res.Platforms {
 		if err := store.WriteLaneResult(res.Commit, platform, *record); err != nil {
-			return res, fmt.Errorf("the run passed, but its result could not be written: %w", err)
+			return res, fmt.Errorf("the run %s, but its result could not be written: %w", res.Verdict, err)
 		}
 		if err := store.PushLaneResults(r.Settings.Remote, platform); err != nil {
 			res.Unpublished = append(res.Unpublished, strings.TrimSpace(err.Error()))
 		}
 	}
 	return res, nil
+}
+
+// laneVerdict is how the validated run ended. A run that may not count as a
+// pass is ended here, with the reason as its message.
+func laneVerdict(run *domain.Run, wt Worktree, commit string) (string, error) {
+	switch {
+	case run.IsTerminal() && run.Blocker() != domain.BlockerNone:
+		return domain.LaneBlocked, nil
+	case run.IsTerminal():
+		return domain.LaneFailed, nil
+	case run.RequiresApproval():
+		return domain.LaneBlocked, run.Reject("a step asks for a person's approval, which a scheduled or release run cannot give")
+	}
+	head, err := wt.HeadSHA()
+	if err != nil {
+		return "", err
+	}
+	dirty, err := wt.TrackedDirty()
+	if err != nil {
+		return "", err
+	}
+	if dirty || head != commit {
+		return domain.LaneFailed, run.Reject("a step changed the commit or its files, so its pass is not about the commit")
+	}
+	return domain.LanePassed, run.Pass()
+}
+
+// lanePlatforms is the platform of each step of the run, and the platforms the
+// record goes to. A step that ran in a container has its environment; one that
+// was not reached ran nowhere, and counts for the platform it would have had,
+// so that a failure replaces the pass on that platform.
+func lanePlatforms(cfg domain.Config, record *domain.RunRecord, host string) (of map[domain.StepName]string, platforms []string) {
+	container := cfg.Execution.Platform
+	for s := range record.Environments {
+		container = record.Environments[s].Platform
+	}
+	of = map[domain.StepName]string{}
+	all := map[string]bool{}
+	for _, s := range record.StepsRun {
+		platform := host
+		if env, ok := record.Environments[s]; ok {
+			platform = env.Platform
+		} else if cfg.Execution.ContainerEnabled() && container != "" && cfg.Commands[string(s)] != "" {
+			platform = container
+		}
+		of[s], all[platform] = platform, true
+	}
+	return of, slices.Sorted(maps.Keys(all))
 }

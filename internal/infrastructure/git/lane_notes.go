@@ -67,7 +67,7 @@ func (r *Repo) addLaneNote(notes, sha string, runs map[string]domain.RunRecord) 
 
 // PushLaneResults publishes the platform's ref. When the remote has moved, the
 // two are merged: a commit both noted keeps every lane, and of a lane both ran
-// the later run.
+// the later run, or on a tie the one that did not pass.
 func (r *Repo) PushLaneResults(remote, platform string) error {
 	ref, err := domain.LaneNotesRef(platform)
 	if err != nil {
@@ -122,7 +122,7 @@ func (r *Repo) mergeLaneNotes(ours, incoming string) error {
 			return err
 		}
 		for lane := range other {
-			if _, ok := runs[lane]; !ok || other[lane].Timestamp > runs[lane].Timestamp {
+			if _, ok := runs[lane]; !ok || supersedes(other[lane], runs[lane]) {
 				runs[lane] = other[lane]
 			}
 		}
@@ -133,4 +133,13 @@ func (r *Repo) mergeLaneNotes(ours, incoming string) error {
 	// What is still in conflict is resolved above: ours holds both sides.
 	_, err = r.run("notes", "--ref="+ours, "merge", "-s", "ours", incoming)
 	return err
+}
+
+// supersedes reports whether a, not b, is what a lane's commit stands at.
+// Timestamps are RFC 3339 in UTC, so they compare as text.
+func supersedes(a, b domain.RunRecord) bool {
+	if a.Timestamp != b.Timestamp {
+		return a.Timestamp > b.Timestamp
+	}
+	return a.LaneVerdict != domain.LanePassed && b.LaneVerdict == domain.LanePassed
 }

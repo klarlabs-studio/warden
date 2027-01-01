@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -73,14 +74,39 @@ func TestRunLane_PublishesASignedResultOfItsOwn(t *testing.T) {
 	}
 }
 
-func TestRunLane_AFailureWritesNothing(t *testing.T) {
-	bare, head := laneRepo(t, strings.Replace(laneConfig, `e2e: "true"`, `e2e: "exit 1"`, 1))
+// A run that did not pass is recorded too: otherwise an earlier pass of the
+// commit would go on standing for it, and a red night would not be seen.
+func TestRunLane_ALaterFailureReplacesAnEarlierPass(t *testing.T) {
+	flag := filepath.Join(t.TempDir(), "fail")
+	bare, head := laneRepo(t, strings.Replace(laneConfig, `e2e: "true"`, `e2e: "test ! -f `+flag+`"`, 1))
+	if code, out, errb := run("run", "release"); code != 0 {
+		t.Fatalf("first run: %d\n%s%s", code, out, errb)
+	}
+	if rec := published(t, bare, head)["release"]; rec.LaneVerdict != domain.LanePassed {
+		t.Fatalf("verdict %q", rec.LaneVerdict)
+	}
+	if err := os.WriteFile(flag, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	code, out, errb := run("run", "release")
-	if code != 1 || strings.Contains(out, "release passed") {
+	if code != 1 || strings.Contains(out, "release passed") || !strings.Contains(out, "recorded as failed") {
 		t.Fatalf("exit %d\n%s%s", code, out, errb)
 	}
-	if got := published(t, bare, head); len(got) != 0 {
-		t.Errorf("published %v", got)
+	rec := published(t, bare, head)["release"]
+	if rec.LaneVerdict != domain.LaneFailed || rec.LaneCommit != head || !rec.VerifySignature() {
+		t.Errorf("record %+v", rec)
+	}
+}
+
+// A run the machine stopped is recorded as that, not as a failed check.
+func TestRunLane_ARunTheMachineStoppedIsRecordedAsBlocked(t *testing.T) {
+	bare, head := laneRepo(t, strings.Replace(laneConfig, `e2e: "true"`, `e2e: "no-such-program-here"`, 1))
+	code, out, errb := run("run", "release")
+	if code != exitEnvironment || !strings.Contains(out, "recorded as blocked") {
+		t.Fatalf("exit %d\n%s%s", code, out, errb)
+	}
+	if rec := published(t, bare, head)["release"]; rec.LaneVerdict != domain.LaneBlocked {
+		t.Errorf("verdict %q", rec.LaneVerdict)
 	}
 }
 
@@ -118,14 +144,14 @@ func TestRunLane_Refusals(t *testing.T) {
 }
 
 // A step that changes the checked files passed on something that is not the
-// commit, so no result is recorded.
-func TestRunLane_AStepThatChangesFilesRecordsNothing(t *testing.T) {
+// commit, so the run is recorded as failed.
+func TestRunLane_AStepThatChangesFilesDoesNotPass(t *testing.T) {
 	bare, head := laneRepo(t, strings.Replace(laneConfig, `e2e: "true"`, `e2e: "echo '#' >> .warden.yaml"`, 1))
 	code, out, errb := run("run", "release")
-	if code == 0 || !strings.Contains(out+errb, "nothing was recorded") {
+	if code != 1 || !strings.Contains(out, "recorded as failed") {
 		t.Fatalf("exit %d\n%s%s", code, out, errb)
 	}
-	if got := published(t, bare, head); len(got) != 0 {
-		t.Errorf("published %v", got)
+	if rec := published(t, bare, head)["release"]; rec.LaneVerdict != domain.LaneFailed {
+		t.Errorf("verdict %q", rec.LaneVerdict)
 	}
 }

@@ -96,17 +96,27 @@ release job calls. Warden starts neither by itself.
   that has a queue puts the command in it.
 - A step that counts on another platform is named and left to that machine.
   Where no step is left, the command exits 78: nothing was checked.
-- A pass writes one signed record per platform the steps ran on, to
+- A run writes one signed record per platform of its steps, to
   `refs/notes/warden-lane/<os>-<arch>`, and publishes it. No signing key, no
-  run. A failure writes nothing.
-- A commit's note there holds the newest passed run of each lane, so a
-  scheduled run does not replace a release run. Two machines that publish merge
-  their lanes; of the same lane the later run stays.
+  run.
+- **A later run of a lane wins over an earlier one, also when it did not
+  pass**, so a red night is not hidden behind the green one before. The record
+  says `passed`, `failed`, or `blocked` for a run the machine or a question for
+  a person stopped. A step that changed the checked files makes the run
+  `failed`. A run that reaches no verdict (interrupted, or an error of warden's
+  own) writes nothing.
+- The worktree is made by the rule of a push, and drifted packages are recorded
+  as a push records them.
+- A commit's note there holds the newest run of each lane, so a scheduled run
+  does not replace a release run. Two machines that publish merge their lanes;
+  of the same lane the later run stays, and on a tie the one that did not pass.
 - The record names its lane and leaves `commit_sha` empty. No warden, old or
   new, accepts it as a push's note.
 - The push's note, its ref and the branch are not touched.
 
 Not built yet: a release condition that reads these results (every step of
 `release` passed on the exact commit, signed by a trusted key), and the
-container platform per step. A later run of a lane that fails leaves an earlier
-pass of the same commit in place.
+container platform per step. Until the second is built, a lane run in a
+container without `execution.platform` takes the machine's platform when it
+decides which steps are its own: a step declared for the container's platform
+is then named as not run here.

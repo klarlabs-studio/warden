@@ -44,14 +44,24 @@ func cmdRunLane(lane string, args []string, stdout, stderr io.Writer) int {
 	printFailureLogs(stdout, res.RunResult)
 	printWarnings(stdout, res.RunResult)
 	if res.Outcome != domain.OutcomePassed {
-		_, _ = fmt.Fprintf(stdout, "warden: %s did not pass, and nothing was recorded: %s\n", lane, res.Message)
+		_, _ = fmt.Fprintf(stdout, "warden: %s did not pass for %s, recorded as %s: %s\n", lane, short(res.Commit), res.Verdict, res.Message)
+		reportUnpublished(stderr, res)
 		return exitForBlocker(res.Blocker)
 	}
 	_, _ = fmt.Fprintf(stdout, "warden: %s passed for %s on %s: %s\n", lane, short(res.Commit),
 		strings.Join(res.Platforms, ", "), domain.DescribeSteps(res.Policy.Steps, res.StepLabels))
-	if len(res.Unpublished) > 0 {
-		_, _ = fmt.Fprintf(stderr, "warden: the result is in this clone only: %s\n", strings.Join(res.Unpublished, "; "))
+	if reportUnpublished(stderr, res) {
 		return exitProvenanceIncomplete
 	}
 	return 0
+}
+
+// reportUnpublished says that a result did not reach the remote, and whether
+// that is so.
+func reportUnpublished(w io.Writer, res application.LaneResult) bool {
+	if len(res.Unpublished) == 0 {
+		return false
+	}
+	_, _ = fmt.Fprintf(w, "warden: the result is in this clone only: %s\n", strings.Join(res.Unpublished, "; "))
+	return true
 }
