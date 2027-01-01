@@ -123,6 +123,9 @@ func (l ExecutionLimits) overlayOnto(base ExecutionLimits) ExecutionLimits {
 	return base
 }
 
+// ContainerPlatform reports whether a container engine can be asked for p.
+func ContainerPlatform(p string) bool { return p == "linux/amd64" || p == "linux/arm64" }
+
 func (c ExecutionConfig) ContainerEnabled() bool { return c.Mode != "host" && c.Image != "" }
 
 func (c ExecutionConfig) Validate() error {

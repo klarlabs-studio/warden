@@ -62,8 +62,12 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	var steps []domain.StepName
 	for _, s := range cfg.Steps[lane] {
 		want, have := cfg.Platforms[string(s)], host
-		if cfg.Execution.ContainerEnabled() && cfg.Execution.Platform != "" && cfg.Commands[string(s)] != "" {
-			have = cfg.Execution.Platform
+		if cfg.Execution.ContainerEnabled() && cfg.Commands[string(s)] != "" {
+			if domain.ContainerPlatform(want) {
+				have = want // the engine is asked for it
+			} else {
+				have = containerPlatform(cfg.Execution)
+			}
 		}
 		if want != "" && want != have {
 			res.NotHere = append(res.NotHere, domain.ElsewhereStep{Step: s, Platform: want})
@@ -90,14 +94,20 @@ func (r *Runner) RunLane(ctx context.Context, lane string) (res LaneResult, err 
 	}
 	// The lane's steps in the push's place, without the rules: those say when
 	// a push needs approval, an agent or a fix, and a lane run has no use for
-	// any of them. Nothing is taken from a cache.
+	// any of them. No step's earlier result is taken from the step cache or a
+	// prediction.
 	only := cfg
 	only.Steps = map[string][]domain.StepName{domain.PrePush.ConfigKey(): steps}
 	only.Rules, only.Cache, only.PredictiveCache = nil, nil, nil
 	resolved := EffectivePolicy(only, domain.PrePush, branch, diff)
 	resolved.ConfigurationDigest, _ = domain.DigestJSON(cfg)
 
-	cache := r.holdBuildCache(resolved) // before the worktree exists
+	// A scheduled run uses the build cache as a push does. A release result is
+	// what ships on, so a release run goes without it (ADR 0025).
+	cache := &heldBuildCache{}
+	if lane != domain.LaneRelease {
+		cache = r.holdBuildCache(resolved) // before the worktree exists
+	}
 	defer cache.release()
 	wt, err := r.seedWorktreeAt(domain.PrePush, res.Commit, resolved)
 	if err != nil {
@@ -177,14 +187,26 @@ func laneVerdict(run *domain.Run, wt Worktree, commit string) (string, error) {
 	return domain.LanePassed, run.Pass()
 }
 
+// containerPlatform is the platform of a container step that declares none:
+// the configured one, or else linux on the machine's architecture.
+func containerPlatform(e domain.ExecutionConfig) string {
+	if e.Platform != "" {
+		return e.Platform
+	}
+	return "linux/" + runtime.GOARCH
+}
+
 // lanePlatforms is the platform of each step of the run, and the platforms the
 // record goes to. A step that ran in a container has its environment; one that
 // was not reached ran nowhere, and counts for the platform it would have had,
 // so that a failure replaces the pass on that platform.
 func lanePlatforms(cfg domain.Config, record *domain.RunRecord, host string) (of map[domain.StepName]string, platforms []string) {
-	container := cfg.Execution.Platform
+	// What the engine gave a step that declares nothing says more than a guess.
+	unreached := containerPlatform(cfg.Execution)
 	for s := range record.Environments {
-		container = record.Environments[s].Platform
+		if cfg.Platforms[string(s)] == "" {
+			unreached = record.Environments[s].Platform
+		}
 	}
 	of = map[domain.StepName]string{}
 	all := map[string]bool{}
@@ -192,8 +214,11 @@ func lanePlatforms(cfg domain.Config, record *domain.RunRecord, host string) (of
 		platform := host
 		if env, ok := record.Environments[s]; ok {
 			platform = env.Platform
-		} else if cfg.Execution.ContainerEnabled() && container != "" && cfg.Commands[string(s)] != "" {
-			platform = container
+		} else if cfg.Execution.ContainerEnabled() && cfg.Commands[string(s)] != "" {
+			platform = unreached
+			if want := cfg.Platforms[string(s)]; domain.ContainerPlatform(want) {
+				platform = want
+			}
 		}
 		of[s], all[platform] = platform, true
 	}

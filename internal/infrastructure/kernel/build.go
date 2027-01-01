@@ -16,6 +16,32 @@ import (
 	"go.klarlabs.de/warden/internal/infrastructure/steps"
 )
 
+// resolveContainer picks the engine and image of a run; a test replaces it.
+var resolveContainer = steps.ResolveContainer
+
+// platformContainers resolves, once each, the containers of the platforms a
+// run's steps declare beside the run's own.
+type platformContainers struct {
+	execution domain.ExecutionConfig
+	run       *application.ContainerExecution
+	got       map[string]*application.ContainerExecution
+}
+
+func (c platformContainers) get(platform string) (*application.ContainerExecution, error) {
+	if had := c.got[platform]; had != nil {
+		return had, nil
+	}
+	execution := c.execution
+	execution.Platform = platform
+	container, err := resolveContainer(execution)
+	if err != nil {
+		return nil, err
+	}
+	container.RequireObservedBounds = c.run.RequireObservedBounds
+	c.got[platform] = container
+	return container, nil
+}
+
 // actionRef is the executor binding ref for a step action.
 func actionRef(s domain.StepName) axidomain.ActionExecutorRef {
 	return axidomain.ActionExecutorRef("exec." + string(s))
@@ -51,7 +77,7 @@ func stepEffect(s domain.StepName, policy domain.ResolvedPolicy) axidomain.Effec
 // per-step agent/budget/effect selection be baked into the closures without any
 // cross-run state to reset.
 func Build(reg application.Registry, policy domain.ResolvedPolicy, sc application.StepContext, priors *[]domain.Finding, push PushFunc, cache application.StepCache) (*axi.Kernel, error) {
-	container, err := steps.ResolveContainer(policy.Execution)
+	container, err := resolveContainer(policy.Execution)
 	if err != nil {
 		return nil, err
 	}
@@ -70,6 +96,8 @@ func Build(reg application.Registry, policy domain.ResolvedPolicy, sc applicatio
 	// Remove what killed runs left on the engine this run uses.
 	steps.SweepSelectedInBackground(container)
 	sc.Container = container
+
+	containers := platformContainers{execution: policy.Execution, run: container, got: map[string]*application.ContainerExecution{}}
 
 	var actions []*axidomain.ActionDefinition
 	execs := map[axidomain.ActionExecutorRef]axidomain.ActionExecutor{}
@@ -126,13 +154,24 @@ func Build(reg application.Registry, policy domain.ResolvedPolicy, sc applicatio
 
 		// A step with a declared platform runs only there (ADR 0025). Only
 		// command steps can declare one, and those run in the container when
-		// there is one.
+		// there is one, which is then asked for that platform.
 		if want := policy.Platforms[name]; want != "" {
 			have := runtime.GOOS + "/" + runtime.GOARCH
+			var refused error
 			if sc.Container != nil {
 				have = sc.Container.Environment.Platform
+				if have != want && domain.ContainerPlatform(want) {
+					var other *application.ContainerExecution
+					if other, refused = containers.get(want); refused == nil {
+						stepSC.Container, have = other, want
+					}
+				}
 			}
-			step = steps.NewPlatformStep(step, want, have)
+			if refused != nil {
+				step = steps.NewUnavailablePlatformStep(step, want, refused)
+			} else {
+				step = steps.NewPlatformStep(step, want, have)
+			}
 		}
 
 		// Outermost, so whatever the step or its cache returns is read as

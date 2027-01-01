@@ -114,9 +114,24 @@ release job calls. Warden starts neither by itself.
   new, accepts it as a push's note.
 - The push's note, its ref and the branch are not touched.
 
+## Third slice
+
+- **`platforms` chooses the container platform of its step.** With container
+  execution the engine is asked for a container of the declared `linux/amd64`
+  or `linux/arm64`, whatever `execution.platform` says, and the environment
+  that ran is recorded. Where the engine cannot give it, the step is not run,
+  counts as blocked, and says why.
+- A container step that a lane run never reached, with no `execution.platform`,
+  is filed under `linux` on the machine's architecture, so that a failure
+  replaces the pass there.
+
+**Should a release run go without the build cache? Yes, and it does.** The
+cache that warden keeps per clone (compiler output, not step results) is what
+makes a push fast, and what an earlier run left in it is used again. A release
+result is what ships on, and a release run is rare enough to build from
+nothing. A scheduled run uses the cache as a push does. Caches that a tool
+keeps outside warden are that tool's own. Neither lane takes an earlier result
+of a step from the step cache or a prediction.
+
 Not built yet: a release condition that reads these results (every step of
-`release` passed on the exact commit, signed by a trusted key), and the
-container platform per step. Until the second is built, a lane run in a
-container without `execution.platform` takes the machine's platform when it
-decides which steps are its own: a step declared for the container's platform
-is then named as not run here.
+`release` passed on the exact commit, signed by a trusted key).
