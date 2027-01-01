@@ -223,9 +223,9 @@ func (r *Runner) authorshipStillHolds(resolved domain.ResolvedPolicy, cfg domain
 // current policy's: a step the note records as cached or skipped is not
 // shown as run, and "reused" says no step ran now.
 func reusedStatusDescription(rec *domain.RunRecord, elsewhere ...domain.ElsewhereStep) string {
-	head := nameNotRunHere("warden gate passed, reused", elsewhere)
+	const head = "warden gate passed, reused"
 	if len(rec.StepsRun) == 0 {
-		return head
+		return describeStatus(head, elsewhere, "")
 	}
 	notes := map[domain.StepName]string{}
 	for step, obs := range rec.StepOutcomes {
@@ -239,9 +239,12 @@ func reusedStatusDescription(rec *domain.RunRecord, elsewhere ...domain.Elsewher
 	}
 	if rec.StepOutcomes == nil {
 		// Without recorded outcomes the note does not say which steps ran.
-		return head + " (steps as recorded in the note)"
+		if len(elsewhere) == 0 {
+			return head + " (steps as recorded in the note)"
+		}
+		return describeStatus(head, elsewhere, "") + "; steps as recorded in the note"
 	}
-	return head + " (" + domain.DescribeSteps(rec.StepsRun, notes) + ")"
+	return describeStatus(head, elsewhere, domain.DescribeSteps(rec.StepsRun, notes))
 }
 
 // recordGatePass saves the pass after a passing pre-push whose note was
