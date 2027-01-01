@@ -9,6 +9,7 @@ All notable changes to warden are documented here. The format follows
 ### Added
 
 - **`warden run schedule` and `warden run release`** run those checks and publish a signed result, passed or not, per platform to `refs/notes/warden-lane/<os>-<arch>`, apart from the push's note ([ADR 0025](docs/adr/0025-check-lanes.md)). Nothing reads the results yet.
+- **`warden attest --read-only`** for a checkout you only want to read. Nothing is fetched or written, no program the checkout's Git configuration names is run, and the signature is checked as always. Trust comes from `--key` and `--retired-key` alone; `--sign` is not available.
 - **Light steps run before the gate queue** ([#545](https://github.com/klarlabs-studio/warden/issues/545), [ADR 0026](docs/adr/0026-light-steps-before-the-queue.md)). `light_steps:` names the pre-push steps that need no slot; the queue of `pre_push_prefix` is entered for the rest only when they pass. None by default. Older versions refuse the key.
 - **A push names the checks that run at another time** ([#545](https://github.com/klarlabs-studio/warden/issues/545), [ADR 0025](docs/adr/0025-check-lanes.md)). `steps.schedule` and `steps.release` list them; the push, its commit status and the agent surfaces say `not run here`.
 - **`platforms:` holds a command step to one `os/arch`.** The step is not run elsewhere and stops the gate there (exit 78), the note records the platform, and `verify --against` names a step moved to another one.

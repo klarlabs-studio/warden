@@ -680,7 +680,14 @@ GUAC or a policy engine instead of staying a warden-only shape:
 ```bash
 warden attest                      # the full warden predicate (evidence chain + SBOM)
 warden attest --predicate vsa      # a SLSA Verification Summary Attestation
+warden attest --read-only --key <fingerprint>   # in a checkout you only want to read
 ```
+
+`--read-only` is for a tool that reads a checkout it does not own. It judges the
+notes the clone already holds: nothing is fetched or written, and no program the
+checkout's Git configuration names is run. The signature is checked as always.
+Trust comes from `--key` and `--retired-key` alone, never from the checkout's
+`.warden.yaml`, and `--sign` is not available.
 
 A warden note already says *"a verifier ran a policy against this thing, here's
 the result"* — which is exactly what a **VSA** says. SLSA defines VSA at the
@@ -1417,7 +1424,7 @@ The exit status stays the only verdict.
 | `warden evidence [--from D] [--to D] [--format md\|json\|oscal] [--frameworks soc2,iso27001] [--approvals]` | the same records as audit evidence: period-scoped population, exceptions with reasons, control mapping with its limits; `--approvals` adds the forge's review record |
 | `warden verify [--commit c] [--key fp] [--quiet\|--json]` | exit 0 if a commit is warden-validated — the CI provenance-skip primitive; `--json` adds the monorepo scope and the workspaces checked on that tree |
 | `warden verify --range base..head [--require-signed] [--key fp] [--json]` | gate a whole range — exit non-zero if any commit lacks trusted provenance |
-| `warden attest [--commit c] [--predicate warden\|vsa] [--sign]` | export a commit's provenance as an in-toto statement (sigstore/GUAC interop); `vsa` emits a SLSA Verification Summary Attestation, `--sign` a signed DSSE envelope |
+| `warden attest [--commit c] [--predicate warden\|vsa] [--sign] [--read-only]` | export a commit's provenance as an in-toto statement (sigstore/GUAC interop); `vsa` emits a SLSA Verification Summary Attestation, `--sign` a signed DSSE envelope |
 | `warden reattest [--commit c] [--push] [--runner ID]` | re-attest a squash-merge commit from the tree-identical validated commit; with `--runner`, re-run the source run's commit-scoped steps on it (ADR 0013) |
 | `warden reattest --all [--branch b] [--push] [--dry-run]` | sweep a branch: re-attest every recoverable squash-merge gap since adoption (`--dry-run` writes nothing) |
 | `warden key show\|list` | print this machine's provenance signing key + fingerprint, or the repo's trusted-signer roster |
