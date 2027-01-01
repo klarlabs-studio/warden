@@ -1438,6 +1438,7 @@ The exit status stays the only verdict.
 | `warden import [--write]` | generate `.warden.yaml` from an existing Makefile / package.json / pre-commit / prek / Lefthook / Husky / CI |
 | `warden report [--days N] [--hook H] [--json]` | where the time of this clone's gate runs goes: per step, waiting, repeated runs and failures, from the [local run history](#where-the-time-goes) |
 | `warden status` | show gate state: armed hooks, adoption point, resolved steps |
+| `warden version [--json]` | the version, and whether a [newer release](#a-newer-release) is out |
 | `warden doctor [--branch b] [--ci]` | audit which commits since adoption carry a validation note (`--ci`: exit 3 on drift, so CI can tell drift from a doctor that could not run) |
 | `warden fleet status [--root d] [PATH...]` | gate coverage and **bypass rate** across many repos |
 | `warden audit [--branch b] [--format text\|json\|md]` | export a commit-provenance report (compliance) |
@@ -1972,6 +1973,42 @@ history: false
 
 Update every warden on the machine first. One that does not know `history:`
 refuses the file, and then runs the gate without your `pre_push_prefix`.
+
+### A newer release
+
+`warden version` and `warden doctor` add one line on stderr when a newer release
+is out, and say when a release in between fixes a security problem:
+
+```
+warden 1.5.0 is out, you have 1.4.2; a release in between fixes a security problem
+```
+
+warden only tells. It never downloads or installs anything.
+
+**What is asked.** Two public addresses of warden's repository on
+`api.github.com`: the latest release and the published security advisories. The
+requests carry nothing about you, your machine or your project, and only version
+numbers are taken from the answers.
+
+**When.** At most once a day, and only from `warden version` or `warden doctor`
+run by a person at a terminal: never in CI, never in a git hook or a gate, never
+with `doctor --ci`. The answer is kept in `release-check.json` in your config
+directory. Without a network, or when the answer is slow or unreadable, warden
+says nothing and the command works as before. A development build or a
+prerelease is not compared.
+
+`warden version --json` has the same in its own field, `update_check`, with
+`status` `update_available`, `up_to_date` or `not_checked`.
+
+**Switching it off.** Set `WARDEN_UPDATE_CHECK=off`, or put this in your own
+`config.yaml`:
+
+```yaml
+update_check: false
+```
+
+An older warden on the same machine names `update_check` as a key it does not
+know, and keeps no run history unless `history:` is set.
 
 ### Container execution
 

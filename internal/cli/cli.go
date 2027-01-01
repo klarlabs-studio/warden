@@ -83,8 +83,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "help", "-h", "--help":
 		return cmdHelp(stdout)
 	case "version", "--version":
-		_, _ = fmt.Fprintln(stdout, "warden "+Version)
-		return 0
+		return cmdVersion(rest, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintf(stderr, "warden: unknown command %q\n", cmd)
 		return 2
@@ -144,7 +143,7 @@ Usage:
   warden clean --legacy-containers             and stopped pre-v0.38.0 containers
   warden axi <verb>                           agent surface (TOON output)
   warden mcp serve                            MCP server over stdio
-  warden version
+  warden version [--json]                     the version, and whether a newer release is out
 `)
 	return 0
 }

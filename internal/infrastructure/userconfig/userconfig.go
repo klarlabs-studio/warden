@@ -43,6 +43,9 @@ type Settings struct {
 	// History (history) switches the local run history (#562) on or off.
 	// Unset leaves it to warden's default.
 	History *bool `yaml:"history"`
+	// UpdateCheck (update_check) switches the notice of a newer release
+	// (#592) on or off. Unset leaves it on.
+	UpdateCheck *bool `yaml:"update_check"`
 	// Ignored names what warden did not use, for a notice: an unknown key,
 	// which a newer warden may know, or a wrong value that is not about the
 	// queue.
@@ -147,6 +150,11 @@ func parse(data []byte) (Settings, error) {
 			if err := value.Decode(&s.History); err != nil {
 				s.History = nil
 				s.Ignored = append(s.Ignored, "history, which is neither true nor false")
+			}
+		case "update_check":
+			if err := value.Decode(&s.UpdateCheck); err != nil {
+				s.UpdateCheck = nil
+				s.Ignored = append(s.Ignored, "update_check, which is neither true nor false")
 			}
 		default:
 			s.Ignored = append(s.Ignored, "the unknown key "+key)
