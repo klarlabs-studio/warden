@@ -29,6 +29,10 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if !*ci {
+		defer printReleaseNotice(stderr) // also where doctor has nothing to report
+	}
+
 	svc, err := newService(autoApprover{})
 	if err != nil {
 		return fail(stderr, err)
