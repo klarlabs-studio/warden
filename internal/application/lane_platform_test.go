@@ -14,7 +14,7 @@ import (
 func TestLanePlatforms_ARunThatSawNoContainerCountsForLinux(t *testing.T) {
 	cfg := domain.Config{Execution: domain.ExecutionConfig{Mode: "container", Image: "img"}, Commands: map[string]string{"unit": "true"}}
 	of, platforms := lanePlatforms(cfg, &domain.RunRecord{StepsRun: []domain.StepName{"unit", "review"}}, "darwin/arm64")
-	want := "linux/" + runtime.GOARCH
+	const want = "linux/arm64" // the host named above, not the one this test runs on
 	if of["unit"] != want || of["review"] != "darwin/arm64" || !slices.Contains(platforms, want) {
 		t.Errorf("of %v, platforms %v, want unit on %s", of, platforms, want)
 	}
