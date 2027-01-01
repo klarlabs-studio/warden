@@ -219,6 +219,11 @@ type Runner struct {
 	// ConfigAt reads the configuration committed at a revision. It backs a
 	// run of Settings.Commit, which has no checkout of its own to load from.
 	ConfigAt func(rev string) (domain.Config, error)
+	// ContainerOf reports why the engine cannot give a container of the
+	// configuration, nil when it can. It backs a lane run, which leaves a
+	// step of a platform that cannot be had to another machine. Nil asks
+	// nothing.
+	ContainerOf func(domain.ExecutionConfig) error
 }
 
 // ErrCommitNeedsAttestOnly refuses a run of Settings.Commit that could move
@@ -289,6 +294,8 @@ type Settings struct {
 	// already published — it is what triggered the job — and a gate that pushed
 	// from CI would race the next human push and fail on a stale ref.
 	AttestOnly bool
+	// Host is this machine's os/arch; empty means the one warden runs on.
+	Host string
 	// ProofKey is the proof key the CALLER chose (ADR 0010). ProofKeyTree
 	// adds a signed tree scope to a passing pre-push note so a commit with the
 	// same tree can reuse it. It comes from a flag, never from .warden.yaml:

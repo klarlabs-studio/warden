@@ -150,8 +150,12 @@ A step in `steps_run` was planned and did not stop the gate. It may have been sk
 ### Scheduled and release runs
 
 Present only in the record of `warden run schedule` or `warden run release`, in
-`refs/notes/warden-lane/<os>-<arch>` ([ADR 0025](adr/0025-check-lanes.md)).
-Such a record never counts as a push's: its `commit_sha` is empty.
+`refs/notes/warden-lane/<os>-<arch>`, named after the machine that ran it
+([ADR 0025](adr/0025-check-lanes.md)). The note is
+`{"schema": "warden.lane-results/v1", "runs": {"<lane>": [record, …]}}`: by
+lane, newest first, every run of that machine that still holds the newest
+result of a step on a platform. Such a record never counts as a push's: its
+`commit_sha` is empty.
 
 | field | meaning |
 |---|---|
@@ -165,7 +169,7 @@ Present only for steps that ran in a container.
 
 | field | meaning |
 |---|---|
-| `step_platforms` | step name → the `os/arch` a step with a declared platform ran on ([ADR 0025](adr/0025-check-lanes.md)) |
+| `step_platforms` | step name → the `os/arch` a step with a declared platform ran on; in a scheduled or release run, every step's ([ADR 0025](adr/0025-check-lanes.md)) |
 | `environments` | step name → the environment observed |
 | `environments.<key>.runtime` | container engine |
 | `environments.<key>.image` | image as the configuration names it |

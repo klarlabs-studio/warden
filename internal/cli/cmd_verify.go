@@ -52,6 +52,8 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	trustedAnchor := fs.String("trusted-anchor", "", "with --proof-key tree or equivalent: the full id of the reviewed commit reuse is judged against (#460), in place of <remote>/HEAD, /main or /master, which warden reads as the repository has them and cannot verify; read hash-verified. --json reports trusted_anchor with its source: caller, or the ref read")
 	pushBase := fs.String("push-base", "", "with --proof-key tree: the full id of the commit the push diff is measured from (#460), in place of the remote branch refs, which warden cannot verify; it must be an ancestor of the commit. --json reports push_base with its source: caller, the ref read, or empty tree")
 	noteObject := fs.String("note-object", "", "with --proof-key tree or equivalent: the full object id of the one note a proof may be lent from; it is read from the object store, never from refs/notes/warden, in one read that is hash-verified (bytes that do not hash to the id are refused, and --json reports proven_note_hash_verified: true, kiln#239), and must attest another commit with this commit's tree. proven_note then names the object judged, not one any ref or remote holds: also check proven_commit, and that the object is the one you expect to lend")
+	release := fs.Bool("release", false, "ask whether the commit may be released: every step of steps.release, as committed there, passed on it in a run signed by a --key (required), read from this clone and the remote (ADR 0025)")
+	maxAge := fs.Duration("max-age", 0, "with --release: how old the run that counts may be, e.g. 72h; 0 is any age")
 	var retiredPins retiredKeyPins
 	fs.Var(&retiredPins, "retired-key", retiredKeyUsage)
 	exclude := fs.String("exclude", "", "with --proof-key tree or equivalent: comma-separated commits whose proofs not to lend, ruled out by the caller (kiln#216); the next candidate is tried. Each is resolved like --commit, read hash-verified, and must name a commit, or the verify fails. With --note-object the only candidate is the commit the pinned note attests: excluding it lends nothing, it never falls through to another note")
@@ -60,6 +62,13 @@ func cmdVerify(args []string, stdout, stderr io.Writer) int {
 	}
 	if rejectExtraArgs(fs, stderr, "verify", "commit") {
 		return 2
+	}
+	if *release || *maxAge != 0 {
+		if msg := refuseRelease(fs, *keys, *maxAge); msg != "" {
+			_, _ = fmt.Fprintln(stderr, "warden: "+msg)
+			return 2
+		}
+		return runVerifyRelease(*commit, splitList(*keys), *maxAge, *jsonOut, *quiet, stdout, stderr)
 	}
 	proofKey, err := domain.ParseProofKey(*proofKeyFlag)
 	if err != nil {

@@ -33,7 +33,7 @@ func cmdAttest(args []string, stdout, stderr io.Writer) int {
 	keys := fs.String("key", "", "trusted signer key(s)/fingerprint(s) used to set predicate.verification.trusted; falls back to .warden.yaml trusted_keys")
 	predicate := fs.String("predicate", predicateWarden, "predicate to emit: "+predicateWarden+" (the full record) or "+predicateVSA+" (SLSA Verification Summary Attestation)")
 	sign := fs.Bool("sign", false, "emit a signed DSSE envelope instead of a bare statement, so the claim is verifiable with warden's public key alone; only for a note that verify accepts with the same --commit, --key and --retired-key")
-	readOnly := fs.Bool("read-only", false, "for a checkout you only want to read: nothing is fetched or written, no program its Git configuration names is run, and trust comes from --key and --retired-key alone, never from its .warden.yaml. Not with --sign")
+	readOnly := fs.Bool("read-only", false, "for a checkout you only want to read: nothing is fetched or written, no program its Git configuration names is run, and trust comes from --key and --retired-key alone, never from its .warden.yaml. Git settings passed in the environment (GIT_CONFIG_COUNT...) are ignored, on purpose. Not with --sign")
 	var retiredPins retiredKeyPins
 	fs.Var(&retiredPins, "retired-key", "a retired signer, repeatable, pinned as <fingerprint>@<full commit id of its last_signed> (#503): trusted only on its last_signed or an ancestor of it, read hash-verified. A pin like --key: with either, .warden.yaml is not read")
 	if err := fs.Parse(args); err != nil {
