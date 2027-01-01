@@ -99,6 +99,7 @@ func Resolve(cfg domain.Config, in Input) domain.ResolvedPolicy {
 	res.CommitScopedSteps = stepSet(cfg.CommitScoped)
 	res.TreeSafeSteps = stepSet(cfg.TreeSafe)
 	res.AdvisorySteps = stepSet(cfg.Advisory)
+	res.LightSteps = stepSet(cfg.LightSteps)
 	resolveOverlays(&res, matches)
 	resolveLanes(&res, cfg)
 	resolveProfile(&res, cfg)

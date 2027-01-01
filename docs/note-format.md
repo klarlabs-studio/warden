@@ -320,7 +320,7 @@ These blocks are left out of the signed bytes and carry a signature of their own
 | `timings` | how long the run took |
 | `timings.started_at` | start of the first batch |
 | `timings.finished_at` | end of the last batch |
-| `timings.duration_ms` | duration in milliseconds |
+| `timings.duration_ms` | duration in milliseconds, without a wait for the gate queue between two batches |
 | `timings.batches` | groups of steps that ran together |
 | `timings.batches[].index` | number of the batch, from 1 |
 | `timings.batches[].steps` | its steps |

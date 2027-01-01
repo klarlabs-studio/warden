@@ -34,6 +34,7 @@ var mergeDecisions = map[string]string{
 	"AgentCommands":            "per key, child wins",
 	"Steps":                    "per hook union",
 	"Platforms":                "per key, child wins",
+	"LightSteps":               "child replaces when set",
 	"Parallel":                 "child wins when set",
 	"Notify":                   "child wins when set",
 	"NotifyAfter":              "child wins when set",

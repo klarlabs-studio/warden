@@ -22,6 +22,9 @@ type timingRecorder struct {
 	spans   map[domain.StepName]*stepSpan
 	first   time.Time
 	last    time.Time
+	// wait is a wait for the gate queue no batch has followed yet; idle is
+	// the waits between batches, which are not time the checks took.
+	wait, idle time.Duration
 }
 
 // stepSpan is what was observed of one step. A zero end means the step was
@@ -49,12 +52,23 @@ func (t *timingRecorder) batchStarted() time.Time {
 	return at
 }
 
+// waited records a wait for the gate queue that began at since.
+func (t *timingRecorder) waited(since time.Time) {
+	d := t.now().Sub(since)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.first.IsZero() {
+		t.wait = d
+	}
+}
+
 // batchFinished records a batch's span. index is 1-based.
 func (t *timingRecorder) batchFinished(index int, steps []domain.StepName, parallel bool, start time.Time) {
 	end := t.now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.last = end
+	t.idle, t.wait = t.idle+t.wait, 0
 	t.batches = append(t.batches, domain.BatchTiming{
 		Index:      index,
 		Steps:      append([]domain.StepName(nil), steps...),
@@ -128,7 +142,7 @@ func (t *timingRecorder) timings() *domain.RunTimings {
 	if !t.first.IsZero() {
 		out.StartedAt = domain.FormatTimingInstant(t.first)
 		out.FinishedAt = domain.FormatTimingInstant(t.last)
-		out.DurationMS = domain.DurationMillis(t.first, t.last)
+		out.DurationMS = max(0, domain.DurationMillis(t.first, t.last)-t.idle.Milliseconds())
 	}
 	for i, batch := range t.plan {
 		for _, step := range batch {
