@@ -133,13 +133,23 @@ func (s *Service) ReattestCheck(ctx context.Context, source string, opts Reattes
 func (s *Service) checkSource(ctx context.Context, res *ReattestCheckResult, head, tree string, trust domain.TrustAnchor) (src *domain.RunRecord, from string) {
 	// reattest fetches the notes first; a check must not, so it asks whether
 	// that would change what it reads.
-	switch behind, err := s.repo.NotesBehind(ctx, s.remote); {
+	switch notes, err := s.repo.RemoteNotes(ctx, s.remote); {
 	case err != nil:
 		res.add(condSource, stateUnknown, s.remote+" cannot be asked whether it has newer notes: "+err.Error())
 		return nil, ""
-	case behind:
+	case notes == git.NotesBehind:
 		res.add(condSource, stateUnknown, s.remote+" has notes this clone does not ("+git.NotesRef+")")
 		return nil, ""
+	case notes == git.NotesDiverged:
+		// reattest's fetch is refused then, and it judges this clone's.
+		defer func() {
+			c := &res.Conditions[len(res.Conditions)-1]
+			line := s.remote + " has other notes than this clone; reattest keeps this clone's"
+			if c.Why != "" {
+				line = c.Why + "; " + line
+			}
+			c.Why = line
+		}()
 	}
 	if !trust.Judges() {
 		res.add(condSource, stateNotMet, "no signing key and no trusted_keys in .warden.yaml: nothing identifies a validated commit")
@@ -153,6 +163,11 @@ func (s *Service) checkSource(ctx context.Context, res *ReattestCheckResult, hea
 	case from == "":
 		if _, err := s.repo.ReadNote(head); err != nil {
 			res.add(condSource, stateUnknown, "the note of "+shortSHA(head)+" cannot be read: "+err.Error())
+			return nil, ""
+		}
+		if signed := s.retiredSigned(tree, trust); signed != "" && s.repo.IsShallow() {
+			res.add(condSource, stateUnknown, "a retired key signed the note of "+shortSHA(signed)+
+				", and this shallow clone lacks the history that says whether it was signed in time")
 			return nil, ""
 		}
 		_, why := s.sourceNote(head, trust)
@@ -170,6 +185,28 @@ func (s *Service) checkSource(ctx context.Context, res *ReattestCheckResult, hea
 		res.add(condSource, stateMet, "reattest takes the note of "+shortSHA(from)+", which has the same tree, not that of "+shortSHA(head))
 	}
 	return src, from
+}
+
+// retiredSigned is a noted commit with this tree whose note a retired key
+// signed, or "".
+func (s *Service) retiredSigned(tree string, trust domain.TrustAnchor) string {
+	var retired []string
+	for _, k := range trust.Retired {
+		retired = append(retired, k.Key)
+	}
+	noted, err := s.repo.NotedCommits()
+	if err != nil || len(retired) == 0 {
+		return ""
+	}
+	for _, c := range noted {
+		if t, err := s.repo.TreeSHA(c); err != nil || t != tree {
+			continue
+		}
+		if rec, err := s.repo.ReadNote(c); err == nil && rec != nil && rec.SignedValidlyByAny(retired) {
+			return c
+		}
+	}
+	return ""
 }
 
 // checkTree adds the condition that the merge has head's tree.

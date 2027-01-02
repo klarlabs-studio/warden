@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -102,5 +105,66 @@ func TestReattestCheck_ExitCodeOfEveryReason(t *testing.T) {
 				t.Errorf("would = %v, could not tell = %v, against exit %d", res.Would, res.CouldNotTell, tc.want)
 			}
 		})
+	}
+}
+
+// elsewhere is another writer of the remote's notes, such as CI: it adds a
+// note to a commit and pushes, and this clone does not fetch it.
+func elsewhere(t *testing.T, bare string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "ci")
+	gitIn(t, bare, "clone", "-q", bare, dir)
+	gitIn(t, dir, "fetch", "-q", "origin", "refs/notes/warden:refs/notes/warden")
+	gitIn(t, dir, "-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "notes", "--ref=warden", "add", "-f", "-m", "ci", "origin/main")
+	gitIn(t, dir, "push", "-q", "--no-verify", "origin", "refs/notes/warden")
+	return gitIn(t, dir, "rev-parse", "refs/notes/warden")
+}
+
+// Both have notes the other lacks, so reattest's fetch is refused and it judges
+// the local ones. That holds whether or not this clone has the remote's commit.
+func TestReattestCheck_DivergedNotesAreJudgedAsReattestWould(t *testing.T) {
+	f := beforeMerge(t, true)
+	bare := filepath.Join(t.TempDir(), "remote.git")
+	gitIn(t, f.dir, "init", "-q", "--bare", bare)
+	gitIn(t, f.dir, "remote", "add", "origin", bare)
+	gitIn(t, f.dir, "push", "-q", "--no-verify", "origin", "HEAD:refs/heads/main", "refs/notes/warden")
+	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+	theirs := elsewhere(t, bare)
+	golden := ReattestCheckOptions{Runner: "golden"}
+	// Only behind: reattest would fetch and read more than is here.
+	if res := check(t, f, golden); res.ExitCode() != 3 {
+		t.Errorf("behind: exit %d, %q %q", res.ExitCode(), whyNot(res), unknown(res))
+	}
+	gitIn(t, f.dir, "-c", "user.name=me", "-c", "user.email=me@example.invalid", "notes", "--ref=warden", "add", "-f", "-m", "local", "HEAD")
+	res := check(t, f, golden)
+	if res.ExitCode() != 0 {
+		t.Fatalf("diverged: exit %d, %q %q", res.ExitCode(), whyNot(res), unknown(res))
+	}
+	if !slices.ContainsFunc(res.Conditions, func(c ReattestCondition) bool { return strings.Contains(c.Why, "has other notes") }) {
+		t.Errorf("nothing says the remote has other notes: %+v", res.Conditions)
+	}
+	if err := exec.Command("git", "-C", f.dir, "cat-file", "-e", theirs).Run(); err == nil {
+		t.Error("the check brought the remote's notes into the clone")
+	}
+}
+
+// A retired key vouches up to its last_signed, by ancestry. A shallow clone can
+// have cut that history away, and then "not trusted" is not something it read.
+func TestReattestCheck_ARetiredKeysBoundInAShallowClone(t *testing.T) {
+	f := beforeMerge(t, true)
+	mid := gitIn(t, f.dir, "commit-tree", f.p+"^{tree}", "-p", f.p, "-m", "feat: later")
+	last := gitIn(t, f.dir, "commit-tree", f.p+"^{tree}", "-p", mid, "-m", "feat: last signed")
+	gitIn(t, f.dir, "update-ref", "refs/heads/retired-at", last)
+	commitRotation(t, f.dir, "0000000000000000", f.svc.signer.Fingerprint(), last)
+	golden := ReattestCheckOptions{Runner: "golden"}
+	if res := check(t, f, golden); res.ExitCode() != 0 {
+		t.Fatalf("the fixture is wrong: with the history, the note holds: %q %q", whyNot(res), unknown(res))
+	}
+	if err := os.WriteFile(filepath.Join(f.dir, ".git", "shallow"), []byte(last+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := f.svc.ReattestCheck(context.Background(), f.p, golden)
+	if res.ExitCode() != 3 || !strings.Contains(unknown(res), "shallow") {
+		t.Errorf("exit %d, not met %q, unknown %q", res.ExitCode(), whyNot(res), unknown(res))
 	}
 }
