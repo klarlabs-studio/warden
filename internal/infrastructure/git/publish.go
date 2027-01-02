@@ -799,17 +799,20 @@ func (r *Repo) FetchNotes(remote string) error {
 
 // NotesBehind reports whether FetchNotes would bring this clone notes it does
 // not have. It asks the remote and writes nothing. A remote that cannot be
-// asked brings nothing, and neither do notes that have diverged: FetchNotes
-// does not move them either.
-func (r *Repo) NotesBehind(ctx context.Context, remote string) bool {
+// asked is an error. Notes that have diverged bring nothing: FetchNotes does
+// not move them either.
+func (r *Repo) NotesBehind(ctx context.Context, remote string) (bool, error) {
 	url := r.RemoteURL(remote)
 	if url == "" {
-		return false
+		return false, nil
 	}
 	refs, err := r.LsRemote(ctx, url, NotesRef)
+	if err != nil {
+		return false, redactErr(err, url)
+	}
 	theirs := refs[NotesRef]
-	if err != nil || theirs == "" {
-		return false
+	if theirs == "" {
+		return false, nil
 	}
 	ancestor := func(a, b string) bool {
 		_, err := r.run("merge-base", "--is-ancestor", a, b)
@@ -817,12 +820,12 @@ func (r *Repo) NotesBehind(ctx context.Context, remote string) bool {
 	}
 	ours, err := r.run("rev-parse", "--verify", "-q", NotesRef)
 	if err != nil {
-		return true
+		return true, nil
 	}
 	if _, err := r.run("cat-file", "-e", theirs+"^{commit}"); err != nil {
-		return true
+		return true, nil
 	}
-	return !ancestor(theirs, ours) && ancestor(ours, theirs)
+	return !ancestor(theirs, ours) && ancestor(ours, theirs), nil
 }
 
 // CommitsSince returns the SHAs reachable from ref back to (but excluding)

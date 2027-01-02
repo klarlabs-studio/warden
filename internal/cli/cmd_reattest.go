@@ -63,14 +63,14 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 	}
 	svc, err := newService(autoApprover{})
 	if err != nil {
+		if *check {
+			// Nothing was checked, which is not a no.
+			return reportReattestCheck(stdout, stderr, service.ReattestCouldNotTell(*source, err), *asJSON)
+		}
 		return fail(stderr, err)
 	}
 	if *check {
-		res, err := svc.ReattestCheck(context.Background(), *source, service.ReattestCheckOptions{Tree: *tree, Runner: *runner})
-		if err != nil {
-			_, _ = fmt.Fprintf(stderr, "warden: could not tell: %v\n", err)
-			return exitCouldNotTell
-		}
+		res := svc.ReattestCheck(context.Background(), *source, service.ReattestCheckOptions{Tree: *tree, Runner: *runner})
 		return reportReattestCheck(stdout, stderr, res, *asJSON)
 	}
 	if *all {
@@ -92,25 +92,15 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 	return reportReattest(stdout, res, *push)
 }
 
-// exitCouldNotTell is --check's exit when this clone cannot answer: 0 is yes,
-// 1 is no, 2 a usage error.
-const exitCouldNotTell = 3
-
-// reportReattestCheck prints what a check found and returns its exit code: 0
-// when nothing stands in the way.
+// reportReattestCheck prints what a check found and returns its exit code.
 func reportReattestCheck(stdout, stderr io.Writer, res service.ReattestCheckResult, asJSON bool) int {
-	code := 0
-	switch {
-	case res.CouldNotTell:
-		code = exitCouldNotTell
-	case !res.Would:
-		code = 1
-	}
+	code := res.ExitCode()
 	if asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(res); err != nil {
-			return fail(stderr, err)
+			_, _ = fmt.Fprintf(stderr, "warden: %v\n", err)
+			return service.ReattestCouldNotTell(res.Source, err).ExitCode()
 		}
 		return code
 	}

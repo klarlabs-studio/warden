@@ -55,7 +55,16 @@ func TestReattestCheck_AnEmptyValueIsAnError(t *testing.T) {
 func TestReattestCheck_AnUnknownHeadHasItsOwnExit(t *testing.T) {
 	laneRepo(t, targetLanes)
 	code, out, errb := run("reattest", "--check", "--source", strings.Repeat("a", 40))
-	if code != 3 || !strings.Contains(errb, "could not tell") || !strings.Contains(errb, "git fetch") {
+	if code != 3 || !strings.Contains(out, "could not tell") || !strings.Contains(out, "does not hold") {
+		t.Errorf("exit %d\n%s%s", code, out, errb)
+	}
+}
+
+// Nothing was checked, so the answer is not no.
+func TestReattestCheck_AFailedSetupCouldNotTell(t *testing.T) {
+	t.Chdir(t.TempDir())
+	code, out, errb := run("reattest", "--check", "--source", "HEAD")
+	if code != 3 || !strings.Contains(out, "could not tell") {
 		t.Errorf("exit %d\n%s%s", code, out, errb)
 	}
 }

@@ -85,6 +85,8 @@ func TestScratchCheckout_InABloblessClone(t *testing.T) {
 	if _, remove, err := r.ScratchCheckout(head); err == nil {
 		remove()
 		t.Fatal("the fixture is wrong: without its files the checkout must fail")
+	} else if !strings.Contains(err.Error(), "f.txt") || strings.Contains(err.Error(), "git archive") {
+		t.Errorf("want what is missing, and no command: %v", err)
 	}
 	git(clone, "archive", "-o", os.DevNull, head)
 	dir, remove, err := r.ScratchCheckout(head)
@@ -95,4 +97,40 @@ func TestScratchCheckout_InABloblessClone(t *testing.T) {
 	if got, err := os.ReadFile(filepath.Join(dir, "f.txt")); err != nil || string(got) != "one\n" {
 		t.Errorf("checked out %q, %v", got, err)
 	}
+}
+
+// A checkout can have every file and still read as changed: two paths that
+// differ only in case on a filesystem that cannot hold both, or CRLF files
+// under text=auto. Nothing is missing, so it is a checkout.
+func TestScratchCheckout_ADirtyButCompleteCheckout(t *testing.T) {
+	dir := t.TempDir()
+	git := func(stdin string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t"}, args...)...)
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(stdin)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("", "init", "-q", "-b", "main")
+	add := func(path, body string) {
+		blob := git(body, "hash-object", "-w", "--stdin", "--no-filters")
+		git("", "update-index", "--add", "--cacheinfo", "100644,"+blob+","+path)
+	}
+	add("name.txt", "lower\n")
+	add("NAME.txt", "upper\n")
+	add("crlf.txt", "a\r\nb\r\n")
+	add(".gitattributes", "* text=auto\n")
+	git("", "commit", "-q", "--no-verify", "-m", "one")
+	r, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, remove, err := r.ScratchCheckout(git("", "rev-parse", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	remove()
 }

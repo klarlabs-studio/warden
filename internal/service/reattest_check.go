@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -44,6 +43,7 @@ type ReattestCheckOptions struct {
 
 // The conditions a check reports, and their states.
 const (
+	condSetup  = "setup"
 	condSource = "source note"
 	condTree   = "tree"
 	condRerun  = "re-run"
@@ -58,49 +58,74 @@ func (r *ReattestCheckResult) add(name, state string, why ...string) {
 	r.Conditions = append(r.Conditions, ReattestCondition{Name: name, State: state, Why: strings.Join(why, "; ")})
 }
 
-// answer reads the verdict off the conditions: one that is not met is a no,
-// whatever else is unknown.
-func (r *ReattestCheckResult) answer() {
+// The exit codes of a check; 2 is a usage error, which makes no result.
+const (
+	exitYes     = 0
+	exitNo      = 1
+	exitUnknown = 3
+)
+
+// ExitCode is the answer, read off the conditions. A condition not met is a
+// refusal reattest itself would give on facts that were read, and is a no
+// whatever else is unknown. Everything that could not be set up, asked or read
+// is "could not tell".
+func (r ReattestCheckResult) ExitCode() int {
 	is := func(state string) bool {
 		return slices.ContainsFunc(r.Conditions, func(c ReattestCondition) bool { return c.State == state })
 	}
-	r.CouldNotTell = !is(stateNotMet) && is(stateUnknown)
-	r.Would = !is(stateNotMet) && !is(stateUnknown)
+	switch {
+	case is(stateNotMet):
+		return exitNo
+	case is(stateUnknown):
+		return exitUnknown
+	}
+	return exitYes
+}
+
+func (r *ReattestCheckResult) answer() {
+	r.Would = r.ExitCode() == exitYes
+	r.CouldNotTell = r.ExitCode() == exitUnknown
+}
+
+// ReattestCouldNotTell is the result of a check of source that could not be
+// made at all.
+func ReattestCouldNotTell(source string, err error) ReattestCheckResult {
+	res := ReattestCheckResult{Source: source, Steps: []domain.StepName{}}
+	res.add(condSetup, stateUnknown, err.Error())
+	res.answer()
+	return res
 }
 
 // ReattestCheck says whether reattest would carry a gate over to the merge of
 // source, without writing anything: no note is fetched or written, and no
 // worktree is added. It picks and judges the note with the functions reattest
 // uses, source standing in for the merge commit, which has its tree and, while
-// the default branch does not move, its trusted base.
-//
-// What this clone cannot read is never a no: the answer is that it could not
-// tell, with what to fetch. It cannot say how the steps that run again will end.
-func (s *Service) ReattestCheck(ctx context.Context, source string, opts ReattestCheckOptions) (res ReattestCheckResult, err error) {
-	res.Steps = []domain.StepName{}
+// the default branch does not move, its trusted base. It cannot say how the
+// steps that run again will end.
+func (s *Service) ReattestCheck(ctx context.Context, source string, opts ReattestCheckOptions) ReattestCheckResult {
 	sha, err := s.repo.ResolveSHA(source)
 	if err != nil {
-		return res, fmt.Errorf("this clone does not hold %q (fetch it: git fetch %s %s): %w", source, s.remote, source, err)
+		return ReattestCouldNotTell(source, fmt.Errorf("this clone does not hold %q: %w", source, err))
 	}
-	res.Source = sha
 	tree, err := s.repo.TreeSHA(sha)
 	if err != nil {
-		return res, fmt.Errorf("this clone cannot read %s (fetch it: git fetch %s %s): %w", shortSHA(sha), s.remote, sha, err)
+		// rev-parse takes any full id, held or not.
+		return ReattestCouldNotTell(sha, fmt.Errorf("this clone does not hold %s, or cannot read it: %w", shortSHA(sha), err))
 	}
 	trust, err := s.reattestSourceSet()
 	if err != nil {
-		return res, err
+		return ReattestCouldNotTell(sha, err)
 	}
-	defer res.answer()
-
+	res := ReattestCheckResult{Source: sha, Steps: []domain.StepName{}}
 	src, from := s.checkSource(ctx, &res, sha, tree, trust)
 	s.checkTree(&res, sha, tree, opts.Tree)
 	if src == nil {
 		res.add(condRerun, stateUnchecked, "there is no note to carry")
-		return res, nil
+	} else {
+		s.checkRerun(ctx, &res, sha, from, src, opts.Runner)
 	}
-	s.checkRerun(ctx, &res, sha, from, src, opts.Runner)
-	return res, nil
+	res.answer()
+	return res
 }
 
 // checkSource adds the source note's condition and returns the note reattest
@@ -108,8 +133,12 @@ func (s *Service) ReattestCheck(ctx context.Context, source string, opts Reattes
 func (s *Service) checkSource(ctx context.Context, res *ReattestCheckResult, head, tree string, trust domain.TrustAnchor) (src *domain.RunRecord, from string) {
 	// reattest fetches the notes first; a check must not, so it asks whether
 	// that would change what it reads.
-	if s.repo.NotesBehind(ctx, s.remote) {
-		res.add(condSource, stateUnknown, s.remote+" has notes this clone does not: git fetch "+s.remote+" "+git.NotesRef+":"+git.NotesRef)
+	switch behind, err := s.repo.NotesBehind(ctx, s.remote); {
+	case err != nil:
+		res.add(condSource, stateUnknown, s.remote+" cannot be asked whether it has newer notes: "+err.Error())
+		return nil, ""
+	case behind:
+		res.add(condSource, stateUnknown, s.remote+" has notes this clone does not ("+git.NotesRef+")")
 		return nil, ""
 	}
 	if !trust.Judges() {
@@ -119,11 +148,11 @@ func (s *Service) checkSource(ctx context.Context, res *ReattestCheckResult, hea
 	from, src, err := s.treeEqualSource("", tree, trust)
 	switch {
 	case err != nil:
-		res.add(condSource, stateUnknown, err.Error()+": git fetch "+s.remote+" "+git.NotesRef+":"+git.NotesRef)
+		res.add(condSource, stateUnknown, "the notes cannot be listed: "+err.Error())
 		return nil, ""
 	case from == "":
 		if _, err := s.repo.ReadNote(head); err != nil {
-			res.add(condSource, stateUnknown, "the note of "+shortSHA(head)+" cannot be read: "+err.Error()+": git fetch "+s.remote+" "+git.NotesRef+":"+git.NotesRef)
+			res.add(condSource, stateUnknown, "the note of "+shortSHA(head)+" cannot be read: "+err.Error())
 			return nil, ""
 		}
 		_, why := s.sourceNote(head, trust)
@@ -151,7 +180,7 @@ func (s *Service) checkTree(res *ReattestCheckResult, head, tree, asked string) 
 	}
 	switch want, err := s.repo.NamedTree(asked); {
 	case err != nil:
-		res.add(condTree, stateUnknown, "this clone does not hold "+asked+": git fetch "+s.remote+" "+asked)
+		res.add(condTree, stateUnknown, "this clone does not hold "+asked)
 	case want == tree:
 		res.add(condTree, stateMet)
 	default:
@@ -167,42 +196,49 @@ func (s *Service) checkRerun(ctx context.Context, res *ReattestCheckResult, head
 		res.add(condRerun, stateMet)
 		return
 	}
-	var obstacles, unread []string
-	if !signed {
-		obstacles = append(obstacles, why[len(why)-1])
-		why = why[:len(why)-1]
-	}
+	var refusals, unread []string
 	runner := declared
 	if expect := s.expectedRunner(src.Root(), declared); expect != "" {
 		runner = expect
-		dir, remove, err := s.repo.ScratchCheckout(head)
-		if err != nil {
-			unread = append(unread, "no checkout to ask the runner setting in: "+err.Error()+
-				": git archive "+shortSHA(head)+" >"+os.DevNull+" (a partial clone's files)")
-		} else {
-			here, err := s.runner.RunnerIdentity.Identity(ctx, dir)
-			remove()
-			switch {
-			case err != nil:
-				obstacles = append(obstacles, application.AskedRunner(err).Error())
-			case here != expect:
-				obstacles = append(obstacles, application.OtherRunner(here, expect).Error())
-			}
+		switch here, err := s.runnerAt(ctx, head); {
+		case err != nil:
+			unread = append(unread, application.AskedRunner(err).Error())
+		case here != expect:
+			refusals = append(refusals, application.OtherRunner(here, expect).Error())
 		}
 	}
 	plan, planned := s.planRecheck(head, from, src.Root(), runner)
-	if len(plan.toFetch) > 0 {
-		unread = append(unread, strings.Join(planned, "; ")+": "+strings.Join(slices.Compact(plan.toFetch), "; "))
-	} else {
-		obstacles = append(obstacles, planned...)
+	for _, reason := range planned {
+		if slices.Contains(plan.unread, reason) {
+			unread = append(unread, reason)
+		} else {
+			refusals = append(refusals, reason)
+		}
+	}
+	if !signed {
+		// That there is anything to sign for rests on head's configuration.
+		if _, _, err := s.configurationAt(head); err == nil {
+			refusals = append(refusals, why[len(why)-1])
+		}
+		why = why[:len(why)-1]
 	}
 	switch {
-	case len(obstacles) > 0:
-		res.add(condRerun, stateNotMet, append(why, obstacles...)...)
+	case len(refusals) > 0:
+		res.add(condRerun, stateNotMet, append(why, refusals...)...)
 	case len(unread) > 0:
 		res.add(condRerun, stateUnknown, unread...)
 	default:
 		res.Steps = plan.steps
 		res.add(condRerun, stateMet)
 	}
+}
+
+// runnerAt asks the runner setting about commit, in a checkout outside the clone.
+func (s *Service) runnerAt(ctx context.Context, commit string) (string, error) {
+	dir, remove, err := s.repo.ScratchCheckout(commit)
+	if err != nil {
+		return "", fmt.Errorf("no checkout to ask in: %w", err)
+	}
+	defer remove()
+	return s.runner.RunnerIdentity.Identity(ctx, dir)
 }

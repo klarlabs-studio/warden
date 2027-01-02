@@ -1286,7 +1286,10 @@ run again (`--json` for scripts). Without `--tree` the tree is not checked.
 | 0 | nothing stands in the way |
 | 1 | `reattest` would refuse; the first obstacle is named |
 | 2 | usage, including an empty `--source`, `--tree` or `--runner` |
-| 3 | could not tell: this clone lacks something (notes the remote has, a commit or tree id, history, a partial clone's files); what to fetch is named |
+| 3 | could not tell: the check could not be set up, the remote or the runner program could not be asked, or this clone lacks something (notes, a commit or tree id, history, a partial clone's files); what is missing is named |
+
+A 1 is a refusal `reattest` would give on facts that were read. It wins over
+something that could not be read.
 
 It cannot say how the re-run steps will end on the merge commit, and
 it holds only while the default branch does not move.

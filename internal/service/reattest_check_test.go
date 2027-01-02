@@ -35,10 +35,7 @@ func cloneState(t *testing.T, dir string) string {
 func check(t *testing.T, f *rerunFixture, opts ReattestCheckOptions) ReattestCheckResult {
 	t.Helper()
 	before := cloneState(t, f.dir)
-	res, err := f.svc.ReattestCheck(context.Background(), f.p, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := f.svc.ReattestCheck(context.Background(), f.p, opts)
 	if after := cloneState(t, f.dir); after != before {
 		t.Errorf("the check changed the clone:\n%s\n---\n%s", before, after)
 	}
@@ -169,10 +166,7 @@ func TestReattestCheck_JudgesTheNoteReattestWouldTake(t *testing.T) {
 	}
 	first := noted[slices.IndexFunc(noted, func(c string) bool { return c == f.p || c == again })]
 	for _, head := range []string{f.p, again} {
-		res, err := f.svc.ReattestCheck(context.Background(), head, ReattestCheckOptions{Runner: "golden"})
-		if err != nil {
-			t.Fatal(err)
-		}
+		res := f.svc.ReattestCheck(context.Background(), head, ReattestCheckOptions{Runner: "golden"})
 		if res.Carries != first || res.Would != (first == f.p) {
 			t.Errorf("head %s: carries %s would = %v, want %s, %v", shortSHA(head), shortSHA(res.Carries), res.Would, shortSHA(first), first == f.p)
 		}
@@ -191,12 +185,12 @@ func TestReattestCheck_WhatThisCloneCannotReadIsNeverNo(t *testing.T) {
 		if err := os.Remove(filepath.Join(f.dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
 			t.Fatal(err)
 		}
-		mustBeUnknown(t, check(t, f, ReattestCheckOptions{}), "git archive")
+		mustBeUnknown(t, check(t, f, ReattestCheckOptions{}), "f.txt")
 	})
 	t.Run("a tree or commit id it does not hold", func(t *testing.T) {
 		f := beforeMerge(t, true)
 		id := strings.Repeat("a", 40)
-		mustBeUnknown(t, check(t, f, ReattestCheckOptions{Runner: "golden", Tree: id}), "git fetch origin "+id)
+		mustBeUnknown(t, check(t, f, ReattestCheckOptions{Runner: "golden", Tree: id}), "does not hold "+id)
 	})
 	t.Run("notes only the remote has", func(t *testing.T) {
 		f := beforeMerge(t, true)
@@ -205,7 +199,7 @@ func TestReattestCheck_WhatThisCloneCannotReadIsNeverNo(t *testing.T) {
 		gitIn(t, f.dir, "remote", "add", "origin", bare)
 		gitIn(t, f.dir, "push", "-q", "--no-verify", "origin", "refs/notes/warden:refs/notes/warden")
 		gitIn(t, f.dir, "update-ref", "-d", "refs/notes/warden")
-		mustBeUnknown(t, check(t, f, ReattestCheckOptions{Runner: "golden"}), "git fetch origin refs/notes/warden:refs/notes/warden")
+		mustBeUnknown(t, check(t, f, ReattestCheckOptions{Runner: "golden"}), "origin has notes this clone does not")
 		gitIn(t, f.dir, "fetch", "-q", "origin", "refs/notes/warden:refs/notes/warden")
 		if res := check(t, f, ReattestCheckOptions{Runner: "golden"}); !res.Would {
 			t.Errorf("after the fetch: %q %q", whyNot(res), unknown(res))

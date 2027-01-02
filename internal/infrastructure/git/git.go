@@ -149,6 +149,34 @@ func (r *Repo) NamedTree(name string) (string, error) {
 	return r.runObjects("rev-parse", "--verify", "-q", "--end-of-options", name+"^{tree}")
 }
 
+// missingObjects says which of commit's own tree and files the repository at
+// dir cannot read: nil when it has them all.
+func missingObjects(dir, commit string) error {
+	out, err := runIn(dir, "rev-list", "--objects", "--missing=print", "--no-walk", commit)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, line := range splitLines(out) {
+		if id, ok := strings.CutPrefix(line, "?"); ok {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	first := "object " + missing[0]
+	// Without every tree there is no listing, and the id is what there is.
+	if list, err := runIn(dir, "ls-tree", "-r", commit); err == nil {
+		for _, line := range splitLines(list) {
+			if meta, path, ok := strings.Cut(line, "\t"); ok && strings.HasSuffix(meta, missing[0]) {
+				first = path
+			}
+		}
+	}
+	return fmt.Errorf("git: %d object(s) of %s are not in this clone, the first %s", len(missing), commit, first)
+}
+
 // ScratchCheckout is a checkout of commit in a repository of its own, outside
 // this one: it borrows this one's objects and writes nothing into it, not even
 // a worktree entry. remove deletes it.
@@ -172,16 +200,14 @@ func (r *Repo) ScratchCheckout(commit string) (dir string, remove func(), err er
 			return "", nil, err
 		}
 	}
-	if _, err := runIn(dir, "-c", "core.hooksPath="+os.DevNull, "checkout", "-q", "--detach", commit); err != nil {
+	// Looked for before the checkout, which can end with success without a
+	// file. Whether the result reads as changed says nothing: paths that differ
+	// only in case, or line endings, do that to a complete checkout.
+	if err := missingObjects(dir, commit); err != nil {
 		remove()
 		return "", nil, err
 	}
-	// git ends a checkout that could not read a file with success.
-	left, err := runIn(dir, "status", "--porcelain")
-	if err == nil && left != "" {
-		err = fmt.Errorf("git: not every file of %s can be read in this clone", commit)
-	}
-	if err != nil {
+	if _, err := runIn(dir, "-c", "core.hooksPath="+os.DevNull, "checkout", "-q", "--detach", commit); err != nil {
 		remove()
 		return "", nil, err
 	}

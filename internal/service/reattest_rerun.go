@@ -3,13 +3,11 @@ package service
 import (
 	"context"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
-	"go.klarlabs.de/warden/internal/infrastructure/git"
 )
 
 // recheckPlan is what a re-attestation re-runs, and the facts its note
@@ -20,9 +18,9 @@ type recheckPlan struct {
 	branch     string            // the reviewed branch the rules are matched on
 	sourceNote string            // the object id of source's note, hash-verified
 	scope      domain.Fingerprint
-	// toFetch is set when a reason is not about target but about what this
-	// clone could not read: the commands that would bring it.
-	toFetch []string
+	// unread is those of the reasons that are not a refusal on facts: something
+	// could not be read or set up.
+	unread []string
 }
 
 // planRecheck decides whether target can be re-attested from source by
@@ -31,12 +29,10 @@ type recheckPlan struct {
 // reason it cannot; empty means plan is ready to run.
 func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runner string) (plan recheckPlan, why []string) {
 	add := func(format string, args ...any) { why = append(why, fmt.Sprintf(format, args...)) }
-	unread := func(fetch, format string, args ...any) {
+	unread := func(format string, args ...any) {
 		add(format, args...)
-		plan.toFetch = append(plan.toFetch, fetch)
+		plan.unread = append(plan.unread, why[len(why)-1])
 	}
-	history := "git fetch " + s.remote + " (with --unshallow in a shallow clone)"
-	files := "git archive " + shortSHA(target) + " >" + os.DevNull + " (a partial clone's files)"
 	if runner == "" {
 		add("no --runner was declared: a re-run reuses the source run's verdicts only under a matching fingerprint, runner included")
 	}
@@ -48,42 +44,42 @@ func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runn
 	a, err := s.defaultAnchor()
 	switch {
 	case err != nil:
-		unread(history, "cannot find the trusted anchor: %v", err)
+		unread("cannot find the trusted anchor: %v", err)
 		return plan, why
 	case a.sha == "":
-		unread(history, "%s", a.why)
+		unread("%s", a.why)
 		return plan, why
 	}
 	base, err := s.baseAgainst(target, a)
 	switch {
 	case err != nil:
-		unread(history, "cannot find %s's trusted base: %v", shortSHA(target), err)
+		unread("cannot find %s's trusted base: %v", shortSHA(target), err)
 		return plan, why
 	case base.base == "":
-		unread(history, "%s has no trusted base: %s", shortSHA(target), base.why)
+		unread("%s has no trusted base: %s", shortSHA(target), base.why)
 		return plan, why
 	}
 	plan.base = base.base
 	if plan.branch, err = s.reviewedBranch(); err != nil {
-		unread("git remote set-head "+s.remote+" --auto", "%v", err)
+		unread("%v", err)
 		return plan, why
 	}
 
 	// What target's own change requires, and which of it is commit-scoped.
 	cfg, _, err := s.configurationAt(target)
 	if err != nil {
-		unread(files, "the configuration at %s cannot be read: %v", shortSHA(target), err)
+		unread("the configuration at %s cannot be read: %v", shortSHA(target), err)
 		return plan, why
 	}
 	diff, err := s.repo.VerifiedDiffStatsBetween(plan.base, target)
 	if err != nil {
-		unread(files, "cannot read the change %s..%s: %v", shortSHA(plan.base), shortSHA(target), err)
+		unread("cannot read the change %s..%s: %v", shortSHA(plan.base), shortSHA(target), err)
 		return plan, why
 	}
 	required := application.EffectivePolicy(cfg, domain.PrePush, plan.branch, diff)
 	bases, err := s.trustedBases(a, target, source)
 	if err != nil {
-		unread(history, "%v", err)
+		unread("%v", err)
 		return plan, why
 	}
 	plan.steps = domain.CommitScopedSteps(withBases(required, bases))
@@ -113,12 +109,12 @@ func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runn
 		add("the source run's tree scope names another tree")
 	case runner != "":
 		if s.toolchain == nil {
-			add("this warden cannot observe the toolchain")
+			unread("this warden cannot observe the toolchain")
 			break
 		}
 		want, err := application.ComputeFingerprint(required, s.version, runner, s.toolchain)
 		if err != nil {
-			add("cannot compute this machine's fingerprint: %v", err)
+			unread("cannot compute this machine's fingerprint: %v", err)
 			break
 		}
 		if mm := scope.Fingerprint.Mismatches(want); len(mm) > 0 {
@@ -131,7 +127,7 @@ func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runn
 	obj, blob, err := s.repo.ReadNoteOf(source)
 	switch {
 	case err != nil:
-		unread("git fetch "+s.remote+" "+git.NotesRef+":"+git.NotesRef, "the source note cannot be read: %v", err)
+		unread("the source note cannot be read: %v", err)
 	case obj == nil || obj.HashedID == "" || obj.HashedID != blob:
 		add("the source note of %s does not hash to its object id", shortSHA(source))
 	case !sameRecord(obj.Record, src):
