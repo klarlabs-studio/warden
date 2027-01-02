@@ -50,3 +50,12 @@ func TestReattestCheck_AnEmptyValueIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// A head this clone does not hold is neither a yes nor a no.
+func TestReattestCheck_AnUnknownHeadHasItsOwnExit(t *testing.T) {
+	laneRepo(t, targetLanes)
+	code, out, errb := run("reattest", "--check", "--source", strings.Repeat("a", 40))
+	if code != 3 || !strings.Contains(errb, "could not tell") || !strings.Contains(errb, "git fetch") {
+		t.Errorf("exit %d\n%s%s", code, out, errb)
+	}
+}

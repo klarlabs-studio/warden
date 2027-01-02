@@ -143,6 +143,12 @@ func (r *Repo) run(args ...string) (string, error) {
 	return runIn(r.Dir, args...)
 }
 
+// NamedTree is the tree that name names: a tree id, or anything with a tree,
+// such as a commit.
+func (r *Repo) NamedTree(name string) (string, error) {
+	return r.runObjects("rev-parse", "--verify", "-q", "--end-of-options", name+"^{tree}")
+}
+
 // ScratchCheckout is a checkout of commit in a repository of its own, outside
 // this one: it borrows this one's objects and writes nothing into it, not even
 // a worktree entry. remove deletes it.
@@ -167,6 +173,15 @@ func (r *Repo) ScratchCheckout(commit string) (dir string, remove func(), err er
 		}
 	}
 	if _, err := runIn(dir, "-c", "core.hooksPath="+os.DevNull, "checkout", "-q", "--detach", commit); err != nil {
+		remove()
+		return "", nil, err
+	}
+	// git ends a checkout that could not read a file with success.
+	left, err := runIn(dir, "status", "--porcelain")
+	if err == nil && left != "" {
+		err = fmt.Errorf("git: not every file of %s can be read in this clone", commit)
+	}
+	if err != nil {
 		remove()
 		return "", nil, err
 	}

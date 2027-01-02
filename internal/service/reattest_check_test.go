@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -95,12 +97,10 @@ func TestReattestCheck_AnotherTreeNamesBoth(t *testing.T) {
 	f := beforeMerge(t, true)
 	own := gitIn(t, f.dir, "rev-parse", f.p+"^{tree}")
 	other := gitIn(t, f.dir, "rev-parse", "HEAD^{tree}")
-	for _, tree := range []string{other, strings.Repeat("a", 40)} {
-		res := check(t, f, ReattestCheckOptions{Runner: "golden", Tree: tree})
-		why := whyNot(res)
-		if res.Would || !strings.Contains(why, shortSHA(tree)) || !strings.Contains(why, shortSHA(own)) {
-			t.Errorf("tree %s: would = %v, why = %q", tree, res.Would, why)
-		}
+	res := check(t, f, ReattestCheckOptions{Runner: "golden", Tree: other})
+	why := whyNot(res)
+	if res.Would || res.CouldNotTell || !strings.Contains(why, shortSHA(other)) || !strings.Contains(why, shortSHA(own)) {
+		t.Errorf("would = %v, could not tell = %v, why = %q", res.Would, res.CouldNotTell, why)
 	}
 }
 
@@ -127,6 +127,88 @@ func TestReattestCheck_RefusesAsReattestWould(t *testing.T) {
 		res := check(t, f, ReattestCheckOptions{Runner: "golden"})
 		if res.Would || !strings.Contains(whyNot(res), "no note") {
 			t.Errorf("would = %v, why = %q", res.Would, whyNot(res))
+		}
+	})
+}
+
+// unknown is why the check could not tell.
+func unknown(res ReattestCheckResult) string {
+	var out []string
+	for _, c := range res.Conditions {
+		if c.State == "could not tell" {
+			out = append(out, c.Name+": "+c.Why)
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+func mustBeUnknown(t *testing.T, res ReattestCheckResult, fetch string) {
+	t.Helper()
+	if res.Would || !res.CouldNotTell || whyNot(res) != "" || !strings.Contains(unknown(res), fetch) {
+		t.Errorf("want could not tell with %q: would = %v, could not tell = %v, not met %q, unknown %q",
+			fetch, res.Would, res.CouldNotTell, whyNot(res), unknown(res))
+	}
+}
+
+// reattest takes the first noted commit with the tree, not the head it was
+// thinking of: after a rewording both are noted, and one note has no scope.
+func TestReattestCheck_JudgesTheNoteReattestWouldTake(t *testing.T) {
+	f := beforeMerge(t, true)
+	again := gitIn(t, f.dir, "commit-tree", f.p+"^{tree}", "-p", f.p+"^", "-m", "feat: reworded")
+	gitIn(t, f.dir, "checkout", "-q", "--detach", again)
+	saved := f.svc.runner.Settings
+	f.svc.runner.Settings.AttestOnly, f.svc.runner.Settings.KeepNoteLocal = true, true
+	if _, err := f.svc.runner.Run(context.Background(), domain.PrePush); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.runner.Settings = saved
+	gitIn(t, f.dir, "checkout", "-q", "-")
+	noted, err := f.svc.repo.NotedCommits()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := noted[slices.IndexFunc(noted, func(c string) bool { return c == f.p || c == again })]
+	for _, head := range []string{f.p, again} {
+		res, err := f.svc.ReattestCheck(context.Background(), head, ReattestCheckOptions{Runner: "golden"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Carries != first || res.Would != (first == f.p) {
+			t.Errorf("head %s: carries %s would = %v, want %s, %v", shortSHA(head), shortSHA(res.Carries), res.Would, shortSHA(first), first == f.p)
+		}
+		said := slices.ContainsFunc(res.Conditions, func(c ReattestCondition) bool { return strings.Contains(c.Why, shortSHA(first)) })
+		if head != first && !said {
+			t.Errorf("head %s: nothing says reattest takes %s: %+v", shortSHA(head), shortSHA(first), res.Conditions)
+		}
+	}
+}
+
+func TestReattestCheck_WhatThisCloneCannotReadIsNeverNo(t *testing.T) {
+	t.Run("a missing file of the head", func(t *testing.T) {
+		f := beforeMerge(t, true)
+		f.svc.runner.RunnerIdentity = saidRunner("golden")
+		blob := gitIn(t, f.dir, "rev-parse", f.p+":f.txt")
+		if err := os.Remove(filepath.Join(f.dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
+			t.Fatal(err)
+		}
+		mustBeUnknown(t, check(t, f, ReattestCheckOptions{}), "git archive")
+	})
+	t.Run("a tree or commit id it does not hold", func(t *testing.T) {
+		f := beforeMerge(t, true)
+		id := strings.Repeat("a", 40)
+		mustBeUnknown(t, check(t, f, ReattestCheckOptions{Runner: "golden", Tree: id}), "git fetch origin "+id)
+	})
+	t.Run("notes only the remote has", func(t *testing.T) {
+		f := beforeMerge(t, true)
+		bare := filepath.Join(t.TempDir(), "remote.git")
+		gitIn(t, f.dir, "init", "-q", "--bare", bare)
+		gitIn(t, f.dir, "remote", "add", "origin", bare)
+		gitIn(t, f.dir, "push", "-q", "--no-verify", "origin", "refs/notes/warden:refs/notes/warden")
+		gitIn(t, f.dir, "update-ref", "-d", "refs/notes/warden")
+		mustBeUnknown(t, check(t, f, ReattestCheckOptions{Runner: "golden"}), "git fetch origin refs/notes/warden:refs/notes/warden")
+		gitIn(t, f.dir, "fetch", "-q", "origin", "refs/notes/warden:refs/notes/warden")
+		if res := check(t, f, ReattestCheckOptions{Runner: "golden"}); !res.Would {
+			t.Errorf("after the fetch: %q %q", whyNot(res), unknown(res))
 		}
 	})
 }

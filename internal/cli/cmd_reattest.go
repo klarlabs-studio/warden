@@ -68,7 +68,8 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 	if *check {
 		res, err := svc.ReattestCheck(context.Background(), *source, service.ReattestCheckOptions{Tree: *tree, Runner: *runner})
 		if err != nil {
-			return fail(stderr, err)
+			_, _ = fmt.Fprintf(stderr, "warden: could not tell: %v\n", err)
+			return exitCouldNotTell
 		}
 		return reportReattestCheck(stdout, stderr, res, *asJSON)
 	}
@@ -91,11 +92,18 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 	return reportReattest(stdout, res, *push)
 }
 
+// exitCouldNotTell is --check's exit when this clone cannot answer: 0 is yes,
+// 1 is no, 2 a usage error.
+const exitCouldNotTell = 3
+
 // reportReattestCheck prints what a check found and returns its exit code: 0
 // when nothing stands in the way.
 func reportReattestCheck(stdout, stderr io.Writer, res service.ReattestCheckResult, asJSON bool) int {
 	code := 0
-	if !res.Would {
+	switch {
+	case res.CouldNotTell:
+		code = exitCouldNotTell
+	case !res.Would:
 		code = 1
 	}
 	if asJSON {
@@ -106,19 +114,25 @@ func reportReattestCheck(stdout, stderr io.Writer, res service.ReattestCheckResu
 		}
 		return code
 	}
-	if res.Would {
+	first := func(state string) string {
+		for _, c := range res.Conditions {
+			if c.State == state {
+				return c.Why
+			}
+		}
+		return ""
+	}
+	switch {
+	case res.Would:
 		again := "running nothing again"
 		if len(res.Steps) > 0 {
 			again = "running " + stepList(res.Steps) + " again there (how that ends is not known)"
 		}
-		_, _ = fmt.Fprintf(stdout, "warden: reattest would carry %s's gate to a commit with its tree, %s.\n", short(res.Source), again)
-	} else {
-		for _, c := range res.Conditions {
-			if c.State == "not met" {
-				_, _ = fmt.Fprintf(stdout, "warden: reattest would NOT carry %s's gate: %s.\n", short(res.Source), c.Why)
-				break
-			}
-		}
+		_, _ = fmt.Fprintf(stdout, "warden: reattest would carry %s's gate to a commit with %s's tree, %s.\n", short(res.Carries), short(res.Source), again)
+	case res.CouldNotTell:
+		_, _ = fmt.Fprintf(stdout, "warden: could not tell whether reattest would carry a gate to the merge of %s: %s.\n", short(res.Source), first("could not tell"))
+	default:
+		_, _ = fmt.Fprintf(stdout, "warden: reattest would NOT carry a gate to the merge of %s: %s.\n", short(res.Source), first("not met"))
 	}
 	for _, c := range res.Conditions {
 		line := c.State

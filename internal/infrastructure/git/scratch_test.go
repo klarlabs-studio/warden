@@ -1,6 +1,7 @@
 package git
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -50,4 +51,48 @@ func TestScratchCheckout_InAShallowClone(t *testing.T) {
 	checkout("a remote-tracking ref")
 	git(clone, "update-ref", "-d", "refs/remotes/origin/feature")
 	checkout("no ref")
+}
+
+// A blobless clone has no files to lend. The command the check names fetches
+// them, and then the checkout is there.
+func TestScratchCheckout_InABloblessClone(t *testing.T) {
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	origin := t.TempDir()
+	git(origin, "init", "-q", "-b", "main")
+	git(origin, "config", "uploadpack.allowFilter", "true")
+	git(origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+	if err := os.WriteFile(filepath.Join(origin, "f.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(origin, "add", "f.txt")
+	git(origin, "commit", "-q", "--no-verify", "-m", "one")
+	head := git(origin, "rev-parse", "HEAD")
+	clone := filepath.Join(t.TempDir(), "clone")
+	git(origin, "clone", "-q", "--filter=blob:none", "--no-checkout", "file://"+filepath.ToSlash(origin), clone)
+	r, err := Open(clone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, remove, err := r.ScratchCheckout(head); err == nil {
+		remove()
+		t.Fatal("the fixture is wrong: without its files the checkout must fail")
+	}
+	git(clone, "archive", "-o", os.DevNull, head)
+	dir, remove, err := r.ScratchCheckout(head)
+	if err != nil {
+		t.Fatalf("after git archive: %v", err)
+	}
+	defer remove()
+	if got, err := os.ReadFile(filepath.Join(dir, "f.txt")); err != nil || string(got) != "one\n" {
+		t.Errorf("checked out %q, %v", got, err)
+	}
 }

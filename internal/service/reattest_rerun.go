@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
 	"go.klarlabs.de/warden/internal/application"
 	"go.klarlabs.de/warden/internal/domain"
+	"go.klarlabs.de/warden/internal/infrastructure/git"
 )
 
 // recheckPlan is what a re-attestation re-runs, and the facts its note
@@ -18,6 +20,9 @@ type recheckPlan struct {
 	branch     string            // the reviewed branch the rules are matched on
 	sourceNote string            // the object id of source's note, hash-verified
 	scope      domain.Fingerprint
+	// toFetch is set when a reason is not about target but about what this
+	// clone could not read: the commands that would bring it.
+	toFetch []string
 }
 
 // planRecheck decides whether target can be re-attested from source by
@@ -26,6 +31,12 @@ type recheckPlan struct {
 // reason it cannot; empty means plan is ready to run.
 func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runner string) (plan recheckPlan, why []string) {
 	add := func(format string, args ...any) { why = append(why, fmt.Sprintf(format, args...)) }
+	unread := func(fetch, format string, args ...any) {
+		add(format, args...)
+		plan.toFetch = append(plan.toFetch, fetch)
+	}
+	history := "git fetch " + s.remote + " (with --unshallow in a shallow clone)"
+	files := "git archive " + shortSHA(target) + " >" + os.DevNull + " (a partial clone's files)"
 	if runner == "" {
 		add("no --runner was declared: a re-run reuses the source run's verdicts only under a matching fingerprint, runner included")
 	}
@@ -37,42 +48,42 @@ func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runn
 	a, err := s.defaultAnchor()
 	switch {
 	case err != nil:
-		add("cannot find the trusted anchor: %v", err)
+		unread(history, "cannot find the trusted anchor: %v", err)
 		return plan, why
 	case a.sha == "":
-		add("%s", a.why)
+		unread(history, "%s", a.why)
 		return plan, why
 	}
 	base, err := s.baseAgainst(target, a)
 	switch {
 	case err != nil:
-		add("cannot find %s's trusted base: %v", shortSHA(target), err)
+		unread(history, "cannot find %s's trusted base: %v", shortSHA(target), err)
 		return plan, why
 	case base.base == "":
-		add("%s has no trusted base: %s", shortSHA(target), base.why)
+		unread(history, "%s has no trusted base: %s", shortSHA(target), base.why)
 		return plan, why
 	}
 	plan.base = base.base
 	if plan.branch, err = s.reviewedBranch(); err != nil {
-		add("%v", err)
+		unread("git remote set-head "+s.remote+" --auto", "%v", err)
 		return plan, why
 	}
 
 	// What target's own change requires, and which of it is commit-scoped.
 	cfg, _, err := s.configurationAt(target)
 	if err != nil {
-		add("the configuration at %s cannot be read: %v", shortSHA(target), err)
+		unread(files, "the configuration at %s cannot be read: %v", shortSHA(target), err)
 		return plan, why
 	}
 	diff, err := s.repo.VerifiedDiffStatsBetween(plan.base, target)
 	if err != nil {
-		add("cannot read the change %s..%s: %v", shortSHA(plan.base), shortSHA(target), err)
+		unread(files, "cannot read the change %s..%s: %v", shortSHA(plan.base), shortSHA(target), err)
 		return plan, why
 	}
 	required := application.EffectivePolicy(cfg, domain.PrePush, plan.branch, diff)
 	bases, err := s.trustedBases(a, target, source)
 	if err != nil {
-		add("%v", err)
+		unread(history, "%v", err)
 		return plan, why
 	}
 	plan.steps = domain.CommitScopedSteps(withBases(required, bases))
@@ -120,7 +131,7 @@ func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runn
 	obj, blob, err := s.repo.ReadNoteOf(source)
 	switch {
 	case err != nil:
-		add("the source note cannot be read: %v", err)
+		unread("git fetch "+s.remote+" "+git.NotesRef+":"+git.NotesRef, "the source note cannot be read: %v", err)
 	case obj == nil || obj.HashedID == "" || obj.HashedID != blob:
 		add("the source note of %s does not hash to its object id", shortSHA(source))
 	case !sameRecord(obj.Record, src):
@@ -129,6 +140,15 @@ func (s *Service) planRecheck(target, source string, src *domain.RunRecord, runn
 		plan.sourceNote = blob
 	}
 	return plan, why
+}
+
+// expectedRunner is the runner this machine has to be for src's verdicts to be
+// reused, when the runner setting and not the caller answers for it.
+func (s *Service) expectedRunner(src *domain.RunRecord, declared string) string {
+	if declared != "" || s.runner.RunnerIdentity == nil || src.TreeScope == nil {
+		return ""
+	}
+	return src.TreeScope.Fingerprint.Runner
 }
 
 // reattestByRerun re-runs the commit-scoped steps against target and
@@ -146,9 +166,8 @@ func (s *Service) reattestByRerun(target, source string, src *domain.RunRecord, 
 	src = src.Root()
 	// Under the setting this machine has to be the source's runner. It is asked
 	// about the target, before the steps and after them.
-	expect := ""
-	if opts.Runner == "" && s.runner.RunnerIdentity != nil && src.TreeScope != nil {
-		expect = src.TreeScope.Fingerprint.Runner
+	expect := s.expectedRunner(src, opts.Runner)
+	if expect != "" {
 		opts.Runner = expect
 	}
 	plan, why := s.planRecheck(target, source, src, opts.Runner)

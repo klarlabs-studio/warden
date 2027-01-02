@@ -135,12 +135,8 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 	// its diff against its base, its branch. They are named on the note, and
 	// leave StepsRun, so the note says exactly which verdicts it carries and
 	// no verifier, old or new, reads it as a proof of target.
-	uncarried, why := s.notRecheckedWhy(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
-	if len(uncarried) > 0 && s.signer == nil {
-		// Unsigned, the note would pass an older warden's unpinned verify on
-		// Attests alone. Write nothing rather than something an older
-		// verifier would accept.
-		why = append(why, "this machine has no signing key, and the record of a re-run must be signed")
+	uncarried, why, signed := s.uncarriedSteps(target, source, srcRec)
+	if !signed {
 		return ReattestResult{Target: target, Source: source, NotRechecked: uncarried, RecheckWhy: why, Refused: true}, nil
 	}
 	if len(uncarried) > 0 {
@@ -215,6 +211,19 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 		}
 	}
 	return wrote, nil
+}
+
+// uncarriedSteps is the steps of source's run whose verdicts do not travel to
+// target, and why. signed is false when there are some and this machine
+// cannot sign the record of their re-run. Unsigned, the note would pass an
+// older warden's unpinned verify on Attests alone, so nothing is written
+// rather than something an older verifier would accept.
+func (s *Service) uncarriedSteps(target, source string, src *domain.RunRecord) (steps []domain.StepName, why []string, signed bool) {
+	steps, why = s.notRecheckedWhy(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: src.Root()}, nil)
+	if len(steps) > 0 && s.signer == nil {
+		return steps, append(why, "this machine has no signing key, and the record of a re-run must be signed"), false
+	}
+	return steps, why, true
 }
 
 // ReattestAll re-attests every commit on branch since the adoption point whose

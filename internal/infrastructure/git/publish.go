@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha1" //nolint:gosec // git object ids
 	"crypto/sha256"
 	"encoding/hex"
@@ -794,6 +795,34 @@ func (r *Repo) noteIDs(at string) (map[string]string, error) {
 func (r *Repo) FetchNotes(remote string) error {
 	_, err := r.run("fetch", remote, NotesRef+":"+NotesRef)
 	return err
+}
+
+// NotesBehind reports whether FetchNotes would bring this clone notes it does
+// not have. It asks the remote and writes nothing. A remote that cannot be
+// asked brings nothing, and neither do notes that have diverged: FetchNotes
+// does not move them either.
+func (r *Repo) NotesBehind(ctx context.Context, remote string) bool {
+	url := r.RemoteURL(remote)
+	if url == "" {
+		return false
+	}
+	refs, err := r.LsRemote(ctx, url, NotesRef)
+	theirs := refs[NotesRef]
+	if err != nil || theirs == "" {
+		return false
+	}
+	ancestor := func(a, b string) bool {
+		_, err := r.run("merge-base", "--is-ancestor", a, b)
+		return err == nil
+	}
+	ours, err := r.run("rev-parse", "--verify", "-q", NotesRef)
+	if err != nil {
+		return true
+	}
+	if _, err := r.run("cat-file", "-e", theirs+"^{commit}"); err != nil {
+		return true
+	}
+	return !ancestor(theirs, ours) && ancestor(ours, theirs)
 }
 
 // CommitsSince returns the SHAs reachable from ref back to (but excluding)
