@@ -10,6 +10,12 @@ All notable changes to warden are documented here. The format follows
 
 - **`warden version` and `warden doctor` say when a newer release is out** ([#592](https://github.com/klarlabs-studio/warden/issues/592)), and when a release in between fixes a security problem. At most once a day, only for a person at a terminal, never in CI, a git hook or a gate; only public release data is asked, and nothing about you is sent. `WARDEN_UPDATE_CHECK=off` or `update_check: false` switches it off.
 
+### Fixed
+
+- `warden verify` and `warden attest` on a re-attestation copy the history
+  once instead of once for every check that walks it. What they check is
+  unchanged.
+
 ## [0.61.0] - 2027-01-01
 
 v0.61.0 lets a repository say which checks run at a push, which run on a schedule or

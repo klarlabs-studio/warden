@@ -181,6 +181,8 @@ func (s *Service) VerifyWithPolicy(commitish string, policy ExternalPolicy, trus
 // was read: from refs/notes/warden for verify, or from the remote's notes
 // commit for status publish (ADR 0015 §2.2), so both judge by one rule set.
 func (s *Service) judgeRecord(sha string, rec *domain.RunRecord, policy ExternalPolicy, trustedKeys []string) VerifyResult {
+	// Its checks walk the same history again and again: one view serves them.
+	defer s.repo.SharedView()()
 	res := VerifyResult{
 		SHA: sha,
 		// Attests requires an intact, non-empty evidence chain AND that the record

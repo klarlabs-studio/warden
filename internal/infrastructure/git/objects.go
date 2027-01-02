@@ -362,16 +362,31 @@ type viewSession struct {
 	view  *verifiedView
 	err   error
 	depth int
+	// discardFailed makes a failed walk cost the view instead of the session
+	// (SharedView).
+	discardFailed bool
 }
 
 // VerifiedSession makes every verified walk until end share one view, so a
 // verify reads and copies each commit once, not once per walk. Sessions nest;
 // the view is removed when the outermost end runs.
 func (r *Repo) VerifiedSession() (end func()) {
+	return r.openSession(false)
+}
+
+// SharedView is VerifiedSession for a caller whose walks must each be answered
+// as a walk in a view of its own would be: after a failed walk its view, which
+// may hold a commit without its history, is thrown away and the next walk
+// builds a new one. Opened inside a VerifiedSession, that session's rule holds.
+func (r *Repo) SharedView() (end func()) {
+	return r.openSession(true)
+}
+
+func (r *Repo) openSession(discardFailed bool) (end func()) {
 	sessionsMu.Lock()
 	s := r.session
 	if s == nil {
-		s = &viewSession{}
+		s = &viewSession{discardFailed: discardFailed}
 		r.session = s
 	}
 	sessionsMu.Unlock()
@@ -442,7 +457,12 @@ func (r *Repo) inVerifiedView(fn func(v *verifiedView) error) error {
 		s.view = v
 	}
 	if err := fn(s.view); err != nil {
-		s.err = err
+		if s.discardFailed {
+			s.view.Close()
+			s.view = nil
+		} else {
+			s.err = err
+		}
 		return err
 	}
 	return nil

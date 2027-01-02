@@ -116,6 +116,48 @@ func TestVerifiedSession_AFailedWalkRefusesTheRest(t *testing.T) {
 	}
 }
 
+// A shared view answers every walk as a view of its own would: a failed walk
+// costs the view, which may hold a commit without its history, and the next
+// walk builds a new one. Inside a VerifiedSession the session's rule holds.
+func TestSharedView_AFailedWalkDoesNotRefuseTheNext(t *testing.T) {
+	c := newChain(t)
+	alone, err := c.r.VerifiedMergeBaseOf(c.b, c.f)
+	if err != nil || alone == "" {
+		t.Fatalf("the fixture is wrong: alone, B and F have a merge base: %q %v", alone, err)
+	}
+	if err := os.Remove(loosePath(c.r.Dir, c.m1)); err != nil {
+		t.Fatal(err)
+	}
+	end := c.r.SharedView()
+	defer end()
+	if _, err := c.r.VerifiedMergeBaseOf(c.m2, c.f); err == nil {
+		t.Fatal("the fixture is wrong: with M1 missing the walk must fail")
+	}
+	if base, err := c.r.VerifiedMergeBaseOf(c.b, c.f); err != nil || base != alone {
+		t.Errorf("after a failed walk: %q %v, alone %q", base, err, alone)
+	}
+	// The failed walk's history is not reused: asked again, it fails again.
+	if _, err := c.r.VerifiedMergeBaseOf(c.m2, c.f); err == nil {
+		t.Error("the walk over the missing commit was answered from a partial view")
+	}
+}
+
+func TestSharedView_InsideASessionKeepsItsRule(t *testing.T) {
+	c := newChain(t)
+	if err := os.Remove(loosePath(c.r.Dir, c.m1)); err != nil {
+		t.Fatal(err)
+	}
+	outer := c.r.VerifiedSession()
+	defer outer()
+	defer c.r.SharedView()()
+	if _, err := c.r.VerifiedMergeBaseOf(c.m2, c.f); err == nil {
+		t.Fatal("the fixture is wrong: with M1 missing the walk must fail")
+	}
+	if _, err := c.r.VerifiedMergeBaseOf(c.b, c.f); err == nil || !strings.Contains(err.Error(), "earlier verified walk") {
+		t.Errorf("a walk after a failed one must be refused, got %v", err)
+	}
+}
+
 // Sessions nest: an inner end leaves the outer session's view in place.
 func TestVerifiedSession_Nests(t *testing.T) {
 	h := newHistory(t, "sha1")
