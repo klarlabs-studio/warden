@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -26,7 +28,28 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 	push := fs.Bool("push", false, "push the re-attestation note to the remote")
 	dryRun := fs.Bool("dry-run", false, "report what --all would do and write nothing")
 	runner := fs.String("runner", "", "this runner's identity (as for `run --proof-key tree`): a source run with commit-scoped steps is re-attested only by re-running them on the commit, under a matching fingerprint (ADR 0013)")
+	check := fs.Bool("check", false, "say whether reattest would carry --source's gate over, and write nothing")
+	source := fs.String("source", "", "with --check: the head whose gate would be carried over")
+	tree := fs.String("tree", "", "with --check: the tree the merge would have, e.g. that of a forge's test merge")
+	asJSON := fs.Bool("json", false, "with --check: print the result as JSON")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if *check {
+		for _, name := range []string{"commit", "all", "branch", "push", "dry-run"} {
+			if given[name] {
+				_, _ = fmt.Fprintf(stderr, "warden: --%s does not apply to --check, which writes nothing\n", name)
+				return 2
+			}
+		}
+		if *source == "" {
+			_, _ = fmt.Fprintln(stderr, "warden: --check needs --source <head>")
+			return 2
+		}
+	} else if given["source"] || given["tree"] || given["json"] {
+		_, _ = fmt.Fprintln(stderr, "warden: --source, --tree and --json apply to --check")
 		return 2
 	}
 	if rejectExtraArgs(fs, stderr, "reattest", "commit") {
@@ -35,6 +58,13 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 	svc, err := newService(autoApprover{})
 	if err != nil {
 		return fail(stderr, err)
+	}
+	if *check {
+		res, err := svc.ReattestCheck(context.Background(), *source, service.ReattestCheckOptions{Tree: *tree, Runner: *runner})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		return reportReattestCheck(stdout, stderr, res, *asJSON)
 	}
 	if *all {
 		if *dryRun {
@@ -53,6 +83,45 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	return reportReattest(stdout, res, *push)
+}
+
+// reportReattestCheck prints what a check found and returns its exit code: 0
+// when nothing stands in the way.
+func reportReattestCheck(stdout, stderr io.Writer, res service.ReattestCheckResult, asJSON bool) int {
+	code := 0
+	if !res.Would {
+		code = 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(res); err != nil {
+			return fail(stderr, err)
+		}
+		return code
+	}
+	if res.Would {
+		again := "running nothing again"
+		if len(res.Steps) > 0 {
+			again = "running " + stepList(res.Steps) + " again there (how that ends is not known)"
+		}
+		_, _ = fmt.Fprintf(stdout, "warden: reattest would carry %s's gate to a commit with its tree, %s.\n", short(res.Source), again)
+	} else {
+		for _, c := range res.Conditions {
+			if c.State == "not met" {
+				_, _ = fmt.Fprintf(stdout, "warden: reattest would NOT carry %s's gate: %s.\n", short(res.Source), c.Why)
+				break
+			}
+		}
+	}
+	for _, c := range res.Conditions {
+		line := c.State
+		if c.Why != "" {
+			line += ": " + c.Why
+		}
+		_, _ = fmt.Fprintf(stdout, "  %-12s %s\n", c.Name, line)
+	}
+	return code
 }
 
 // reportReattest renders one commit's re-attestation and returns the exit

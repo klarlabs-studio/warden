@@ -63,9 +63,9 @@ func (r *Runner) expectRunner(now runnerSetting) error {
 	case !now.on:
 		return errors.New(runnerSettingName + " is not set")
 	case now.err != nil:
-		return fmt.Errorf("%s: %w", runnerSettingName, now.err)
+		return AskedRunner(now.err)
 	case now.id != want:
-		return fmt.Errorf("the runner is %s here, not %s (%s)", now.id, want, runnerSettingName)
+		return OtherRunner(now.id, want)
 	}
 	return nil
 }
@@ -104,3 +104,11 @@ func (r *Runner) runnerUnchanged(ctx context.Context, rec *domain.RunRecord, com
 	now := r.observeRunner(ctx, domain.PrePush, commit)
 	return now.on && now.err == nil && now.id == rec.TreeScope.Fingerprint.Runner
 }
+
+// OtherRunner is why a run that has to be on runner want is refused on here.
+func OtherRunner(here, want string) error {
+	return fmt.Errorf("the runner is %s here, not %s (%s)", here, want, runnerSettingName)
+}
+
+// AskedRunner is why the runner setting gave no answer.
+func AskedRunner(err error) error { return fmt.Errorf("%s: %w", runnerSettingName, err) }

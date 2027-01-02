@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -140,6 +141,27 @@ func isHookEnvVar(kv string) bool {
 // opaque exit code.
 func (r *Repo) run(args ...string) (string, error) {
 	return runIn(r.Dir, args...)
+}
+
+// ScratchCheckout is a checkout of commit in a repository of its own, outside
+// this one: it borrows this one's objects and writes nothing into it, not even
+// a worktree entry. remove deletes it.
+func (r *Repo) ScratchCheckout(commit string) (dir string, remove func(), err error) {
+	tmp, err := os.MkdirTemp("", "warden-checkout-*")
+	if err != nil {
+		return "", nil, err
+	}
+	remove = func() { _ = os.RemoveAll(tmp) }
+	dir = filepath.Join(tmp, "checkout")
+	if _, err := r.run("clone", "-q", "--shared", "--no-checkout", r.Dir, dir); err != nil {
+		remove()
+		return "", nil, err
+	}
+	if _, err := runIn(dir, "-c", "core.hooksPath="+os.DevNull, "checkout", "-q", "--detach", commit); err != nil {
+		remove()
+		return "", nil, err
+	}
+	return dir, remove, nil
 }
 
 // noReplace is git's global option that reads every object as it is, not
