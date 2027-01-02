@@ -135,12 +135,8 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 	// its diff against its base, its branch. They are named on the note, and
 	// leave StepsRun, so the note says exactly which verdicts it carries and
 	// no verifier, old or new, reads it as a proof of target.
-	uncarried, why := s.notRecheckedWhy(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: srcRec.Root()}, nil)
-	if len(uncarried) > 0 && s.signer == nil {
-		// Unsigned, the note would pass an older warden's unpinned verify on
-		// Attests alone. Write nothing rather than something an older
-		// verifier would accept.
-		why = append(why, "this machine has no signing key, and the record of a re-run must be signed")
+	uncarried, why, signed := s.uncarriedSteps(target, source, srcRec)
+	if !signed {
 		return ReattestResult{Target: target, Source: source, NotRechecked: uncarried, RecheckWhy: why, Refused: true}, nil
 	}
 	if len(uncarried) > 0 {
@@ -215,6 +211,19 @@ func (s *Service) ReattestWith(commitish string, opts ReattestOptions) (Reattest
 		}
 	}
 	return wrote, nil
+}
+
+// uncarriedSteps is the steps of source's run whose verdicts do not travel to
+// target, and why. signed is false when there are some and this machine
+// cannot sign the record of their re-run. Unsigned, the note would pass an
+// older warden's unpinned verify on Attests alone, so nothing is written
+// rather than something an older verifier would accept.
+func (s *Service) uncarriedSteps(target, source string, src *domain.RunRecord) (steps []domain.StepName, why []string, signed bool) {
+	steps, why = s.notRecheckedWhy(target, &domain.RunRecord{ReattestedFrom: source, CarriedOriginal: src.Root()}, nil)
+	if len(steps) > 0 && s.signer == nil {
+		return steps, append(why, "this machine has no signing key, and the record of a re-run must be signed"), false
+	}
+	return steps, why, true
 }
 
 // ReattestAll re-attests every commit on branch since the adoption point whose
@@ -485,19 +494,33 @@ func (s *Service) treeEqualSource(target, targetTree string, trusted domain.Trus
 		if err != nil || tree != targetTree {
 			continue
 		}
-		rec, err := s.repo.ReadNote(c)
-		if err != nil || rec == nil {
-			continue
-		}
-		// The source must genuinely attest itself, carry a signature that verifies,
-		// AND be signed by a trusted key — otherwise a forged, unsigned, or merely
-		// self-signed-but-untrusted note could be laundered into a locally-trusted
-		// re-attestation.
-		if !rec.IsExternal() && rec.Attests(c) && rec.SignedValidlyByAny(s.keysFor(c, rec, trusted)) {
+		if rec, why := s.sourceNote(c, trusted); why == "" {
 			return c, rec, nil
 		}
 	}
 	return "", nil, nil
+}
+
+// sourceNote is c's note if a re-attestation may carry it, and otherwise why
+// not. The source must genuinely attest itself, carry a signature that
+// verifies, AND be signed by a trusted key — otherwise a forged, unsigned, or
+// merely self-signed-but-untrusted note could be laundered into a
+// locally-trusted re-attestation.
+func (s *Service) sourceNote(c string, trusted domain.TrustAnchor) (rec *domain.RunRecord, why string) {
+	rec, err := s.repo.ReadNote(c)
+	switch {
+	case err != nil:
+		return nil, "the note of " + shortSHA(c) + " cannot be read: " + err.Error()
+	case rec == nil:
+		return nil, shortSHA(c) + " has no note in this clone"
+	case rec.IsExternal():
+		return nil, "the note of " + shortSHA(c) + " records a run warden did not make"
+	case !rec.Attests(c):
+		return nil, "the note of " + shortSHA(c) + " does not attest it"
+	case !rec.SignedValidlyByAny(s.keysFor(c, rec, trusted)):
+		return nil, "the note of " + shortSHA(c) + " is validly signed by no trusted key"
+	}
+	return rec, ""
 }
 
 // anchorNotedCommits points an anchor ref at every commit that carries a note

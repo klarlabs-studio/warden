@@ -127,6 +127,7 @@ Usage:
   warden reattest [--commit c] [--push]       re-attest a squash-merge commit from the tree-identical validated commit
   warden reattest --all [--branch b] [--push] sweep a branch: re-attest every recoverable squash-merge gap
   warden reattest --all --dry-run             show what the sweep would do, writing nothing
+  warden reattest --check --source h [--tree t] before a merge: would reattest carry h's gate over? 0 yes, 1 no, 3 could not tell
   warden key show                             print this machine's provenance signing key
   warden key list                             print the repo's trusted-signer roster (.warden.yaml trusted_keys)
   warden trust add|list|remove [path]         allow the agent surfaces to run THIS repo's commands

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -140,6 +141,77 @@ func isHookEnvVar(kv string) bool {
 // opaque exit code.
 func (r *Repo) run(args ...string) (string, error) {
 	return runIn(r.Dir, args...)
+}
+
+// NamedTree is the tree that name names: a tree id, or anything with a tree,
+// such as a commit.
+func (r *Repo) NamedTree(name string) (string, error) {
+	return r.runObjects("rev-parse", "--verify", "-q", "--end-of-options", name+"^{tree}")
+}
+
+// missingObjects says which of commit's own tree and files the repository at
+// dir cannot read: nil when it has them all.
+func missingObjects(dir, commit string) error {
+	out, err := runIn(dir, "rev-list", "--objects", "--missing=print", "--no-walk", commit)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, line := range splitLines(out) {
+		if id, ok := strings.CutPrefix(line, "?"); ok {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	first := "object " + missing[0]
+	// Without every tree there is no listing, and the id is what there is.
+	if list, err := runIn(dir, "ls-tree", "-r", commit); err == nil {
+		for _, line := range splitLines(list) {
+			if meta, path, ok := strings.Cut(line, "\t"); ok && strings.HasSuffix(meta, missing[0]) {
+				first = path
+			}
+		}
+	}
+	return fmt.Errorf("git: %d object(s) of %s are not in this clone, the first %s", len(missing), commit, first)
+}
+
+// ScratchCheckout is a checkout of commit in a repository of its own, outside
+// this one: it borrows this one's objects and writes nothing into it, not even
+// a worktree entry. remove deletes it.
+func (r *Repo) ScratchCheckout(commit string) (dir string, remove func(), err error) {
+	tmp, err := os.MkdirTemp("", "warden-checkout-*")
+	if err != nil {
+		return "", nil, err
+	}
+	remove = func() { _ = os.RemoveAll(tmp) }
+	dir = filepath.Join(tmp, "checkout")
+	if _, err := r.run("clone", "-q", "--shared", "--no-checkout", r.Dir, dir); err != nil {
+		remove()
+		return "", nil, err
+	}
+	// A shallow clone is not borrowed from: git copies what its branches and
+	// tags reach, which need not include commit. Ask for it by its id.
+	if _, err := runIn(dir, "cat-file", "-e", commit+"^{commit}"); err != nil {
+		if _, err := runIn(dir, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--update-shallow",
+			"--upload-pack=git -c uploadpack.allowAnySHA1InWant=true upload-pack", "origin", commit); err != nil {
+			remove()
+			return "", nil, err
+		}
+	}
+	// Looked for before the checkout, which can end with success without a
+	// file. Whether the result reads as changed says nothing: paths that differ
+	// only in case, or line endings, do that to a complete checkout.
+	if err := missingObjects(dir, commit); err != nil {
+		remove()
+		return "", nil, err
+	}
+	if _, err := runIn(dir, "-c", "core.hooksPath="+os.DevNull, "checkout", "-q", "--detach", commit); err != nil {
+		remove()
+		return "", nil, err
+	}
+	return dir, remove, nil
 }
 
 // noReplace is git's global option that reads every object as it is, not

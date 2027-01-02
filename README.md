@@ -1266,6 +1266,34 @@ also equal the note's recheck scope. An older warden refuses it. Without `--runn
 `reattest` no longer writes the partial re-attestation of earlier releases; it
 refuses, and the gate on the commit is the fix.
 
+To find a refusal before the merge, when its cause can still be fixed, ask
+with the head:
+
+```sh
+warden reattest --check --source "$HEAD" --runner "$RUNNER_ID" \
+  --tree "$(git rev-parse "$TEST_MERGE^{tree}")"
+```
+
+It writes nothing: no note, no worktree in the clone, no push, and it fetches
+no notes. It picks and judges the note as `reattest` does, with the head
+standing in for the merge commit: the note may be that of another commit with
+the same tree, which it then names. It answers whether that note may be
+carried, whether the merge would have the head's tree, and which steps would
+run again (`--json` for scripts). Without `--tree` the tree is not checked.
+
+| Exit | Meaning |
+|---|---|
+| 0 | nothing stands in the way |
+| 1 | `reattest` would refuse; the first obstacle is named |
+| 2 | usage, including an empty `--source`, `--tree` or `--runner` |
+| 3 | could not tell: the check could not be set up, the remote or the runner program could not be asked, or this clone lacks something (notes, a commit or tree id, history, a partial clone's files); what is missing is named |
+
+A 1 is a refusal `reattest` would give on facts that were read. It wins over
+something that could not be read.
+
+It cannot say how the re-run steps will end on the merge commit, and
+it holds only while the default branch does not move.
+
 A step is commit-scoped when its verdict reads the commit and not only its
 tree. Detection **fails closed**: every shell step is handed `WARDEN_BRANCH`
 and `WARDEN_CHANGED_FILES`, so a step warden cannot see into counts as

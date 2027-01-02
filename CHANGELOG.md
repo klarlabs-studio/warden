@@ -9,6 +9,7 @@ All notable changes to warden are documented here. The format follows
 ### Added
 
 - **`warden version` and `warden doctor` say when a newer release is out** ([#592](https://github.com/klarlabs-studio/warden/issues/592)), and when a release in between fixes a security problem. At most once a day, only for a person at a terminal, never in CI, a git hook or a gate; only public release data is asked, and nothing about you is sent. `WARDEN_UPDATE_CHECK=off` or `update_check: false` switches it off.
+- **`warden reattest --check --source <head>` says before a merge whether `reattest` would carry the head's gate over** ([#600](https://github.com/klarlabs-studio/warden/issues/600)), why not, and which steps it would run again. It writes nothing; `--tree` adds the check of the tree the merge would have.
 
 ### Fixed
 
