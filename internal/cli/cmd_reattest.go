@@ -44,6 +44,12 @@ func cmdReattest(args []string, stdout, stderr io.Writer) int {
 				return 2
 			}
 		}
+		for _, name := range []string{"source", "tree", "runner"} {
+			if f := fs.Lookup(name); given[name] && f.Value.String() == "" {
+				_, _ = fmt.Fprintf(stderr, "warden: --%s is empty, so what it asks cannot be checked\n", name)
+				return 2
+			}
+		}
 		if *source == "" {
 			_, _ = fmt.Fprintln(stderr, "warden: --check needs --source <head>")
 			return 2

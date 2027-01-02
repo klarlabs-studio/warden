@@ -1280,7 +1280,8 @@ does, with the head standing in for the merge commit, and answers whether the
 head's note may be carried, whether the merge would have its tree, and which
 steps would run again; exit 0 when nothing stands in the way, 1 with the first
 obstacle named (`--json` for scripts). Without `--tree` the tree is not
-checked. It cannot say how the re-run steps will end on the merge commit, and
+checked, and an empty value for `--source`, `--tree` or `--runner` is a usage
+error (exit 2), neither a yes nor a no. It cannot say how the re-run steps will end on the merge commit, and
 it holds only while the default branch does not move.
 
 A step is commit-scoped when its verdict reads the commit and not only its

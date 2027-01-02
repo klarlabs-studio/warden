@@ -157,6 +157,15 @@ func (r *Repo) ScratchCheckout(commit string) (dir string, remove func(), err er
 		remove()
 		return "", nil, err
 	}
+	// A shallow clone is not borrowed from: git copies what its branches and
+	// tags reach, which need not include commit. Ask for it by its id.
+	if _, err := runIn(dir, "cat-file", "-e", commit+"^{commit}"); err != nil {
+		if _, err := runIn(dir, "-c", "protocol.version=2", "fetch", "-q", "--no-tags", "--update-shallow",
+			"--upload-pack=git -c uploadpack.allowAnySHA1InWant=true upload-pack", "origin", commit); err != nil {
+			remove()
+			return "", nil, err
+		}
+	}
 	if _, err := runIn(dir, "-c", "core.hooksPath="+os.DevNull, "checkout", "-q", "--detach", commit); err != nil {
 		remove()
 		return "", nil, err

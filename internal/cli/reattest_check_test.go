@@ -37,3 +37,16 @@ func TestReattestCheck_CommandLine(t *testing.T) {
 		}
 	}
 }
+
+// An empty value is a script whose lookup found nothing: the check it asked
+// for cannot be made, which is neither a yes nor a no.
+func TestReattestCheck_AnEmptyValueIsAnError(t *testing.T) {
+	laneRepo(t, targetLanes)
+	for _, flag := range []string{"source", "tree", "runner"} {
+		args := []string{"reattest", "--check", "--source", "HEAD", "--" + flag, ""}
+		code, out, errb := run(args...)
+		if code != 2 || out != "" || !strings.Contains(errb, "--"+flag+" is empty") {
+			t.Errorf("empty --%s: exit %d\n%s%s", flag, code, out, errb)
+		}
+	}
+}
